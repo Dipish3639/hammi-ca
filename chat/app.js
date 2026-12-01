@@ -7,7 +7,7 @@
 const NOOKARA = 'https://nookara.cc';
 const NOOKARA_WS = 'wss://nookara.cc';
 const APP_ID = 'app_8df4644bb50d66f71773'; // the Nookara app this client signs in with (My Account > Apps on nookara.cc)
-const CLIENT = { name: 'Hammi Chat', version: '0.5.1' };
+const CLIENT = { name: 'Hammi Chat', version: '0.6.0' };
 const LS = { token: 'hammichat_token', user: 'hammichat_user', sessions: 'hammichat_sessions', last: 'hammichat_last', extra: 'hammichat_extra_instances' };
 
 // ───────────────────────── small helpers ─────────────────────────
@@ -173,19 +173,88 @@ async function api(c, path, opts = {}, retry = true) {
   if (!res.ok) throw Object.assign(new Error(data.error || 'request_failed'), { status: res.status, data });
   return data;
 }
+// Ember protocol v2: /.well-known/ember (the old /.well-known/bonfire as a fallback), old and new names both accepted
+const isEmberSoftware = s => s === 'ember-server' || s === 'bonfire-server';
+const isNookaraMode = v => v === 'nookara' || v === 'velora';
 async function discover(origin) {
-  let res;
-  try { res = await fetch(origin + '/.well-known/bonfire', { cache: 'no-store' }); } catch { throw new Error('server_unreachable'); }
-  const info = await res.json().catch(() => null);
-  if (!res.ok || !info || info.software !== 'bonfire-server') throw new Error('not_an_ember_server');
+  let info = null, reached = false;
+  for (const path of ['/.well-known/ember', '/.well-known/bonfire']) {
+    let res;
+    try { res = await fetch(origin + path, { cache: 'no-store' }); } catch { continue; }
+    reached = true;
+    const d = await res.json().catch(() => null);
+    if (res.ok && d && isEmberSoftware(d.software)) { info = d; break; }
+  }
+  if (!info) throw new Error(reached ? 'not_an_ember_server' : 'server_unreachable');
   return info;
 }
-async function newSession(c) {
+// how this account signs in there:
+//  'nookara' = a server whose accounts are Nookara accounts (Nookara signs an instance token),
+//  'remote'  = a v2 homeserver with its own accounts that lets other homeservers in (Nookara signs a remote token),
+//  'local'   = an account of that server itself (username + password, asked in a window)
+function signInKind(info) {
+  if (isNookaraMode(info?.accounts_mode) || info?.accounts?.nookara_identity === true) return 'nookara';
+  const acc = info?.federation?.accepts_remote ?? info?.accounts?.remote_accounts?.mode;
+  if (S.token && acc && acc !== 'none') return 'remote';
+  return 'local';
+}
+async function newSession(c, { tryRemote = true } = {}) {
   c.session = null; saveSession(c.origin, null);
-  if (c.info?.accounts_mode && c.info.accounts_mode !== 'velora') throw new Error('local_accounts_not_supported');
-  const t = await nk('/bonfire/instance-token', { method: 'POST', body: JSON.stringify({ instance: c.origin }) });
-  const r = await plain(c.origin, '/api/v1/auth/velora', { token: t.token });
-  c.session = r.session; c.user = r.user || c.user; saveSession(c.origin, r.session);
+  const kind = signInKind(c.info);
+  if (kind === 'nookara') {
+    const t = await nk('/bonfire/instance-token', { method: 'POST', body: JSON.stringify({ instance: c.origin }) });
+    const r = await plain(c.origin, '/api/v1/auth/nookara', { token: t.token }).catch(e => (e.status === 404 ? plain(c.origin, '/api/v1/auth/velora', { token: t.token }) : Promise.reject(e)));
+    c.session = r.session; c.user = r.user || c.user; c.how = 'nookara'; saveSession(c.origin, r.session);
+    return;
+  }
+  if (kind === 'remote' && tryRemote) {
+    try {
+      const t = await nk('/api/v2/auth/remote-token', { method: 'POST', body: JSON.stringify({ audience: c.origin }) });
+      const url = /^https:\/\//.test(c.info?.federation?.remote_url || '') && new URL(c.info.federation.remote_url).origin === c.origin ? c.info.federation.remote_url : c.origin + '/api/v2/auth/remote';
+      const r = await plainUrl(url, { token: t.token });
+      c.session = r.access_token; c.user = r.account ? { id: r.account.id, username: r.account.handle || r.account.username, display_name: r.account.display_name, remote: true } : c.user; c.how = 'remote';
+      saveSession(c.origin, c.session); // (an hour: a 401 asks Nookara for a fresh one)
+      return;
+    } catch (e) {
+      // this server doesn't take Nookara accounts: fall back to an account of its own
+      if (!(e.status >= 400 && e.status < 500)) throw e;
+      c.remoteRefused = e.message;
+    }
+  }
+  if (!c.info?.accounts?.hosts_accounts && !c.info?.login && c.info?.accounts_mode !== 'local') throw new Error('no_way_to_sign_in');
+  throw new Error('login_needed');
+}
+// a domain may hand its homeserver to another address ("homeserver": "https://hs.example" in its /.well-known/ember): one step only
+async function homeOf(origin) {
+  try {
+    const d = await (await fetch(origin + '/.well-known/ember', { cache: 'no-store' })).json();
+    if (typeof d?.homeserver === 'string') { const o = normOrigin(d.homeserver); if (o && /^https:/.test(o)) return o; }
+  } catch { /* not a v2 domain */ }
+  return origin;
+}
+async function plainUrl(url, body) {
+  let res;
+  try { res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
+  catch { throw Object.assign(new Error('server_unreachable'), { status: 0 }); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.error || 'request_failed'), { status: res.status, data });
+  return data;
+}
+// a server with its own accounts: sign in with a username and password there (never sent anywhere else)
+const LOGIN_ERR = { invalid_credentials: 'Wrong username or password.', account_pending: 'That account is still waiting for an admin to approve it.', password_login_disabled: 'This server only signs in through its own web page.', rate_limited: 'Too many tries. Wait a bit.', banned: 'That account is banned here.' };
+async function localLogin(c, note = '') {
+  if (c.asking) return;
+  c.asking = true;
+  try {
+    const name = c.info?.homeserver?.name || c.info?.name || hostOf(c.origin);
+    const v = await ask({ title: 'sign in', tag: hostOf(c.origin), text: `${name} uses its own accounts.`, hint: note || (c.remoteRefused ? "It doesn't let Nookara accounts in, so sign in with an account made there." : 'Sign in with an account made on that server.'), placeholder: 'username', password: true, ok: 'sign in', check: x => (/^[A-Za-z0-9_.@-]{2,64}$/.test(x) ? '' : 'that is not a username') });
+    if (!v) { setStatus(c, 'login'); return; }
+    try {
+      const r = await plain(c.origin, '/api/v1/auth/login', { username: v.user.replace(/@.*$/, ''), password: v.pass });
+      c.session = r.session; c.user = r.user || c.user; c.how = 'local'; saveSession(c.origin, r.session);
+      c.asking = false; openGateway(c);
+    } catch (e) { c.asking = false; localLogin(c, LOGIN_ERR[e.message] || 'Sign-in failed: ' + e.message); return; }
+  } finally { c.asking = false; }
 }
 function addInstance(origin) {
   let c = S.insts.get(origin);
@@ -204,8 +273,9 @@ async function connect(c) {
     if (!c.session) await newSession(c);
     openGateway(c);
   } catch (e) {
+    if (e.message === 'login_needed') { setStatus(c, 'login'); localLogin(c); return; }
     setStatus(c, 'error', e.message);
-    if (e.message !== 'local_accounts_not_supported' && e.message !== 'not_an_ember_server') retryLater(c);
+    if (!['not_an_ember_server', 'no_way_to_sign_in'].includes(e.message) && !(e.status >= 400 && e.status < 500 && e.status !== 429)) retryLater(c);
   } finally { c.busy = false; }
 }
 function retryLater(c, min = 0) {
@@ -225,7 +295,7 @@ function openGateway(c) {
     c.ws = null;
     if (!S.insts.has(c.origin)) return;
     if (ev.code === 4003) { setStatus(c, 'banned'); return; }
-    if (ev.code === 4001) { newSession(c).then(() => openGateway(c), err => { setStatus(c, 'error', err.message); retryLater(c); }); return; }
+    if (ev.code === 4001) { newSession(c).then(() => openGateway(c), err => { if (err.message === 'login_needed') { setStatus(c, 'login'); localLogin(c); return; } setStatus(c, 'error', err.message); retryLater(c); }); return; }
     setStatus(c, 'closed');
     retryLater(c, ev.code === 4010 ? 3000 : ev.code === 4008 ? 15000 : 0);
   };
@@ -249,13 +319,14 @@ async function loadDetail(c, sid) {
 async function loadMembers(c, sid) {
   const d = await api(c, `/servers/${encodeURIComponent(sid)}/members`);
   S.members[skey(c.origin, sid)] = d.members || [];
-  watchPresence((d.members || []).filter(m => !m.bot && (m.kind === 'velora' || m.velora_id)).slice(0, 400).map(m => m.username));
+  watchPresence((d.members || []).filter(m => !m.bot && (isNookaraMode(m.kind) || m.nookara_id || m.velora_id)).slice(0, 400).map(m => m.username));
   renderRight();
 }
 
 function onInstFrame(c, m) {
   switch (m.type) {
     case 'pong': return;
+    case 'chat_read_sync': { const cid = m.cid || m.channel; if (cid) { S.unread[`c|${c.origin}|${cid}`] = false; renderLeft(); } return; }
     case 'auth_success': c.user = m.user || c.user; c.isAdmin = !!m.instance_admin; sendInst(c, { type: 'chat_hello' }); return;
     case 'chat_ready':
       c.retry = 0; setStatus(c, 'open');
@@ -501,11 +572,12 @@ const SIGN_REFUSED = new Set(['bad_signature', 'signing_unavailable']);
 // a signature for a message to an Ember server, when this account can sign there (null otherwise: it goes unsigned)
 async function signFor(c, v, body, { reply_to = null, edit_of = null, attachments = [] } = {}) {
   if (!SET.sign) return null;
-  if (!HC?.canSign() || c.info?.accounts_mode !== 'velora' || !c.user?.velora_id) return null;
+  const nid = c.user?.nookara_id || c.user?.velora_id;
+  if (!HC?.canSign() || !nid || !(c.info?.features?.signing ?? isNookaraMode(c.info?.accounts_mode))) return null;
   // each file is signed by its sha256, a Klipy GIF by its address; anything else can't be signed
   const refs = attachments.map(a => (/^[0-9a-f]{64}$/.test(String(a.sha256 || '')) ? a.sha256 : /^https:\/\/([a-z0-9-]+\.)*klipy\.com\//i.test(a.url || '') ? `url:${a.url.slice(0, 512)}` : null));
   if (refs.includes(null)) return null;
-  try { return await HC.signMessage({ instance: c.origin, community: v.sid, channel: v.cid, author: c.user.velora_id, body, attachments: refs, reply_to, edit_of }, c.info); }
+  try { return await HC.signMessage({ instance: c.origin, community: v.sid, channel: v.cid, author: nid, body, attachments: refs, reply_to, edit_of }, c.info); }
   catch { return null; }
 }
 async function saveEdit(text) {
@@ -650,8 +722,13 @@ function renderLeft() {
   let here = null;
   for (const c of S.insts.values()) {
     if (c.status !== 'open' && !c.servers.length) {
-      const label = { connecting: 'connecting', closed: 'reconnecting', error: c.error || 'error', banned: 'banned', restricted: 'restricted' }[c.status] || c.status;
-      const nm = c.info?.community?.name || c.info?.name || hostOf(c.origin);
+      const label = { connecting: 'connecting', closed: 'reconnecting', error: c.error || 'error', banned: 'banned', restricted: 'restricted', login: 'sign in' }[c.status] || c.status;
+      const nm = c.info?.homeserver?.name || c.info?.community?.name || c.info?.name || hostOf(c.origin);
+      if (c.status === 'login') {
+        keys.push(`<div class="pad"><button class="k grey" data-act="srvlogin" data-o="${esc(c.origin)}" title="${esc(nm)}: sign in">${esc(initials(nm))}</button><span class="led"></span></div>`);
+        out.push(`<button class="row" data-act="srvlogin" data-o="${esc(c.origin)}"><span class="led"></span><span class="nm">${esc(nm)}</span><small>sign in</small></button>`);
+        continue;
+      }
       keys.push(`<div class="pad"><button class="k grey" title="${esc(nm)}: ${esc(label)}">${esc(initials(nm))}</button><span class="led"></span></div>`);
       out.push(`<div class="row static ${c.status === 'error' || c.status === 'banned' ? 'warn' : ''}" title="${esc(c.error || '')}"><span class="led"></span><span class="nm">${esc(nm)}</span><small>${esc(label)}</small></div>`);
       continue;
@@ -724,7 +801,8 @@ const emojiSrc = (eid, animated, origin) => S.emojiUrls[eid] || `${NOOKARA}/uplo
 // who <@v:223> / <@123> is: the server's member list first, then anyone seen in this conversation
 function personById(id, ctx) {
   const mem = ctx?.sid ? S.members[skey(ctx.origin, ctx.sid)] : null;
-  const u = mem?.find(x => String(x.id) === id || (/^\d+$/.test(id) && String(x.velora_id) === id) || (/^v:\d+$/.test(id) && String(x.velora_id) === id.slice(2)));
+  const nid = x => String(x.nookara_id || x.velora_id);
+  const u = mem?.find(x => String(x.id) === id || (/^\d+$/.test(id) && nid(x) === id) || (/^v:\d+$/.test(id) && nid(x) === id.slice(2)));
   return u ? (u.nick || u.display_name || u.username) : null;
 }
 function channelByCid(cid, ctx) {
@@ -743,7 +821,7 @@ function fmt(body, myNames, ctx) {
   s = s.replace(/`([^`\n]{1,400})`/g, '<span class="code">$1</span>');
   // custom emoji <:name:eid> / <a:name:eid>: Nookara's copy first, the server's own if that fails
   s = s.replace(/&lt;(a?):([A-Za-z0-9_]{1,32}):(e[0-9a-f]{10})&gt;/g, (all, a, name, eid) => `<img class="emo" src="${esc(emojiSrc(eid, a, ctx?.origin))}" alt=":${name}:" title=":${name}:" data-alt="${ctx?.origin ? esc(`${ctx.origin}/uploads/emojis/${eid}.${a ? 'gif' : 'png'}`) : ''}" onerror="this.dataset.alt?(this.src=this.dataset.alt,this.dataset.alt=''):this.replaceWith(this.alt)">`);
-  s = s.replace(/&lt;@!?((?:[vlb]:)?\d{1,20})&gt;/g, (all, id) => { const n = personById(id, ctx); return n ? `<span class="${myNames.includes(n.toLowerCase()) ? 'mention-tx' : 're'}">@${esc(n)}</span>` : '<span class="re">@unknown</span>'; });
+  s = s.replace(/&lt;@!?((?:[vlb]:)?\d{1,20}(?:@[a-z0-9.-]{1,253})?)&gt;/g, (all, id) => { const n = personById(id, ctx); return n ? `<span class="${myNames.includes(n.toLowerCase()) ? 'mention-tx' : 're'}">@${esc(n)}</span>` : '<span class="re">@unknown</span>'; });
   s = s.replace(/&lt;@&amp;(r[0-9a-f]{10})&gt;/g, (all, rid) => { const r = (S.detail[skey(ctx?.origin, ctx?.sid)]?.roles || []).find(x => x.rid === rid); return `<span class="re">@${esc(r?.name || 'role')}</span>`; });
   s = s.replace(/&lt;#(c[0-9a-f]{10})&gt;/g, (all, cid) => { const f = channelByCid(cid, ctx); return f ? `<button class="chlink" data-act="channel" data-o="${esc(f.origin)}" data-s="${esc(f.sid)}" data-c="${esc(cid)}">#${esc(f.ch.name)}</button>` : '<span class="re">#unknown</span>'; });
   s = s.replace(/&lt;t:(-?\d{1,13})(?::([tTdDfFR]))?&gt;/g, (all, t, st) => { const x = stamp(t, st || 'f'); return x ? `<span class="code" title="${esc(new Date(t * 1000).toLocaleString())}">${esc(x)}</span>` : all; });
@@ -817,7 +895,7 @@ function renderLog(stick) {
     if (m.dmSig === 'invalid') tx += ' <span class="sig bad" title="The signature on this encrypted message does not match the sender\'s key">[signature mismatch]</span>';
     else if (S.view.kind === 'dm' && !S.demo && !m.sealed && m.body && !m.sysText) tx += ' <span class="sig" title="This message was sent without encryption">not encrypted</span>';
     // a Nookara account's message on a server that supports signing, sent without a signature (not bots, hooks or local accounts)
-    if (!m.signature && S.view.kind === 'channel' && !S.demo && !m.pending && !m.sysText && !m.system && !m.author?.bot && !m.author?.webhook && m.author?.velora_id && S.insts.get(S.view.origin)?.info?.accounts_mode === 'velora') tx += ' <span class="sig" title="This message has no signature, so it can\'t be proven it came from this account">unsigned</span>';
+    if (!m.signature && S.view.kind === 'channel' && !S.demo && !m.pending && !m.sysText && !m.system && !m.author?.bot && !m.author?.webhook && (m.author?.nookara_id || m.author?.velora_id) && (S.insts.get(S.view.origin)?.info?.features?.signing ?? isNookaraMode(S.insts.get(S.view.origin)?.info?.accounts_mode))) tx += ' <span class="sig" title="This message has no signature, so it can\'t be proven it came from this account">unsigned</span>';
     if (m.signature && S.view.kind === 'channel') {
       const sk = `${S.view.origin}|${m.id}|${m.signature.sig}`, vd = S.sigs[sk];
       // a good signature is the normal case: only the exceptions get a label
@@ -926,7 +1004,17 @@ async function addServer(origin) {
 // invite links: https://<server>/invite/<code>, https://ember.nookara.cc/#/i/<server>/invite/<code>, or "<server> <code>"
 async function joinInvite(arg) {
   let origin = null, code = null;
+  // protocol v2 invite links: https://<homeserver>/i/<code> (Nookara's /i/<code> redirects to the homeserver)
   try {
+    const u = new URL(arg);
+    if (/^https:$/.test(u.protocol) && /^\/i\/[A-Za-z0-9_.-]{2,64}(\/[A-Za-z0-9]{4,32})?\/?$/.test(u.pathname)) {
+      const res = await fetch(u.href, { headers: { Accept: 'application/json' } });
+      const d = await res.json().catch(() => null);
+      if (res.ok && d?.code) { origin = normOrigin(new URL(res.url).origin); code = String(d.code); }
+      else { sys('that invite link is not valid (or has expired)', 'err'); return; }
+    }
+  } catch { /* not a v2 link */ }
+  if (!origin) try {
     const u = new URL(arg);
     const h = /#\/i\/([^/]+)\/invite\/([A-Za-z0-9]{4,32})/.exec(u.hash);
     if (h) { origin = normOrigin(decodeURIComponent(h[1])); code = h[2]; }
@@ -1148,6 +1236,7 @@ function ask(o) {
   $('ask-ok').textContent = o.ok || 'ok';
   $('ask-cancel').textContent = o.cancel || 'cancel';
   inp.hidden = !withInput; inp.value = o.value || ''; inp.placeholder = o.placeholder || '';
+  const pw = $('ask-pass'); pw.hidden = !o.password; pw.value = '';
   $('ask').hidden = false;
   setTimeout(() => (withInput ? (inp.focus(), inp.select()) : $('ask-ok').focus()), 0);
   return new Promise(res => {
@@ -1156,9 +1245,10 @@ function ask(o) {
       e.preventDefault();
       if (!withInput) return askDone(true);
       const v = inp.value.trim();
-      const err = !v ? 'type something first' : o.check ? o.check(v) : '';
-      if (err) { $('ask-err').textContent = err; inp.focus(); return; }
-      askDone(v);
+      const err = !v ? 'type something first' : o.check ? o.check(v) : o.password && !pw.value ? 'type your password' : '';
+      if (err) { $('ask-err').textContent = err; (o.password && v ? pw : inp).focus(); return; }
+      const pass = pw.value; pw.value = '';
+      askDone(o.password ? { user: v, pass } : v);
     };
   });
 }
@@ -1293,7 +1383,8 @@ document.addEventListener('click', e => {
     if (ch) go({ kind: 'channel', origin: b.dataset.o, sid: b.dataset.s, cid: ch.cid });
   }
   else if (a === 'dm' && b.dataset.u && b.dataset.u !== S.me) go({ kind: 'dm', user: b.dataset.u });
-  else if (a === 'add') ask({ title: 'add server', tag: 'ember', text: 'Ember server address', hint: 'for example e-myserver.nookara.cc or chat.example.com', placeholder: 'server address', ok: 'add', check: v => (normOrigin(v) ? '' : "that doesn't look like a server address") }).then(v => { const o = v && normOrigin(v); if (o) addServer(o); });
+  else if (a === 'add') ask({ title: 'add server', tag: 'ember', text: 'Ember server address', hint: 'a homeserver like chat.example.com, a server address like camp@chat.example.com, or an invite link', placeholder: 'server address', ok: 'add', check: v => (normOrigin(v.replace(/^[^@/]*@/, '')) ? '' : "that doesn't look like a server address") }).then(async v => { if (!v) return; if (/^https:\/\/[^/]+\/i\//.test(v)) { joinInvite(v); return; } const o = normOrigin(v.replace(/^[^@/]*@/, '')); if (o) addServer(await homeOf(o)); });
+  else if (a === 'srvlogin') { const c = S.insts.get(b.dataset.o); if (c) localLogin(c); }
   else if (a === 'newdm') ask({ title: 'new message', tag: 'dm', text: 'Who do you want to message?', hint: 'their Nookara username', placeholder: 'username', ok: 'open', check: v => (/^@?[A-Za-z0-9_.-]{1,32}$/.test(v) ? '' : 'usernames are letters, numbers, dots, dashes and underscores') }).then(v => { if (v) go({ kind: 'dm', user: v.replace(/^@/, '') }); });
   else if (a === 'older') loadMessages(S.view, true);
   else if (a === 'noreply') setReply(null);
