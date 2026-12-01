@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PL-1 plotter · hammi.ca</title>
+<meta name="description" content="PL-1 is a pen plotter in your browser. Six drawing programs, four knobs, real plotter files out: SVG, G-code and HPGL.">
+<meta name="theme-color" content="#dcdcd9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a1a1b" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/img/logo/hammi-icon.svg" type="image/svg+xml">
+<link rel="icon" href="/img/logo/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/img/logo/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script>
+  try {
+    const t = localStorage.getItem('hammi-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    if (localStorage.getItem('hammi-accent') === 'blue') document.documentElement.classList.add('accent-blue');
+  } catch (e) {}
+</script>
+<link rel="stylesheet" href="plotter.css?v=1">
+</head>
+<body>
+<div class="backdrop" aria-hidden="true">
+  <div class="ruler"></div><div class="ruler v"></div>
+  <span class="cross" style="left:18px;top:18px"></span><span class="cross" style="right:18px;top:18px"></span><span class="cross" style="left:18px;bottom:18px"></span><span class="cross" style="right:18px;bottom:18px"></span>
+  <span class="coord" style="right:44px;bottom:22px">pl-1 · rev 1 · hammi.ca</span>
+</div>
+
+<div class="app">
+  <header class="top">
+    <a class="brand" href="/" title="Back to hammi.ca">
+      <svg viewBox="0 0 100 100" aria-hidden="true"><rect x="20" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="4"/><rect x="64" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="4"/><circle cx="50" cy="50" r="9" fill="var(--orange)"/></svg>
+      <span>hammi<i>.</i>ca</span>
+    </a>
+    <div class="model"><h1>PL<i>-</i>1</h1><div class="spec"><span><b>pen plotter</b> · six programs</span><span>svg · g-code · hpgl out</span></div></div>
+    <div class="topkeys">
+      <div class="tk"><span class="led" id="busy-led" title="Working"></span><span class="lb">calc</span></div>
+      <div class="tk"><span class="led" id="help-led"></span><button class="k grey" id="help-key" aria-expanded="false">help</button></div>
+      <div class="tk"><span class="led" id="theme-led"></span><button class="k2 k" id="theme-key" title="Light, dark or auto"><span class="t">mode</span><span class="b" id="theme-val">auto</span></button></div>
+    </div>
+  </header>
+
+  <div class="help" id="help" hidden>
+    <div class="display help-in">
+      <div class="dbar"><span class="lit">●</span><span>how to use pl-1</span><button class="x" id="help-close" aria-label="Close help">esc</button></div>
+      <div class="help-cols">
+        <div>
+          <h3>Make a drawing</h3>
+          <p>Pick a program, then turn the four knobs. Drag a knob up or down, use the scroll wheel, or focus it and use the arrow keys. Double-click a knob to reset it.</p>
+          <p><b>New</b> gives the same settings a new random seed. <b>Mutate</b> nudges every knob a little. <b>×9</b> shows nine variations to pick from.</p>
+        </div>
+        <div>
+          <h3>Plot it</h3>
+          <p><b>Plot</b> runs the drawing the way a real pen plotter would, stroke by stroke, with the motors humming. The time shown is how long a real machine would take at 25 mm/s.</p>
+          <p>Pen 1, 2 and 3 are separate layers. Click a pen to change its colour, and its tip to change the width.</p>
+        </div>
+        <div>
+          <h3>Take it with you</h3>
+          <p><b>SVG</b> has one Inkscape layer per pen, ready for an AxiDraw or any plotter. <b>G-code</b> is for GRBL style pen plotters (pen on Z). <b>HPGL</b> is for old HP and Roland plotters. <b>Link</b> copies a link to this exact drawing.</p>
+        </div>
+        <div class="keys-list">
+          <h3>Keys</h3>
+          <dl>
+            <dt>space</dt><dd>plot, pause, resume</dd>
+            <dt>1 – 6</dt><dd>program</dd>
+            <dt>n</dt><dd>new seed</dd>
+            <dt>m</dt><dd>mutate</dd>
+            <dt>v</dt><dd>nine variations</dd>
+            <dt>l</dt><dd>loupe</dd>
+            <dt>z</dt><dd>undo (back in the tape)</dd>
+            <dt>s</dt><dd>save svg</dd>
+            <dt>esc</dt><dd>stop, close</dd>
+          </dl>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <main class="bench">
+    <section class="bed" id="bed" aria-label="Plotter bed">
+      <canvas id="rulers" aria-hidden="true"></canvas>
+      <div class="paper" id="paper"><canvas id="ink" role="img" aria-label="The drawing"></canvas></div>
+      <canvas id="over" aria-hidden="true"></canvas>
+      <canvas id="loupe" class="loupe" hidden aria-hidden="true"></canvas>
+      <div class="variations" id="variations" hidden>
+        <div class="v-head"><span class="legend"><span>nine variations</span><span class="ln"></span><span class="dim">click one to keep it · esc to close</span></span></div>
+        <div class="v-grid" id="v-grid"></div>
+      </div>
+      <div class="dropzone" id="dropzone" hidden><div><b>drop a picture</b><span>it becomes one long line</span></div></div>
+    </section>
+    <div class="bedline">
+      <span class="lb" id="bed-label">a4 · 210 × 297 mm</span>
+      <span class="ln"></span>
+      <span class="mono dim" id="pos">x — · y —</span>
+    </div>
+    <div class="tape-wrap">
+      <div class="legend"><span>tape</span><span class="ln"></span><span class="dim" id="tape-count">0 / 18</span></div>
+      <ol class="tape" id="tape" aria-label="Recent drawings"></ol>
+    </div>
+  </main>
+
+  <aside class="deck" aria-label="Controls">
+    <div class="display screen" id="screen">
+      <div class="dbar"><span class="lit" id="s-led">●</span><span id="s-prog">prog 03/06</span><span class="r" id="s-seed">seed 0000 0000</span></div>
+      <div class="s-main">
+        <div class="s-title"><span id="s-name">Contour map</span><span class="s-state" id="s-state">ready</span></div>
+        <p class="s-about" id="s-about"></p>
+        <div class="s-params" id="s-params"></div>
+        <div class="s-prog" id="s-progress" hidden><div class="bar"><i id="s-bar"></i></div><div class="s-times"><span id="s-el">00:00</span><span id="s-pct">0%</span><span id="s-left">00:00 left</span></div></div>
+        <div class="s-stats" id="s-stats"></div>
+      </div>
+      <div class="dbar foot"><span id="s-pens"></span><span class="r" id="s-msg"></span></div>
+    </div>
+
+    <div class="knobs" id="knobs"></div>
+
+    <div class="group">
+      <div class="legend"><span>program</span><span class="ln"></span><span class="dim">1 – 6</span></div>
+      <div class="progs" id="progs"></div>
+    </div>
+
+    <div class="group">
+      <div class="legend"><span>seed</span><span class="ln"></span><span class="dim">n · m · v · l</span></div>
+      <div class="row4">
+        <div class="kk"><span class="led"></span><button class="k black" id="k-new">new</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" id="k-mutate">mutate</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" id="k-var">× 9</button></div>
+        <div class="kk"><span class="led" id="loupe-led"></span><button class="k grey" id="k-loupe" aria-pressed="false">loupe</button></div>
+      </div>
+      <div class="photo-keys" id="photo-keys" hidden>
+        <div class="kk"><span class="led"></span><button class="k black" id="k-load">load picture</button></div>
+        <div class="kk"><span class="led" id="cam-led"></span><button class="k black" id="k-cam">camera</button></div>
+        <input type="file" id="file" accept="image/*" hidden>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="legend"><span>pens</span><span class="ln"></span><span class="dim">click to change</span></div>
+      <div class="pens" id="pens"></div>
+    </div>
+
+    <div class="group">
+      <div class="legend"><span>paper</span><span class="ln"></span><span class="dim">bed setup</span></div>
+      <div class="row5">
+        <div class="kk"><span class="led"></span><button class="k2 k" id="k-size"><span class="t">size</span><span class="b" id="v-size">a4</span></button></div>
+        <div class="kk"><span class="led"></span><button class="k2 k" id="k-orient"><span class="t">turn</span><span class="b" id="v-orient">tall</span></button></div>
+        <div class="kk"><span class="led"></span><button class="k2 k" id="k-paper"><span class="t">paper</span><span class="b" id="v-paper">white</span></button></div>
+        <div class="kk"><span class="led"></span><button class="k2 k" id="k-margin"><span class="t">margin</span><span class="b" id="v-margin">15</span></button></div>
+        <div class="kk"><span class="led"></span><button class="k2 k" id="k-sign" title="Sign the drawing in the bottom margin"><span class="t">sign</span><span class="b" id="v-sign">on</span></button></div>
+      </div>
+    </div>
+
+    <div class="group transport">
+      <div class="legend"><span>transport</span><span class="ln"></span><span class="dim">space</span></div>
+      <div class="trow">
+        <div class="kk wide"><span class="led" id="plot-led"></span><button class="k orange" id="k-plot">plot</button></div>
+        <div class="kk"><span class="led"></span><button class="k black" id="k-stop">stop</button></div>
+        <div class="kk"><span class="led" id="speed-led"></span><button class="k2 k" id="k-speed"><span class="t">speed</span><span class="b" id="v-speed">50×</span></button></div>
+        <div class="kk"><span class="led" id="snd-led"></span><button class="k2 k" id="k-snd"><span class="t">motor</span><span class="b" id="v-snd">on</span></button></div>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="legend"><span>out</span><span class="ln"></span><span class="dim">files for real plotters</span></div>
+      <div class="row5">
+        <div class="kk"><span class="led"></span><button class="k grey" id="x-svg">svg</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" id="x-png">png</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" id="x-gcode">g-code</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" id="x-hpgl">hpgl</button></div>
+        <div class="kk"><span class="led"></span><button class="k black" id="x-link">link</button></div>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<div class="cam" id="cam" hidden role="dialog" aria-label="Camera">
+  <div class="display cam-in">
+    <div class="dbar"><span class="lit">●</span><span>camera</span><span class="r">look at the lens</span></div>
+    <video id="video" playsinline muted></video>
+    <div class="cam-keys">
+      <div class="kk"><span class="led"></span><button class="k grey" id="cam-cancel">cancel</button></div>
+      <div class="kk wide"><span class="led on"></span><button class="k orange" id="cam-snap">take picture</button></div>
+    </div>
+  </div>
+</div>
+
+<script src="js/core.js?v=1"></script>
+<script src="js/programs.js?v=1"></script>
+<script src="js/sound.js?v=1"></script>
+<script src="js/app.js?v=1"></script>
+</body>
+</html>
