@@ -198,7 +198,10 @@
   .card .bio { margin: 12px 0 0; font: 300 14px/1.5 var(--sans); color: var(--g-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
   .card .specs a { color: var(--orange); text-decoration: none; }
   .card .specs a:hover { text-decoration: underline; }
-  .picker { display: flex; flex-wrap: wrap; gap: 10px; }
+  .picker { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+  .own-tag { align-self: center; margin: 12px 2px 0 6px; padding-left: 12px; border-left: 1px solid var(--rule); font: 400 9.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--orange-ink); }
+  .card.own { box-shadow: var(--disp-shadow), inset 0 3px 0 var(--orange); }
+  .card .row b.own { display: inline-flex; align-items: center; gap: 7px; }
   .pick { display: flex; flex-direction: column; align-items: center; gap: 7px; }
   .pick button { border-radius: 22%; transition: transform 70ms linear; }
   .pick button:active { transform: translateY(2px); }
@@ -330,6 +333,7 @@
             <label class="field"><span class="lb"><span>Display name</span><span></span></span><input class="scr" id="p-display" maxlength="32" placeholder="your name"></label>
             <label class="field"><span class="lb"><span>Pronouns</span><span>optional</span></span><input class="scr" id="p-pronouns" maxlength="24" placeholder="they/them"></label>
           </div>
+          <label class="field" id="f-title" hidden><span class="lb"><span>Title</span><span>owner only · 24</span></span><input class="scr" id="p-title" maxlength="24" placeholder="owner"></label>
           <label class="field"><span class="lb"><span>Status</span><span>60</span></span><input class="scr" id="p-status" maxlength="60" placeholder="what you're up to"></label>
           <div class="two">
             <label class="field"><span class="lb"><span>From</span><span></span></span><input class="scr" id="p-location" maxlength="32" placeholder="a town, a planet"></label>
@@ -392,7 +396,7 @@
   </footer>
 </div>
 
-<script src="/account/hammi-account.js?v=2"></script>
+<script src="/account/hammi-account.js?v=3"></script>
 <script>
 (() => {
   const $ = id => document.getElementById(id);
@@ -462,6 +466,8 @@
     bad_pronouns: 'Pronouns: 24 characters at most.',
     bad_status: 'Status: 60 characters at most.',
     bad_location: '"From": 32 characters at most.',
+    owner_only: 'That one is only for the owner.',
+    bad_title: 'Title: 24 characters at most.',
     bad_bio: 'About: 280 characters and 6 lines at most.',
     not_found: 'There is no account with that name.',
     declined: 'Cancelled.',
@@ -481,7 +487,10 @@
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   function renderCard(box, p, extra) {
     box.replaceChildren();
-    const row = el('div', 'row'); row.append(el('span', null, 'No.' + String(p.no).padStart(4, '0')), el('b', null, p.owner ? 'owner' : 'member'));
+    box.classList.toggle('own', !!p.owner);
+    const role = el('b', p.owner ? 'own' : null);
+    if (p.owner) role.append(el('span', 'led on'), p.title || 'owner'); else role.textContent = 'member';
+    const row = el('div', 'row'); row.append(el('span', null, 'No.' + String(p.no).padStart(4, '0')), role);
     const top = el('div', 'top-row');
     const who = el('div');
     who.append(el('h2', null, p.display));
@@ -516,7 +525,8 @@
     if (!a) return;
     draft = { ...a.profile, display: a.display };
     $('p-display').value = a.display === a.username ? '' : a.display;
-    for (const k of ['pronouns', 'status', 'location', 'link', 'bio']) $('p-' + k).value = draft[k] || '';
+    for (const k of ['pronouns', 'status', 'location', 'link', 'bio', 'title']) $('p-' + k).value = draft[k] || '';
+    $('f-title').hidden = !a.owner;
     $('bio-n').textContent = [...$('p-bio').value].length + ' / 280';
     $('see-pub').href = '/account/?u=' + encodeURIComponent(a.username);
     drawPickers(); drawToggle(); drawMine();
@@ -621,6 +631,7 @@
   /* ---------- profile editor ---------- */
   const COLORS = ['orange', 'blue', 'yellow', 'green', 'red', 'purple', 'grey', 'black'];
   const MARKS = ['initials', 'dot', 'ring', 'bars', 'cross', 'pill', 'grid', 'wave'];
+  const OWNER_COLORS = ['hazard', 'ink'], OWNER_MARKS = ['logo', 'live'];
   function drawPickers() {
     const make = (box, list, key) => {
       $(box).replaceChildren(...list.map(v => {
@@ -631,7 +642,11 @@
         w.append(led, b); return w;
       }));
     };
-    make('pick-color', COLORS, 'color'); make('pick-mark', MARKS, 'mark');
+    make('pick-color', acct.owner ? COLORS.concat(OWNER_COLORS) : COLORS, 'color'); make('pick-mark', acct.owner ? MARKS.concat(OWNER_MARKS) : MARKS, 'mark');
+    if (acct.owner) for (const [box, first] of [['pick-color', OWNER_COLORS[0]], ['pick-mark', OWNER_MARKS[0]]]) {
+      const at = [...$(box).children].find(w => w.querySelector('button').title === first);
+      if (at) $(box).insertBefore(el('span', 'own-tag', 'owner'), at);
+    }
   }
   function drawToggle() {
     $('t-nk-led').classList.toggle('on', !!draft.show_nookara);
@@ -640,7 +655,7 @@
     $('t-nk').hidden = !acct.nookara;
   }
   $('t-nk-btn').addEventListener('click', () => { draft.show_nookara = !draft.show_nookara; drawToggle(); drawMine(); say('p-st', 'not saved yet'); });
-  for (const k of ['display', 'pronouns', 'status', 'location', 'link', 'bio']) $('p-' + k).addEventListener('input', () => {
+  for (const k of ['display', 'pronouns', 'status', 'location', 'link', 'bio', 'title']) $('p-' + k).addEventListener('input', () => {
     draft[k] = $('p-' + k).value.trim() || (k === 'display' ? acct.username : '');
     if (k === 'link' && draft.link && !/^https?:\/\//i.test(draft.link)) draft.link = 'https://' + draft.link;
     if (k === 'bio') $('bio-n').textContent = [...$('p-bio').value].length + ' / 280';
@@ -652,6 +667,7 @@
     busy($('p-go'), true);
     const body = { display: $('p-display').value.trim(), color: draft.color, mark: draft.mark, show_nookara: !!draft.show_nookara };
     for (const k of ['pronouns', 'status', 'location', 'link', 'bio']) body[k] = $('p-' + k).value.trim();
+    if (acct.owner) body.title = $('p-title').value.trim();
     try { const d = await HA.profile(body); show(d.account); say('p-st', 'Saved.', 'ok'); }
     catch (e) { say('p-st', msg(e), 'err'); }
     finally { busy($('p-go'), false); }

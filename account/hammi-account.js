@@ -29,6 +29,8 @@
     orange: ['#ff6326', '#e5470f', '#fff'], blue: ['#4aa6ff', '#1f7fe0', '#fff'], yellow: ['#ffd23f', '#e8ad00', '#2b2b2a'],
     green: ['#3dc27c', '#1d9657', '#fff'], red: ['#f04a3f', '#c4271f', '#fff'], purple: ['#9d84ff', '#6c4fe0', '#fff'],
     grey: ['#f1f0ed', '#d0cfcb', '#2b2b2a'], black: ['#2d2d2d', '#161616', '#eaeae6'],
+    // owner only
+    ink: ['#1a1a1a', '#050505', '#ff5a1f'], hazard: ['#ff5a1f', '#161616', '#fff'],
   };
   const MARKS = {
     dot: '<circle cx="50" cy="50" r="17" fill="currentColor"/>',
@@ -38,6 +40,9 @@
     pill: '<rect x="25" y="24" width="14" height="52" rx="7" fill="none" stroke="currentColor" stroke-width="5"/><rect x="61" y="24" width="14" height="52" rx="7" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="50" cy="50" r="6" fill="currentColor"/>',
     grid: '<rect x="28" y="28" width="18" height="18" rx="3" fill="currentColor"/><rect x="54" y="28" width="18" height="18" rx="3" fill="currentColor" opacity=".45"/><rect x="28" y="54" width="18" height="18" rx="3" fill="currentColor" opacity=".45"/><rect x="54" y="54" width="18" height="18" rx="3" fill="currentColor"/>',
     wave: '<path d="M22 50c7-14 14-14 21 0s14 14 21 0 14-14 14 0" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"/>',
+    // owner only: the hammi.ca logo, and a light that breathes
+    logo: '<rect x="22" y="20" width="15" height="60" rx="7.5" fill="none" stroke="currentColor" stroke-width="5"/><rect x="63" y="20" width="15" height="60" rx="7.5" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="50" cy="50" r="8" fill="#ff5a1f" stroke="currentColor" stroke-width="2.5"/>',
+    live: '<circle cx="50" cy="50" r="24" fill="none" stroke="currentColor" stroke-width="3" opacity=".35"/><circle class="hav-live" cx="50" cy="50" r="13" fill="currentColor"/>',
   };
   const initials = n => { const w = String(n || '?').trim().split(/\s+/).filter(Boolean); return ((w.length > 1 ? w[0][0] + w[1][0] : (w[0] || '?').slice(0, 2)) || '?').toUpperCase(); };
   let styled = false;
@@ -45,13 +50,13 @@
     if (!styled) {
       styled = true;
       const s = document.createElement('style');
-      s.textContent = '.hav{position:relative;display:inline-grid;place-items:center;flex:none;border-radius:22%;overflow:hidden;box-shadow:inset 0 1px 0 rgba(255,255,255,.3),inset 0 -2px 1px rgba(0,0,0,.25),0 1px 0 rgba(0,0,0,.45),0 4px 8px -3px rgba(0,0,0,.4)}.hav svg{width:100%;height:100%;display:block}.hav b{font:500 calc(var(--hs)*.38)/1 Inter,"Helvetica Neue",Arial,sans-serif;letter-spacing:-.02em}';
+      s.textContent = '.hav{position:relative;display:inline-grid;place-items:center;flex:none;border-radius:22%;overflow:hidden;box-shadow:inset 0 1px 0 rgba(255,255,255,.3),inset 0 -2px 1px rgba(0,0,0,.25),0 1px 0 rgba(0,0,0,.45),0 4px 8px -3px rgba(0,0,0,.4)}.hav svg{width:100%;height:100%;display:block}.hav b{font:500 calc(var(--hs)*.38)/1 Inter,"Helvetica Neue",Arial,sans-serif;letter-spacing:-.02em}.hav.hz{background:repeating-linear-gradient(135deg,#ff5a1f 0 calc(var(--hs)*.16),#161616 0 calc(var(--hs)*.32))!important}.hav.hz svg,.hav.hz b{filter:drop-shadow(0 1px 1px rgba(0,0,0,.7))}.hav.ik{box-shadow:inset 0 0 0 1px rgba(255,90,31,.55),inset 0 1px 0 rgba(255,255,255,.12),0 1px 0 rgba(0,0,0,.45),0 4px 8px -3px rgba(0,0,0,.4)}.hav-live{transform-origin:50px 50px;animation:havlive 2.6s ease-in-out infinite}@keyframes havlive{50%{opacity:.35;transform:scale(.8)}}@media (prefers-reduced-motion:reduce){.hav-live{animation:none}}';
       document.head.appendChild(s);
     }
     const pr = (p && (p.profile || p)) || {};
     const [c1, c2, ink] = KEYS[pr.color] || KEYS.orange;
     const el = document.createElement('span');
-    el.className = 'hav'; el.setAttribute('aria-hidden', 'true');
+    el.className = 'hav' + (pr.color === 'hazard' ? ' hz' : pr.color === 'ink' ? ' ik' : ''); el.setAttribute('aria-hidden', 'true');
     el.style.cssText = `--hs:${size}px;width:${size}px;height:${size}px;background:linear-gradient(180deg,${c1},${c2});color:${ink}`;
     const mark = MARKS[pr.mark];
     if (mark) el.innerHTML = `<svg viewBox="0 0 100 100">${mark}</svg>`;
