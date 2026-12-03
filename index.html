@@ -356,6 +356,7 @@
   .now .links a { padding: 3px 0; font-size: 13.5px; }
   @media (max-width: 1040px) {
     .s7, .s5, .s6 { grid-column: span 6; } .s4 { grid-column: span 6; }
+    #house-edge { grid-column: span 12; }
     .lower { grid-template-columns: minmax(0, 1fr); }
   }
   @media (max-width: 700px) {
@@ -446,23 +447,28 @@
           <span class="display scr"><img src="img/loopsprout.png" width="600" height="400" alt="">
             <span class="lab"><span><h3>Loopsprout</h3><span class="kd"><span class="led "></span>Stack layers, or hum a tune into notes</span></span><span class="k orange">Make music</span></span></span>
         </a>
+        <a class="cell s4" href="/bu-1/">
+          <span class="dim"><b>08</b><span>make</span><span class="ln"></span><span>tool · money</span><b>● new</b></span>
+          <span class="display scr"><img src="img/bu-1.png" width="900" height="600" alt="">
+            <span class="lab"><span><h3>BU-1 Budget</h3><span class="kd"><span class="led on"></span>Your salary in, a budget and a plan out</span></span><span class="k orange">Open</span></span></span>
+        </a>
         <a class="cell s4" href="/orbit-climb/" id="play">
-          <span class="dim"><b>08</b><span>play</span><span class="ln"></span><span>browser · 3d · 2 players</span></span>
+          <span class="dim"><b>09</b><span>play</span><span class="ln"></span><span>browser · 3d · 2 players</span></span>
           <span class="display scr"><img src="img/orbit-climb.png" width="600" height="400" alt="">
             <span class="lab"><span><h3>Orbit Climb</h3><span class="kd"><span class="led "></span>First-person parkour up three worlds</span></span><span class="k orange">Play</span></span></span>
         </a>
         <a class="cell s4" href="/loose-thread/">
-          <span class="dim"><b>09</b><span>play</span><span class="ln"></span><span>browser · pixel art</span></span>
+          <span class="dim"><b>10</b><span>play</span><span class="ln"></span><span>browser · pixel art</span></span>
           <span class="display scr"><img src="img/loose-thread.png" width="600" height="400" alt="" style="image-rendering: pixelated">
             <span class="lab"><span><h3>Loose Thread</h3><span class="kd"><span class="led "></span>No weapons, just a spool of thread</span></span><span class="k orange">Play</span></span></span>
         </a>
-        <a class="cell s6" href="https://github.com/Dipish3639/hammi-ca/releases/download/gameshelf-win-0.1.2/GameShelf-0.1.2-win-x64.zip">
-          <span class="dim"><b>10</b><span>play</span><span class="ln"></span><span>windows · launcher</span></span>
+        <a class="cell s4" href="https://github.com/Dipish3639/hammi-ca/releases/download/gameshelf-win-0.1.2/GameShelf-0.1.2-win-x64.zip">
+          <span class="dim"><b>11</b><span>play</span><span class="ln"></span><span>windows · launcher</span></span>
           <span class="display scr"><img src="img/gameshelf.png" width="512" height="512" alt="">
             <span class="lab"><span><h3>GameShelf</h3><span class="kd"><span class="led "></span>All your games on one shelf · v0.1.2, 158 MB zip</span></span><span class="k orange">Download</span></span></span>
         </a>
-        <div class="cell s6" id="house-edge">
-          <span class="dim"><b>11</b><span>play</span><span class="ln"></span><span>windows · 3d</span><b>● soon</b></span>
+        <div class="cell s4" id="house-edge">
+          <span class="dim"><b>12</b><span>play</span><span class="ln"></span><span>windows · 3d</span><b>● soon</b></span>
           <span class="display scr"><span class="tx"><span class="bg">soon</span><span class="sm">in testing</span></span>
             <span class="lab"><span><h3>House Edge</h3><span class="kd"><span class="led on slow"></span>A small 3D casino, play chips only</span></span></span></span>
         </div>
@@ -472,6 +478,23 @@
   <div class="lower">
     <section class="log short" id="news">
       <h2 class="legend"><span>log</span><span class="ln"></span><span class="dim">newest first</span></h2>
+
+      <article class="post" id="budget">
+        <div class="date">03<small>DEC<span>2026</span></small></div>
+        <div>
+          <p class="meta"><span class="tag new">New</span><span class="tag">Tool</span><span class="tag">Browser</span><span class="tag">Money</span></p>
+          <h3><a href="/bu-1/">BU-1: a budget from your salary</a></h3>
+          <a class="display shot" href="/bu-1/" tabindex="-1" aria-hidden="true"><img src="img/bu-1.png" width="900" height="600" alt=""></a>
+          <p>Type in your salary and BU-1 works out what actually lands in your account in Alberta, after CPP, EI and federal and provincial tax. Then it builds a monthly budget around where you live and who you live with, and a plan for getting comfortable.</p>
+          <ul class="changes">
+            <li>Paid by the year, month, two weeks or hour. Couples can add a partner's pay, and kids, daycare, cars and renting or owning all change the typical costs.</li>
+            <li>Every budget line starts at a rough 2026 Alberta cost. Type over any of them with your real number.</li>
+            <li>The plan puts savings in order (cushion, expensive debt, three months in the bank, then TFSA and RRSP), with dates, a comfort meter, the salary where this setup gets comfortable, and a 10 year chart.</li>
+          </ul>
+          <div class="play"><a class="k orange" href="/bu-1/">Open BU-1</a></div>
+          <p class="fine">An estimate to help you think, not financial or tax advice. Your numbers stay in your browser.</p>
+        </div>
+      </article>
 
       <article class="post" id="accounts">
         <div class="date">03<small>DEC<span>2026</span></small></div>
@@ -662,7 +685,7 @@
   </div>
 
   <footer class="footer">
-    <nav><a href="#top">Home</a><a href="/chat/">Hammi Chat</a><a href="https://wall.hammi.ca/">Pixel Wall</a><a href="https://race.hammi.ca/">Hammi 24</a><a href="/plotter/">PL-1</a><a href="/pm-1/">PM-1</a><a href="/guestbook/">Guest book</a><a href="/account/">Account</a><a href="#news">Log</a><a href="#about">About</a></nav>
+    <nav><a href="#top">Home</a><a href="/chat/">Hammi Chat</a><a href="https://wall.hammi.ca/">Pixel Wall</a><a href="https://race.hammi.ca/">Hammi 24</a><a href="/plotter/">PL-1</a><a href="/pm-1/">PM-1</a><a href="/bu-1/">BU-1</a><a href="/guestbook/">Guest book</a><a href="/account/">Account</a><a href="#news">Log</a><a href="#about">About</a></nav>
     <span>&copy; <span id="year">2026</span> hammi.ca</span>
     <span class="end">made by hand · hm-1</span>
   </footer>

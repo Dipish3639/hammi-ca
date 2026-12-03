@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BU-1 budget unit · hammi.ca</title>
+<meta name="description" content="BU-1 takes your salary, works out your take-home pay in Alberta (CPP, EI, federal and provincial tax), and builds a monthly budget and a plan for living comfortably. Runs in your browser.">
+<meta name="theme-color" content="#dcdcd9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a1a1b" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/img/logo/hammi-icon.svg" type="image/svg+xml">
+<link rel="icon" href="/img/logo/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/img/logo/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script>
+  try {
+    const t = localStorage.getItem('hammi-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    if (localStorage.getItem('hammi-accent') === 'blue') document.documentElement.classList.add('accent-blue');
+  } catch (e) {}
+</script>
+<link rel="stylesheet" href="bu.css?v=1">
+</head>
+<body>
+<div class="backdrop" aria-hidden="true">
+  <div class="ruler"></div><div class="ruler v"></div>
+  <span class="cross" style="left:18px;top:18px"></span><span class="cross" style="right:18px;top:18px"></span><span class="cross" style="left:18px;bottom:18px"></span><span class="cross" style="right:18px;bottom:18px"></span>
+  <span class="coord" style="right:44px;bottom:22px">bu-1 · rev 1 · hammi.ca</span>
+</div>
+
+<div class="app">
+  <header class="top">
+    <a class="brand" href="/" title="Back to hammi.ca">
+      <svg viewBox="0 0 100 100" aria-hidden="true"><rect x="20" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="4"/><rect x="64" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="4"/><circle cx="50" cy="50" r="9" fill="var(--orange)"/></svg>
+      <span>hammi<i>.</i>ca</span>
+    </a>
+    <div class="model"><h1>BU<i>-</i>1</h1><div class="spec"><span><b>budget unit</b> · salary in</span><span>plan out · alberta 2026</span></div></div>
+    <div class="topkeys">
+      <div class="tk"><span class="led" id="help-led"></span><button class="k grey" id="help-key" aria-expanded="false">help</button></div>
+      <div class="tk"><span class="led"></span><button class="k grey" id="print-key" title="Print or save as PDF">print</button></div>
+      <div class="tk"><span class="led" id="theme-led"></span><button class="k2 k" id="theme-key" title="Light, dark or auto"><span class="t">mode</span><span class="b" id="theme-val">auto</span></button></div>
+    </div>
+  </header>
+
+  <div class="help" id="help" hidden>
+    <div class="display help-in">
+      <div class="dbar"><span class="lit">●</span><span>how bu-1 works</span><button class="x" id="help-close" aria-label="Close help">esc</button></div>
+      <div class="help-cols">
+        <div>
+          <h3>Pay</h3>
+          <p>Type your salary and pick how it's paid. BU-1 takes off <b>CPP</b>, <b>CPP2</b>, <b>EI</b>, <b>federal</b> and <b>Alberta</b> income tax using the 2026 rates, and shows what lands in your account.</p>
+          <p>It assumes one job, no other income and only the basic credits. Your real pay stub will differ a little because of benefits, union dues, pension plans and bonuses.</p>
+        </div>
+        <div>
+          <h3>Budget</h3>
+          <p>Each line starts at a typical 2026 cost for your place and household. They're rough. <b>Type over any amount</b> to use your real number, and press <b>×</b> to go back to the typical one.</p>
+          <p>What's left after needs and fun becomes savings. A comfortable budget keeps needs at about half of take-home (BU-1 calls up to 55% comfortable) and saves 15 to 20 percent.</p>
+        </div>
+        <div>
+          <h3>Plan</h3>
+          <p>The plan puts savings in a sensible order: a small cushion first, then expensive debt, then three months of needs in the bank, then investing in a TFSA or RRSP. Dates assume you keep the budget as it is.</p>
+          <p>The 10 year chart grows investments at 5% a year and the emergency fund at 2.5%. Real returns go up and down.</p>
+        </div>
+        <div>
+          <h3>Private</h3>
+          <p>Nothing leaves your browser. Your numbers are kept on this device only, so they're still here next time. <b>Reset</b> clears them.</p>
+          <p class="warn">This is an estimate to help you think, not financial or tax advice.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <main class="bench">
+    <section class="display pay-d" aria-labelledby="pay-h">
+      <div class="dbar"><span class="lit">●</span><span id="pay-h">take-home</span><span class="r" id="pay-who">alberta · 2026</span></div>
+      <div class="pay-main">
+        <div class="big"><span class="cur">$</span><span id="net-month">0</span><small>/ month</small></div>
+        <div class="pay-stats" id="pay-stats"></div>
+      </div>
+      <div class="gbar" id="gbar" aria-hidden="true"></div>
+      <div class="gleg" id="gleg"></div>
+    </section>
+
+    <section class="display bud-d" aria-labelledby="bud-h">
+      <div class="dbar"><span class="lit">●</span><span id="bud-h">monthly budget</span><span class="r" id="bud-info">—</span></div>
+      <div class="split" id="split" aria-hidden="true"></div>
+      <div class="split-leg" id="split-leg"></div>
+      <div class="lines" id="lines"></div>
+    </section>
+
+    <div class="lower">
+      <section class="display plan-d" aria-labelledby="plan-h">
+        <div class="dbar"><span class="lit" id="comfort-led">●</span><span id="plan-h">plan</span><span class="r" id="comfort">—</span></div>
+        <div class="meter-wrap">
+          <div class="meter" id="meter"><i id="meter-fill"></i><span class="tick" style="left:55%"></span><span class="tick" style="left:65%"></span><span class="tick" style="left:75%"></span></div>
+          <div class="meter-leg"><span>needs share of take-home</span><span id="needs-pct">—</span></div>
+          <div class="meter-scale"><span style="left:27%">comfortable</span><span style="left:60%">ok</span><span style="left:70%">tight</span><span style="left:88%">stretched</span></div>
+        </div>
+        <p class="verdict" id="verdict"></p>
+        <ol class="steps" id="steps"></ol>
+      </section>
+      <section class="display grow-d" aria-labelledby="grow-h">
+        <div class="dbar"><span class="lit">●</span><span id="grow-h">10 years</span><span class="r" id="grow-info">—</span></div>
+        <canvas id="grow" aria-label="Savings over the next 10 years if you keep this budget"></canvas>
+        <div class="grow-leg" id="grow-leg"></div>
+      </section>
+    </div>
+    <p class="fine">Estimate only, not financial or tax advice. 2026 CPP, EI, federal and Alberta rates; one job, basic credits. Typical costs are rough Alberta averages. Everything stays in your browser.</p>
+  </main>
+
+  <aside class="deck" aria-label="Your situation">
+    <div class="display screen">
+      <div class="dbar"><span class="lit">●</span><span>salary</span><span class="r" id="s-year">—</span></div>
+      <label class="sal">
+        <span class="cur">$</span><input id="salary" inputmode="decimal" autocomplete="off" aria-label="Your salary before tax">
+      </label>
+      <div class="hours" id="hours-row" hidden><span>hours a week</span><input id="hours" inputmode="decimal" aria-label="Hours a week"></div>
+      <div class="dbar foot"><span>before tax</span><span class="r" id="s-per">per year</span></div>
+    </div>
+
+    <div class="group">
+      <div class="legend"><span>paid</span><span class="ln"></span><span class="dim">the number above is per</span></div>
+      <div class="row4" data-key="period">
+        <div class="kk"><span class="led"></span><button class="k grey" data-v="year">year</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" data-v="month">month</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" data-v="biweekly">2 weeks</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" data-v="hour">hour</button></div>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="legend"><span>household</span><span class="ln"></span><span class="dim">who the money covers</span></div>
+      <div class="row2" data-key="adults">
+        <div class="kk"><span class="led"></span><button class="k grey" data-v="1">just me</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" data-v="2">couple</button></div>
+      </div>
+      <div class="partner" id="partner-row" hidden>
+        <label class="field"><span>partner's salary / year</span><span class="in"><i>$</i><input id="partner" inputmode="decimal" placeholder="0"></span></label>
+      </div>
+      <div class="sub">kids</div>
+      <div class="row4" data-key="kids">
+        <div class="kk"><span class="led"></span><button class="k grey" data-v="0">none</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" data-v="1">1</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" data-v="2">2</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" data-v="3">3</button></div>
+      </div>
+      <div id="care-wrap" hidden>
+        <div class="sub">in daycare</div>
+        <div class="row4" data-key="daycare">
+          <div class="kk"><span class="led"></span><button class="k grey" data-v="0">none</button></div>
+          <div class="kk"><span class="led"></span><button class="k grey" data-v="1">1</button></div>
+          <div class="kk"><span class="led"></span><button class="k grey" data-v="2">2</button></div>
+          <div class="kk"><span class="led"></span><button class="k grey" data-v="3">3</button></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="legend"><span>place</span><span class="ln"></span><span class="dim">sets typical costs</span></div>
+      <div class="row4" data-key="place">
+        <div class="kk"><span class="led"></span><button class="k grey" data-v="cgy">calgary</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" data-v="yeg">edmonton</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" data-v="town">town</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" data-v="rural">rural</button></div>
+      </div>
+      <div class="sub">home</div>
+      <div class="row3" data-key="home">
+        <div class="kk"><span class="led"></span><button class="k grey" data-v="rent">rent</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" data-v="own">own</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" data-v="family">with family</button></div>
+      </div>
+      <div class="sub">cars</div>
+      <div class="row3" data-key="cars">
+        <div class="kk"><span class="led"></span><button class="k grey" data-v="0">none</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" data-v="1">1</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" data-v="2">2</button></div>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="legend"><span>money</span><span class="ln"></span><span class="dim">optional</span></div>
+      <div class="fields">
+        <label class="field"><span>saved already</span><span class="in"><i>$</i><input id="saved" inputmode="decimal" placeholder="0"></span></label>
+        <label class="field"><span>debt owed</span><span class="in"><i>$</i><input id="debt" inputmode="decimal" placeholder="0"></span></label>
+        <label class="field"><span>debt interest</span><span class="in"><input id="rate" inputmode="decimal" placeholder="0"><i>%</i></span></label>
+        <label class="field"><span>debt payment / mo</span><span class="in"><i>$</i><input id="minpay" inputmode="decimal" placeholder="0"></span></label>
+        <label class="field"><span>rrsp from pay</span><span class="in"><input id="rrsp" inputmode="decimal" placeholder="0"><i>%</i></span></label>
+        <label class="field"><span>employer match</span><span class="in"><input id="match" inputmode="decimal" placeholder="0"><i>%</i></span></label>
+      </div>
+      <p class="note">Credit cards are about 20%, car loans 7 to 9%, student loans 6 to 7%. RRSP from pay comes off before tax, so it lowers your tax too.</p>
+    </div>
+
+    <div class="group">
+      <div class="legend"><span>save</span><span class="ln"></span><span class="dim">share of take-home</span></div>
+      <div class="row4" data-key="goal">
+        <div class="kk"><span class="led"></span><button class="k grey" data-v="10">10%</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" data-v="15">15%</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" data-v="20">20%</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" data-v="25">25%</button></div>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="legend"><span>out</span><span class="ln"></span><span class="dim">kept on this device</span></div>
+      <div class="orow">
+        <div class="kk"><span class="led" id="copy-led"></span><button class="k black" id="k-copy">copy plan</button></div>
+        <div class="kk"><span class="led"></span><button class="k orange" id="k-print">print</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" id="k-reset">reset</button></div>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<script src="js/tax.js?v=1"></script>
+<script src="js/app.js?v=1"></script>
+</body>
+</html>
