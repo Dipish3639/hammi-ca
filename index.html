@@ -331,7 +331,8 @@
       <div class="row"><span class="led"></span><a class="k grey" href="/orbit-climb/">Orbit Climb<small>↗</small></a></div>
       <div class="row"><span class="led"></span><a class="k grey" href="/loose-thread/">Loose Thread<small>↗</small></a></div>
       <div class="row"><span class="led"></span><a class="k grey" href="/loopsprout/">Loopsprout<small>↗</small></a></div>
-      <div class="row"><span class="led on"></span><a class="k grey" href="/plotter/">PL-1 Plotter<small>↗</small></a></div>
+      <div class="row"><span class="led on"></span><a class="k grey" href="/printer-music/">PM-1 Printer music<small>↗</small></a></div>
+      <div class="row"><span class="led"></span><a class="k grey" href="/plotter/">PL-1 Plotter<small>↗</small></a></div>
       <div class="row"><span class="led"></span><a class="k grey" href="#gameshelf">GameShelf<small>↓</small></a></div>
       <div class="row"><span class="led on slow"></span><a class="k grey" href="#house-edge">House Edge<small>soon</small></a></div>
     </nav>
@@ -339,10 +340,27 @@
     <main class="feed" id="news">
       <h2 class="legend"><span>log</span><span class="ln"></span><span class="dim">newest first</span></h2>
 
+      <article class="post" id="printer-music">
+        <div class="date">03<small>DEC<span>2026</span></small></div>
+        <div>
+          <p class="meta"><span class="tag new">New</span><span class="tag">Tool</span><span class="tag">Browser</span><span class="tag">3D printer</span></p>
+          <h3><a href="/printer-music/">PM-1: make your 3D printer play a song</a></h3>
+          <a class="display shot" href="/printer-music/" tabindex="-1" aria-hidden="true"><img src="img/printer-music.png" width="1200" height="600" alt=""></a>
+          <p>Drop in an MP3 and PM-1 listens for the notes, then writes G-code that plays them on your printer's stepper motors. Each motor sings at the speed it moves, so the tune comes out of the X axis, with a bass line on Y and a middle part on Z if you want them.</p>
+          <ul class="changes">
+            <li>Twelve printer keys: Ender 3, 3 S1 and 5, Prusa MK3S+, MK4 and MINI+, Bambu A1 and X1/P1, Voron 2.4, and generic Marlin, Klipper and CoreXY. Steps per mm, top speeds and bed size can all be edited.</li>
+            <li>Play motors gives a preview of how the printer will sound, with the notes, the head path on the bed and the G-code following along.</li>
+            <li>MIDI files work too and give cleaner notes. There is a demo tune if you just want to try it.</li>
+          </ul>
+          <div class="play"><a class="k orange" href="/printer-music/">Open PM-1</a></div>
+          <p class="fine">Your song never leaves your browser. The G-code homes first, keeps the heaters off and stays inside the bed, but stay with the printer while it plays.</p>
+        </div>
+      </article>
+
       <article class="post" id="plotter">
         <div class="date">30<small>NOV<span>2026</span></small></div>
         <div>
-          <p class="meta"><span class="tag new">New</span><span class="tag">Tool</span><span class="tag">Browser</span><span class="tag">Pen plotter</span></p>
+          <p class="meta"><span class="tag">Tool</span><span class="tag">Browser</span><span class="tag">Pen plotter</span></p>
           <h3><a href="/plotter/">PL-1: a pen plotter in your browser</a></h3>
           <a class="display shot" href="/plotter/" tabindex="-1" aria-hidden="true"><img src="img/plotter.png" width="1200" height="600" alt=""></a>
           <p>PL-1 makes line drawings the way a pen plotter would. Pick one of six programs, turn four knobs, and press Plot to watch it draw stroke by stroke, with the motors humming along.</p>
@@ -485,7 +503,7 @@
 
     <aside class="now">
       <section class="display"><div class="bar"><span class="lit">● now</span><span>hammi.ca</span></div>
-        <div class="in"><div class="clk" id="clock" aria-hidden="true">00:00</div><p>Latest: <a href="/plotter/" style="color:inherit"><b>PL-1</b></a>, a pen plotter in your browser.</p></div></section>
+        <div class="in"><div class="clk" id="clock" aria-hidden="true">00:00</div><p>Latest: <a href="/printer-music/" style="color:inherit"><b>PM-1</b></a>, songs for your 3D printer's motors.</p></div></section>
       <a class="display hide-s" href="https://wall.hammi.ca/" aria-label="Pixel Wall"><div class="bar"><span class="lit">● live</span><span>pixel wall</span><span class="r">128 × 64</span></div><canvas id="wall" width="128" height="64"></canvas></a>
       <a class="display gbk" href="/guestbook/" aria-label="Guest book"><div class="bar"><span class="lit">● gb-1</span><span>guest book</span><span class="r" id="gb-no">sign it</span></div><div class="in"><p id="gb-msg">Leave your name and a short note.</p><p class="gbn" id="gb-who"></p></div></a>
       <section class="nside" id="house-edge"><h4 class="legend"><span>coming soon</span><span class="ln"></span></h4>
