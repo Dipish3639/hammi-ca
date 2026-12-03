@@ -193,6 +193,7 @@
   .entry .meta { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 6px 0 10px; }
   .tag { font: 400 10px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--print-dim); }
   .tag.on { color: var(--orange-ink); } .tag.on::before { content: "\25CF  "; }
+  .entry h3.mem { display: flex; align-items: center; gap: 10px; }
   .entry .msg { margin: 0; max-width: 620px; white-space: pre-wrap; overflow-wrap: anywhere; }
   .reply { margin: 14px 0 0; max-width: 600px; padding: 2px 0 2px 16px; border-left: 2px solid var(--orange); }
   .reply .tag { display: block; margin-bottom: 6px; }
@@ -284,6 +285,7 @@
   </footer>
 </div>
 
+<script src="/account/hammi-account.js?v=2"></script>
 <script>
 (() => {
   const $ = id => document.getElementById(id);
@@ -357,10 +359,12 @@
     li.id = 'n' + e.id;
     const no = el('div', 'no', 'No.' + pad(e.id)); no.appendChild(el('small', null, stamp(e.at)));
     const body = el('div');
-    body.appendChild(el('h3', null, e.name));
+    if (e.member && window.HammiAccount) {
+      const h = el('h3', 'mem'); h.append(HammiAccount.avatar({ display: e.name, ...(e.look || {}) }, 26), el('span', null, e.name)); body.appendChild(h);
+    } else body.appendChild(el('h3', null, e.name));
     const meta = el('p', 'meta');
     if (e.from) meta.appendChild(el('span', 'tag', 'from ' + e.from));
-    if (e.member) meta.appendChild(el('span', 'tag on', 'member @' + e.member));
+    if (e.member) { const a = el('a', 'tag on', 'member @' + e.member); a.href = '/account/?u=' + encodeURIComponent(e.member); a.style.textDecoration = 'none'; meta.appendChild(a); }
     if (e.nookara) meta.appendChild(el('span', 'tag on', 'nookara'));
     if (e.held) meta.appendChild(el('span', 'tag on', 'waiting for you'));
     if (e.hidden) meta.appendChild(el('span', 'tag', 'hidden'));
@@ -408,7 +412,7 @@
     const w = $('who'); w.replaceChildren();
     const acct = st.account;
     $('name').readOnly = !!(acct || st.signedIn);
-    if (acct) { $('name').value = acct.display; $('name-note').textContent = 'hammi.ca'; }
+    if (acct) { $('name').value = acct.display; $('name-note').textContent = 'hammi.ca'; if (acct.location && !$('from').value) $('from').value = acct.location; }
     else if (st.signedIn) { $('name').value = st.user; $('name-note').textContent = 'nookara'; }
     else { if ($('name').readOnly === false && $('name').value === st._lastUser) $('name').value = ''; $('name-note').textContent = ''; }
     if (acct) {

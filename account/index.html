@@ -190,6 +190,24 @@
   .card .specs dt { color: var(--g-dim); text-transform: uppercase; letter-spacing: .1em; font-size: 10px; padding-top: 1px; }
   .card .specs dd { margin: 0; color: var(--g-ink); overflow-wrap: anywhere; }
   .card .specs dd.on { color: var(--orange); }
+  .card .top-row { display: flex; align-items: center; gap: 16px; margin-top: 18px; }
+  .card .top-row h2 { margin: 0 0 2px; }
+  .card .pron { margin-left: 8px; font: 400 11px var(--mono); color: var(--g-dim); letter-spacing: .04em; }
+  .card .stat { display: flex; align-items: center; gap: 8px; margin: 14px 0 0; font: 400 12px var(--mono); color: var(--g-ink); }
+  .card .stat .led { width: 5px; height: 5px; }
+  .card .bio { margin: 12px 0 0; font: 300 14px/1.5 var(--sans); color: var(--g-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+  .card .specs a { color: var(--orange); text-decoration: none; }
+  .card .specs a:hover { text-decoration: underline; }
+  .picker { display: flex; flex-wrap: wrap; gap: 10px; }
+  .pick { display: flex; flex-direction: column; align-items: center; gap: 7px; }
+  .pick button { border-radius: 22%; transition: transform 70ms linear; }
+  .pick button:active { transform: translateY(2px); }
+  .pick .led { width: 5px; height: 5px; }
+  textarea.scr { min-height: 96px; resize: vertical; font: 300 14px/1.5 var(--sans); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .toggle { display: flex; align-items: center; gap: 10px; font-size: 14px; cursor: pointer; }
+  .toggle .k { height: 28px; padding: 0 12px; font-size: 10px; }
+  .pubhead { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   .block { display: grid; gap: 14px; padding-top: 22px; border-top: 1px solid var(--rule); }
   .block h3 { margin: 0; }
   .nkline { display: flex; align-items: center; gap: 10px; font-size: 14px; }
@@ -223,6 +241,7 @@
     .place { grid-template-columns: minmax(0, 1fr); gap: 8px; }
     .place .k { justify-self: start; }
     .mode .k { width: auto; min-width: 110px; padding: 0 12px; }
+    .two { grid-template-columns: minmax(0, 1fr); }
   }
   @media (max-width: 560px) { .sheet { top: 84px; } .tier.hub { display: none; } }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
@@ -291,16 +310,8 @@
     <!-- signed in -->
     <section class="panel" id="in" hidden aria-labelledby="in-h">
       <h2 class="legend" id="in-h"><span>your account</span><span class="ln"></span><span class="dim">id-1</span></h2>
-      <div class="display card">
-        <div class="row"><span id="c-no">No.0000</span><b id="c-role">member</b></div>
-        <h2 id="c-name">·</h2>
-        <div class="handle" id="c-handle">@</div>
-        <dl class="specs">
-          <dt>since</dt><dd id="c-since">·</dd>
-          <dt>nookara</dt><dd id="c-nk">not linked</dd>
-          <dt>password</dt><dd id="c-pw">·</dd>
-        </dl>
-      </div>
+      <div class="display card" id="card-me"></div>
+      <div class="keys-row"><a class="k grey" id="see-pub" href="#">See your public profile</a></div>
 
       <div class="block">
         <h3 class="legend"><span>nookara</span><span class="ln"></span></h3>
@@ -311,10 +322,23 @@
       </div>
 
       <div class="block">
-        <h3 class="legend"><span>display name</span><span class="ln"></span></h3>
-        <form id="f-name" novalidate>
-          <input class="scr" id="p-display" maxlength="32" placeholder="how your name shows">
-          <div class="actions"><button class="k grey" type="submit">Save name</button><span class="status" id="p-st" role="status" aria-live="polite"></span></div>
+        <h3 class="legend"><span>profile</span><span class="ln"></span><span class="dim">shows as you type</span></h3>
+        <form id="f-prof" novalidate>
+          <div class="field"><span class="lb"><span>Key colour</span><span></span></span><div class="picker" id="pick-color"></div></div>
+          <div class="field"><span class="lb"><span>Mark</span><span></span></span><div class="picker" id="pick-mark"></div></div>
+          <div class="two">
+            <label class="field"><span class="lb"><span>Display name</span><span></span></span><input class="scr" id="p-display" maxlength="32" placeholder="your name"></label>
+            <label class="field"><span class="lb"><span>Pronouns</span><span>optional</span></span><input class="scr" id="p-pronouns" maxlength="24" placeholder="they/them"></label>
+          </div>
+          <label class="field"><span class="lb"><span>Status</span><span>60</span></span><input class="scr" id="p-status" maxlength="60" placeholder="what you're up to"></label>
+          <div class="two">
+            <label class="field"><span class="lb"><span>From</span><span></span></span><input class="scr" id="p-location" maxlength="32" placeholder="a town, a planet"></label>
+            <label class="field"><span class="lb"><span>Link</span><span>https</span></span><input class="scr" id="p-link" maxlength="120" placeholder="yoursite.com" inputmode="url" autocapitalize="none" spellcheck="false"></label>
+          </div>
+          <label class="field"><span class="lb"><span>About</span><span class="count" id="bio-n">0 / 280</span></span><textarea class="scr" id="p-bio" maxlength="280" rows="4" placeholder="a few lines about you"></textarea></label>
+          <div class="toggle" id="t-nk"><span class="led" id="t-nk-led"></span><button class="k grey" type="button" id="t-nk-btn">off</button><span>Show my Nookara name on my profile</span></div>
+          <div class="actions"><button class="k orange" type="submit" id="p-go">Save profile</button><span class="status" id="p-st" role="status" aria-live="polite"></span></div>
+          <p class="fine">Your light/dark mode and accent from the settings key follow you to every device while you're signed in.</p>
         </form>
       </div>
 
@@ -333,6 +357,14 @@
         <div class="keys-row"><button class="k black" id="out-btn" type="button">Sign out</button><button class="k grey" id="out-all" type="button">Sign out everywhere</button><button class="k grey" id="del-btn" type="button">Delete account</button></div>
         <span class="status" id="o-st" role="status" aria-live="polite"></span>
       </div>
+    </section>
+
+    <!-- someone's public profile: /account/?u=name -->
+    <section class="panel" id="pub" hidden aria-labelledby="pub-h">
+      <h2 class="legend" id="pub-h"><span>profile</span><span class="ln"></span><span class="dim">id-1</span></h2>
+      <div class="display card" id="card-pub"></div>
+      <div class="keys-row"><a class="k grey" id="pub-back" href="/account/">Your account</a><button class="k grey" id="pub-copy" type="button">Copy link</button></div>
+      <span class="status" id="pub-st" role="status" aria-live="polite"></span>
     </section>
 
     <!-- can't reach the server -->
@@ -360,7 +392,7 @@
   </footer>
 </div>
 
-<script src="/account/hammi-account.js?v=1"></script>
+<script src="/account/hammi-account.js?v=2"></script>
 <script>
 (() => {
   const $ = id => document.getElementById(id);
@@ -426,6 +458,12 @@
     nookara_unreachable: 'Nookara isn\'t answering. Try again soon.',
     set_password_first: 'Set a password first, or you couldn\'t sign in any more.',
     confirm_name: 'Type your username to confirm.',
+    bad_link: 'That link doesn\'t look right. It needs to be an https web address.',
+    bad_pronouns: 'Pronouns: 24 characters at most.',
+    bad_status: 'Status: 60 characters at most.',
+    bad_location: '"From": 32 characters at most.',
+    bad_bio: 'About: 280 characters and 6 lines at most.',
+    not_found: 'There is no account with that name.',
     declined: 'Cancelled.',
     popup_blocked: 'Allow pop-ups for hammi.ca and try again.',
     origin_not_authorized: 'Nookara doesn\'t allow this page yet.',
@@ -439,20 +477,49 @@
   const stamp = t => { const d = new Date(t); return `${String(d.getDate()).padStart(2, '0')} ${MON[d.getMonth()]} ${d.getFullYear()}`; };
   let form = null, acct = null;
 
+  /* ---------- the profile card (yours and other people's) ---------- */
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  function renderCard(box, p, extra) {
+    box.replaceChildren();
+    const row = el('div', 'row'); row.append(el('span', null, 'No.' + String(p.no).padStart(4, '0')), el('b', null, p.owner ? 'owner' : 'member'));
+    const top = el('div', 'top-row');
+    const who = el('div');
+    who.append(el('h2', null, p.display));
+    const h = el('div', 'handle', '@' + p.username); if (p.pronouns) h.appendChild(el('span', 'pron', p.pronouns)); who.appendChild(h);
+    top.append(HA.avatar(p, 56), who);
+    box.append(row, top);
+    if (p.status) { const s = el('div', 'stat'); const led = el('span', 'led on'); s.append(led, el('span', null, p.status)); box.appendChild(s); }
+    if (p.bio) box.appendChild(el('p', 'bio', p.bio));
+    const dl = el('dl', 'specs');
+    const add = (k, v) => { const dd = el('dd'); if (v instanceof Node) dd.appendChild(v); else dd.textContent = v; dl.append(el('dt', null, k), dd); return dd; };
+    add('since', stamp(p.created));
+    if (p.location) add('from', p.location);
+    if (p.link) { const a = el('a', null, p.link.replace(/^https:\/\//, '').replace(/\/$/, '')); a.href = p.link; a.rel = 'nofollow noopener ugc'; a.target = '_blank'; add('link', a); }
+    if (p.nookara) add('nookara', p.nookara).className = 'on';
+    (extra || []).forEach(([k, v, on]) => { add(k, v).className = on ? 'on' : ''; });
+    box.appendChild(dl);
+  }
+  const asPublic = (a, pr) => ({ no: a.id, username: a.username, display: a.display, owner: a.owner, created: a.created, ...pr, nookara: null });
+  let draft = null;
+  function drawMine() {
+    if (!acct) return;
+    renderCard($('card-me'), asPublic(acct, draft), [
+      ['nookara', acct.nookara ? acct.nookara.username + (draft.show_nookara ? '' : ' · hidden') : 'not linked', !!acct.nookara],
+      ['password', acct.has_password ? 'set' : 'not set · nookara only'],
+    ]);
+  }
+
   function show(a) {
     acct = a;
     $('off').hidden = true;
     $('out').hidden = !!a; $('in').hidden = !a;
     if (!a) return;
-    $('c-no').textContent = 'No.' + String(a.id).padStart(4, '0');
-    $('c-role').textContent = a.owner ? 'owner' : 'member';
-    $('c-name').textContent = a.display;
-    $('c-handle').textContent = '@' + a.username;
-    $('c-since').textContent = stamp(a.created);
-    $('c-nk').textContent = a.nookara ? a.nookara.username : 'not linked';
-    $('c-nk').className = a.nookara ? 'on' : '';
-    $('c-pw').textContent = a.has_password ? 'set' : 'not set · nookara only';
+    draft = { ...a.profile, display: a.display };
     $('p-display').value = a.display === a.username ? '' : a.display;
+    for (const k of ['pronouns', 'status', 'location', 'link', 'bio']) $('p-' + k).value = draft[k] || '';
+    $('bio-n').textContent = [...$('p-bio').value].length + ' / 280';
+    $('see-pub').href = '/account/?u=' + encodeURIComponent(a.username);
+    drawPickers(); drawToggle(); drawMine();
     $('pw-user').value = a.username;
     $('pw-title').textContent = a.has_password ? 'password' : 'set a password';
     $('pw-cur-f').hidden = !a.has_password;
@@ -551,11 +618,59 @@
     try { const d = await HA.call('POST', '/api/nookara/unlink', {}); show(d.account); say('nk-st', 'Unlinked.', 'ok'); }
     catch (e) { say('nk-st', msg(e), 'err'); }
   });
-  $('f-name').addEventListener('submit', async ev => {
-    ev.preventDefault();
-    try { const d = await HA.call('POST', '/api/profile', { display: $('p-display').value.trim() }); show(d.account); say('p-st', 'Saved.', 'ok'); }
-    catch (e) { say('p-st', msg(e), 'err'); }
+  /* ---------- profile editor ---------- */
+  const COLORS = ['orange', 'blue', 'yellow', 'green', 'red', 'purple', 'grey', 'black'];
+  const MARKS = ['initials', 'dot', 'ring', 'bars', 'cross', 'pill', 'grid', 'wave'];
+  function drawPickers() {
+    const make = (box, list, key) => {
+      $(box).replaceChildren(...list.map(v => {
+        const w = el('div', 'pick'), led = el('span', 'led' + (draft[key] === v ? ' on' : '')), b = el('button');
+        b.type = 'button'; b.title = v; b.setAttribute('aria-label', key + ' ' + v); b.setAttribute('aria-pressed', String(draft[key] === v));
+        b.appendChild(HA.avatar({ display: draft.display || acct.username, color: key === 'color' ? v : draft.color, mark: key === 'mark' ? v : draft.mark }, 36));
+        b.addEventListener('click', () => { draft[key] = v; drawPickers(); drawMine(); say('p-st', 'not saved yet'); });
+        w.append(led, b); return w;
+      }));
+    };
+    make('pick-color', COLORS, 'color'); make('pick-mark', MARKS, 'mark');
+  }
+  function drawToggle() {
+    $('t-nk-led').classList.toggle('on', !!draft.show_nookara);
+    $('t-nk-btn').textContent = draft.show_nookara ? 'on' : 'off';
+    $('t-nk-btn').className = 'k ' + (draft.show_nookara ? 'orange' : 'grey');
+    $('t-nk').hidden = !acct.nookara;
+  }
+  $('t-nk-btn').addEventListener('click', () => { draft.show_nookara = !draft.show_nookara; drawToggle(); drawMine(); say('p-st', 'not saved yet'); });
+  for (const k of ['display', 'pronouns', 'status', 'location', 'link', 'bio']) $('p-' + k).addEventListener('input', () => {
+    draft[k] = $('p-' + k).value.trim() || (k === 'display' ? acct.username : '');
+    if (k === 'link' && draft.link && !/^https?:\/\//i.test(draft.link)) draft.link = 'https://' + draft.link;
+    if (k === 'bio') $('bio-n').textContent = [...$('p-bio').value].length + ' / 280';
+    if (k === 'display') drawPickers();
+    drawMine(); say('p-st', 'not saved yet');
   });
+  $('f-prof').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    busy($('p-go'), true);
+    const body = { display: $('p-display').value.trim(), color: draft.color, mark: draft.mark, show_nookara: !!draft.show_nookara };
+    for (const k of ['pronouns', 'status', 'location', 'link', 'bio']) body[k] = $('p-' + k).value.trim();
+    try { const d = await HA.profile(body); show(d.account); say('p-st', 'Saved.', 'ok'); }
+    catch (e) { say('p-st', msg(e), 'err'); }
+    finally { busy($('p-go'), false); }
+  });
+
+  /* ---------- someone's public profile ---------- */
+  async function showPublic(name) {
+    $('out').hidden = true; $('in').hidden = true; $('off').hidden = true; $('pub').hidden = false;
+    try {
+      const p = await HA.publicProfile(name);
+      renderCard($('card-pub'), p);
+      document.title = p.display + ' · hammi.ca';
+      HA.me().then(d => { if (d.account && d.account.username === p.username) $('pub-back').textContent = 'Edit your profile'; }).catch(() => {});
+    } catch (e) {
+      const box = $('card-pub'); box.replaceChildren(el('div', 'row', 'not found'));
+      box.appendChild(el('p', 'bio', e.message === 'not_found' ? 'There is no hammi.ca account called @' + name + '.' : ERR.offline));
+    }
+  }
+  $('pub-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(location.href); say('pub-st', 'Link copied.', 'ok'); } catch (e) { say('pub-st', location.href); } });
   $('f-pw').addEventListener('submit', async ev => {
     ev.preventDefault();
     const n = $('pw-new').value;
@@ -575,7 +690,8 @@
     catch (e) { say('o-st', msg(e), 'err'); }
   });
 
-  load();
+  const wanted = new URLSearchParams(location.search).get('u');
+  if (wanted) showPublic(wanted.toLowerCase()); else load();
 })();
 </script>
 </body>

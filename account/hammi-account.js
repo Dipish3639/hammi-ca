@@ -22,7 +22,70 @@
   }
 
   let meCache = null;
-  const me = (fresh) => (!fresh && meCache) || (meCache = call('GET', '/api/me').catch(e => { meCache = null; throw e; }));
+  const me = (fresh) => (!fresh && meCache) || (meCache = call('GET', '/api/me').then(d => { syncPrefs(d.account); return d; }).catch(e => { meCache = null; throw e; }));
+
+  // ---- avatars: a small key with a printed mark, in the colour the person picked (nothing is uploaded) ----
+  const KEYS = {
+    orange: ['#ff6326', '#e5470f', '#fff'], blue: ['#4aa6ff', '#1f7fe0', '#fff'], yellow: ['#ffd23f', '#e8ad00', '#2b2b2a'],
+    green: ['#3dc27c', '#1d9657', '#fff'], red: ['#f04a3f', '#c4271f', '#fff'], purple: ['#9d84ff', '#6c4fe0', '#fff'],
+    grey: ['#f1f0ed', '#d0cfcb', '#2b2b2a'], black: ['#2d2d2d', '#161616', '#eaeae6'],
+  };
+  const MARKS = {
+    dot: '<circle cx="50" cy="50" r="17" fill="currentColor"/>',
+    ring: '<circle cx="50" cy="50" r="19" fill="none" stroke="currentColor" stroke-width="7"/>',
+    bars: '<rect x="27" y="30" width="9" height="40" rx="4.5" fill="currentColor"/><rect x="45.5" y="22" width="9" height="56" rx="4.5" fill="currentColor"/><rect x="64" y="36" width="9" height="28" rx="4.5" fill="currentColor"/>',
+    cross: '<path d="M50 26v48M26 50h48" stroke="currentColor" stroke-width="8" stroke-linecap="round"/>',
+    pill: '<rect x="25" y="24" width="14" height="52" rx="7" fill="none" stroke="currentColor" stroke-width="5"/><rect x="61" y="24" width="14" height="52" rx="7" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="50" cy="50" r="6" fill="currentColor"/>',
+    grid: '<rect x="28" y="28" width="18" height="18" rx="3" fill="currentColor"/><rect x="54" y="28" width="18" height="18" rx="3" fill="currentColor" opacity=".45"/><rect x="28" y="54" width="18" height="18" rx="3" fill="currentColor" opacity=".45"/><rect x="54" y="54" width="18" height="18" rx="3" fill="currentColor"/>',
+    wave: '<path d="M22 50c7-14 14-14 21 0s14 14 21 0 14-14 14 0" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"/>',
+  };
+  const initials = n => { const w = String(n || '?').trim().split(/\s+/).filter(Boolean); return ((w.length > 1 ? w[0][0] + w[1][0] : (w[0] || '?').slice(0, 2)) || '?').toUpperCase(); };
+  let styled = false;
+  function avatar(p, size = 40) {
+    if (!styled) {
+      styled = true;
+      const s = document.createElement('style');
+      s.textContent = '.hav{position:relative;display:inline-grid;place-items:center;flex:none;border-radius:22%;overflow:hidden;box-shadow:inset 0 1px 0 rgba(255,255,255,.3),inset 0 -2px 1px rgba(0,0,0,.25),0 1px 0 rgba(0,0,0,.45),0 4px 8px -3px rgba(0,0,0,.4)}.hav svg{width:100%;height:100%;display:block}.hav b{font:500 calc(var(--hs)*.38)/1 Inter,"Helvetica Neue",Arial,sans-serif;letter-spacing:-.02em}';
+      document.head.appendChild(s);
+    }
+    const pr = (p && (p.profile || p)) || {};
+    const [c1, c2, ink] = KEYS[pr.color] || KEYS.orange;
+    const el = document.createElement('span');
+    el.className = 'hav'; el.setAttribute('aria-hidden', 'true');
+    el.style.cssText = `--hs:${size}px;width:${size}px;height:${size}px;background:linear-gradient(180deg,${c1},${c2});color:${ink}`;
+    const mark = MARKS[pr.mark];
+    if (mark) el.innerHTML = `<svg viewBox="0 0 100 100">${mark}</svg>`;
+    else { const b = document.createElement('b'); b.textContent = initials(p && p.display); el.appendChild(b); }
+    return el;
+  }
+
+  // ---- your light/dark and accent follow you to every device while you're signed in ----
+  const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const lsSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* private mode */ } };
+  const localPrefs = () => ({ theme: lsGet('hammi-theme') || 'auto', accent: lsGet('hammi-accent') || 'orange' });
+  function applyPrefs(q) {
+    lsSet('hammi-theme', q.theme === 'auto' ? null : q.theme); lsSet('hammi-accent', q.accent === 'orange' ? null : q.accent);
+    const root = document.documentElement;
+    if (q.theme === 'auto') delete root.dataset.theme; else root.dataset.theme = q.theme;
+    root.classList.toggle('accent-blue', q.accent === 'blue');
+    document.querySelectorAll('[data-set]').forEach(g => g.querySelectorAll('.sk').forEach(el => {
+      const b = el.querySelector('button'), led = el.querySelector('.led');
+      if (b && led) led.classList.toggle('on', b.dataset.v === q[g.dataset.set]);
+    }));
+  }
+  let signedIn = false;
+  function syncPrefs(a) {
+    signedIn = !!a;
+    const q = a && a.profile && a.profile.prefs;
+    if (!q) return;
+    const l = localPrefs();
+    if (l.theme !== q.theme || l.accent !== q.accent) applyPrefs(q);
+  }
+  // the settings sheet on each page saves to localStorage; when signed in, save it to the account too
+  document.addEventListener('click', e => {
+    if (!signedIn || !e.target.closest('#sheet [data-set] button')) return;
+    setTimeout(() => call('POST', '/api/profile', { prefs: localPrefs() }).catch(() => {}), 0);
+  });
 
   // The Nookara pop-up, done in this page: gives back a Nookara token for the Hammi Chat app.
   async function nookaraPopup(onStep) {
@@ -67,6 +130,8 @@
     // for Hammi Chat: the Nookara token kept with this hammi.ca account (null when none)
     chatToken: () => call('POST', '/api/nookara/token', {}).catch(() => null),
     forgetChatToken: () => call('POST', '/api/nookara/forget', {}).catch(() => null),
-    nookaraPopup,
+    nookaraPopup, avatar,
+    profile: (fields) => call('POST', '/api/profile', fields).then(done),
+    publicProfile: (username) => call('GET', '/api/u/' + encodeURIComponent(username)).then(d => d.profile),
   };
 })();

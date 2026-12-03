@@ -790,12 +790,15 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pollWall(); });
 })();
 </script>
-<script src="/account/hammi-account.js?v=1"></script>
+<script src="/account/hammi-account.js?v=2"></script>
 <script>
   /* the account key: shows who's signed in to hammi.ca */
   window.HammiAccount && HammiAccount.me().then(d => {
     const a = d.account; if (!a) return;
-    document.getElementById('acct-name').textContent = a.display.length > 14 ? a.display.slice(0, 13) + '…' : a.display;
+    const nm = document.getElementById('acct-name');
+    nm.textContent = a.display.length > 14 ? a.display.slice(0, 13) + '…' : a.display;
+    nm.style.cssText += ';display:flex;align-items:center;justify-content:center;gap:7px';
+    nm.prepend(HammiAccount.avatar(a, 14));
     document.getElementById('acct-led').classList.add('on');
     document.getElementById('acct-led2').classList.add('on');
     document.getElementById('acct2').firstChild.textContent = '@' + (a.username.length > 14 ? a.username.slice(0, 13) + '…' : a.username);
