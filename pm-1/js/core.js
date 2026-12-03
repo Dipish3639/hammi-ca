@@ -282,7 +282,7 @@
     }
     const sec = s => Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0');
     const ax = corexy ? ['A (x+y)', 'B (x-y)', 'Z'] : ['X', 'Y', 'Z'];
-    L.push('; PM-1 printer music · made at hammi.ca/printer-music/');
+    L.push('; PM-1 printer music · made at hammi.ca/pm-1/');
     L.push(`; song: ${o.title.replace(/[\r\n]/g, ' ')}`);
     L.push(`; printer: ${prof.name} · ${corexy ? 'corexy' : 'cartesian'} · ${prof.fw}`);
     L.push(`; steps/mm X${prof.spm[0]} Y${prof.spm[1]} Z${prof.spm[2]} · max mm/s X${prof.vmax[0]} Y${prof.vmax[1]} Z${prof.vmax[2]}`);
