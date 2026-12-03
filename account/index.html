@@ -207,6 +207,14 @@
   .place .k { height: 34px; padding: 0 14px; }
   .lede { margin: 18px 0 0; font: 300 19px/1.45 var(--sans); max-width: 620px; letter-spacing: -.01em; }
 
+  /* show / hide key inside password screens */
+  .pw-wrap { position: relative; display: block; }
+  .pw-wrap .scr { padding-right: 70px; }
+  .eye { position: absolute; right: 7px; top: 50%; transform: translateY(-50%); height: 26px; padding: 0 9px; border-radius: 3px;
+    font: 400 10px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--g-mute); background: #1b1b1c; box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 1px 0 rgba(0,0,0,.6); }
+  .eye:hover { color: var(--g-ink); }
+  .eye.on { color: var(--orange); }
+  .eye:active { transform: translateY(calc(-50% + 1px)); }
   @media (max-width: 940px) { .ac { grid-template-columns: minmax(0, 1fr); gap: 48px; } }
   @media (max-width: 700px) {
     .container { max-width: calc(100% - 32px); }
@@ -382,6 +390,24 @@
 
 
   $('year').textContent = new Date().getFullYear();
+  /* every password screen gets a show / hide key */
+  document.querySelectorAll('input.scr[type="password"]').forEach(inp => {
+    const wrap = document.createElement('span'); wrap.className = 'pw-wrap';
+    inp.parentNode.insertBefore(wrap, inp); wrap.appendChild(inp);
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'eye'; b.textContent = 'show';
+    b.setAttribute('aria-label', 'Show password'); b.setAttribute('aria-pressed', 'false');
+    b.addEventListener('mousedown', e => e.preventDefault()); // keep the cursor in the field
+    b.addEventListener('click', () => {
+      const show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      b.textContent = show ? 'hide' : 'show'; b.classList.toggle('on', show);
+      b.setAttribute('aria-pressed', String(show)); b.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    });
+    wrap.appendChild(b);
+  });
+  // hide them again once a form is sent, so a password isn't left showing
+  document.querySelectorAll('form').forEach(f => f.addEventListener('submit', () => f.querySelectorAll('.eye.on').forEach(b => b.click())));
+
   const HA = window.HammiAccount;
   const ERR = {
     invalid_credentials: 'Wrong username or password.',
