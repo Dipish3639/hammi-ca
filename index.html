@@ -356,7 +356,7 @@
             <li>Already on Nookara? Continue with Nookara makes your hammi.ca account for you the first time.</li>
             <li>Change your display name and password, sign out everywhere, or delete the account, all from the account page.</li>
           </ul>
-          <div class="play"><a class="k orange" href="/account/#new">Make an account</a><a class="k grey" href="/account/">Sign in</a></div>
+          <div class="play" id="acct-play"><a class="k orange" href="/account/#new">Make an account</a><a class="k grey" href="/account/">Sign in</a></div>
           <p class="fine">There's no email, so link Nookara if you want a way back in when you forget your password.</p>
         </div>
       </article>
@@ -640,6 +640,11 @@
     document.getElementById('acct-led2').classList.add('on');
     document.getElementById('acct2').firstChild.textContent = '@' + (a.username.length > 14 ? a.username.slice(0, 13) + '…' : a.username);
     document.getElementById('acct').title = 'Signed in as @' + a.username;
+    const play = document.getElementById('acct-play');
+    if (play) {
+      const k = (cls, href, text) => { const e = document.createElement('a'); e.className = 'k ' + cls; e.href = href; e.textContent = text; return e; };
+      play.replaceChildren(k('orange', '/account/', 'Your account'), k('grey', '/chat/', 'Open Hammi Chat'));
+    }
   }).catch(() => {});
 </script>
 </body>
