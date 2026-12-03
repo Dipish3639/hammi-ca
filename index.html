@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>hammi.ca</title>
-<meta name="description" content="Small games for the PC, and a wall you can paint on in your browser.">
+<meta name="description" content="Apps, tools and small games made by hand: Hammi Chat, a shared pixel wall, a 24-hour AI race, plotter and 3D printer tools.">
 <meta name="theme-color" content="#dcdcd9" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1a1a1b" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="/img/logo/hammi-icon.svg" type="image/svg+xml">
@@ -291,6 +291,69 @@
     html { scroll-behavior: auto; }
     *, *::before, *::after { animation: none !important; transition: none !important; }
   }
+  /* ---------- hub: apps and tools first, log below ---------- */
+  .hub { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 48px; }
+  .grp { margin-bottom: 52px; scroll-margin-top: 20px; }
+  .grp h2.legend, .log h2.legend { margin-bottom: 22px; }
+  .tiles { display: grid; gap: 40px 32px; }
+  .tiles.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tiles.three { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px 26px; }
+  .tile { display: flex; flex-direction: column; min-width: 0; }
+  .tile .pic { aspect-ratio: 2 / 1; display: block; text-decoration: none; }
+  .tile .pic img { position: relative; display: block; width: 100%; height: 100%; object-fit: contain; padding: 5%; }
+  .tile .pic canvas { position: relative; display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+  .tile .pic .over { position: absolute; left: 0; right: 0; bottom: 0; display: flex; gap: 10px; padding: 8px 12px; font: 400 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--g-mute); background: linear-gradient(0deg, rgba(0,0,0,.7), transparent); }
+  .tile .pic .lit, .tile .pic .bar .lit { color: var(--orange); }
+  .tile .pic .r { margin-left: auto; }
+  .tile .pic.txt { display: flex; flex-direction: column; color: var(--g-ink); }
+  .tile .pic .bar { display: flex; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--g-line); font: 400 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--g-dim); white-space: nowrap; }
+  .tile .pic .big { margin: auto 14px 0; font: 500 64px/1 var(--mono); letter-spacing: -.06em; color: var(--g-ink); }
+  .tile .pic .big small { font-size: 26px; color: var(--g-mute); margin-left: 4px; letter-spacing: 0; }
+  .tile .pic .note { margin: auto 16px 0; font: 300 17px/1.35 var(--sans); color: var(--g-ink); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .tile .pic .sm { margin: 8px 16px 14px; font: 400 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--g-mute); min-height: 1em; }
+  .tile .cap { display: flex; align-items: center; gap: 10px; margin: 14px 0 6px; font: 400 10px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--print-dim); }
+  .tile .cap b { font-weight: 400; color: var(--orange-ink); }
+  .tile .cap .new { margin-left: auto; color: var(--orange-ink); }
+  .tile h3 { margin: 0 0 6px; font: 300 26px/1.15 var(--sans); letter-spacing: -.03em; }
+  .tile h3 a { color: inherit; text-decoration: none; } .tile h3 a:hover { color: var(--orange-ink); }
+  .tile p { margin: 0 0 14px; font-size: 14px; color: var(--print-dim); }
+  .tile .play { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-top: auto; }
+  .tile .play .k { height: 36px; padding: 0 16px; min-width: 96px; }
+  .tile .play .note { font: 400 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--print-dim); }
+  .tiles.three h3 { font-size: 22px; }
+  /* the log: smaller, no pictures, older posts folded away */
+  .log { margin-top: 8px; padding-top: 4px; }
+  .log .post { grid-template-columns: 52px minmax(0, 1fr); gap: 18px; padding: 16px 0; }
+  .log .post .date { font-size: 20px; }
+  .log .post .date small { font-size: 9px; margin-top: 4px; }
+  .log .post h3 { font-size: 18px; letter-spacing: -.02em; margin-bottom: 4px; }
+  .log .post .meta { margin-bottom: 6px; }
+  .log .post p, .log .post ul.changes li { font-size: 13.5px; }
+  .log .post p { margin-bottom: 8px; }
+  .log .post ul.changes { margin-bottom: 10px; gap: 3px; }
+  .log .post ul.changes li::before { margin-top: 8px; }
+  .log .post .shot { display: none; }
+  .log .post .play { margin: 2px 0 8px; gap: 10px; }
+  .log .post .play .k { height: 30px; padding: 0 12px; font-size: 10px; }
+  .log .post.small { padding: 10px 0; }
+  .log .post.small .date { font-size: 14px; }
+  .log.short .post:nth-of-type(n+5) { display: none; }
+  .log .more { margin-top: 18px; height: 32px; padding: 0 16px; }
+  .log:not(.short) .more { display: none; }
+  .now ul { list-style: none; margin: 10px 0 0; padding: 0; }
+  .now .links a { padding: 3px 0; font-size: 13.5px; }
+  @media (max-width: 1040px) {
+    .hub { grid-template-columns: minmax(0, 1fr); }
+    .hub .now { position: static; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+  }
+  @media (max-width: 700px) {
+    .tiles.two, .tiles.three { grid-template-columns: minmax(0, 1fr); gap: 36px; }
+    .grp { margin-bottom: 40px; }
+    .acct-row { grid-template-columns: 10px minmax(0, 1fr); align-items: center; gap: 10px; margin-bottom: 28px; }
+    .acct-row .k { height: 44px; padding: 0 14px; display: grid; grid-template-columns: 1fr auto; justify-items: start; width: 100%; }
+    .acct-row .k small { font: 400 9px var(--mono); letter-spacing: .08em; opacity: .6; }
+    .log .post { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  }
   /* account key: in the header on wide screens, with the keys on phones */
   .acct-row { display: none !important; }
   @media (max-width: 700px) { .tier.acct { display: none; } .acct-row { display: grid !important; } }
@@ -311,7 +374,7 @@
       <svg viewBox="0 0 100 100" aria-hidden="true"><rect x="20" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="4"/><rect x="64" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="4"/><circle cx="50" cy="50" r="9" fill="var(--orange)"/></svg>
       <h1>hammi<i>.</i>ca</h1>
     </a>
-    <div class="spec"><span><b>hm-1</b> · notes &amp; things I make</span><span>made by hand · beta</span></div>
+    <div class="spec"><span><b>hm-1</b> · apps, tools &amp; games</span><span>made by hand · beta</span></div>
     <div class="tiers">
       <div class="tier acct"><span class="led" id="acct-led"></span><a class="k2 k" id="acct" href="/account/" style="width:auto;min-width:96px"><span class="t">account</span><span class="b" id="acct-name" style="padding:0 10px">sign in</span></a></div>
       <div class="tier"><span class="led" id="set-led"></span><button class="k2 k" id="settings" aria-expanded="false" aria-controls="sheet"><span class="t">settings</span><span class="b">system</span></button></div>
@@ -323,26 +386,106 @@
     </div>
   </header>
 
-  <div class="cols">
-    <nav class="keys" aria-label="Places">
-      <div class="sub">talk</div>
-      <div class="row"><span class="led on"></span><a class="k orange" href="/chat/">Hammi Chat<small>↗</small></a></div>
-      <div class="row"><span class="led"></span><a class="k grey" href="/guestbook/">Guest book<small>↗</small></a></div>
-      <div class="row acct-row"><span class="led" id="acct-led2"></span><a class="k grey" href="/account/" id="acct2">Account<small>↗</small></a></div>
-      <div class="sub">live</div>
-      <div class="row"><span class="led on"></span><a class="k black" href="https://wall.hammi.ca/">Pixel Wall<small>↗</small></a></div>
-      <div class="row"><span class="led on"></span><a class="k black" href="https://race.hammi.ca/">Hammi 24<small>↗</small></a></div>
-      <div class="sub">play &amp; make</div>
-      <div class="row"><span class="led"></span><a class="k grey" href="/orbit-climb/">Orbit Climb<small>↗</small></a></div>
-      <div class="row"><span class="led"></span><a class="k grey" href="/loose-thread/">Loose Thread<small>↗</small></a></div>
-      <div class="row"><span class="led"></span><a class="k grey" href="/loopsprout/">Loopsprout<small>↗</small></a></div>
-      <div class="row"><span class="led on"></span><a class="k grey" href="/pm-1/">PM-1 Printer music<small>↗</small></a></div>
-      <div class="row"><span class="led"></span><a class="k grey" href="/plotter/">PL-1 Plotter<small>↗</small></a></div>
-      <div class="row"><span class="led"></span><a class="k grey" href="#gameshelf">GameShelf<small>↓</small></a></div>
-      <div class="row"><span class="led on slow"></span><a class="k grey" href="#house-edge">House Edge<small>soon</small></a></div>
-    </nav>
+  <div class="hub">
+    <main class="apps" id="apps">
+      <div class="acct-row"><span class="led" id="acct-led2"></span><a class="k grey" href="/account/" id="acct2">Account<small>↗</small></a></div>
 
-    <main class="feed" id="news">
+      <section class="grp" id="talk">
+        <h2 class="legend"><span>talk &amp; live</span><span class="ln"></span><span class="dim">01–04</span></h2>
+        <div class="tiles two">
+          <article class="tile">
+            <a class="display pic" href="/chat/" tabindex="-1" aria-hidden="true"><img src="img/hammi-chat.png" width="900" height="600" alt=""></a>
+            <div class="cap"><span class="led on"></span><b>01</b><span>browser · chat</span></div>
+            <h3><a href="/chat/">Hammi Chat</a></h3>
+            <p>A chat app for Ember servers, made here. Talk in your servers and send encrypted direct messages, on a computer or phone.</p>
+            <div class="play"><a class="k orange" href="/chat/">Open</a><a class="k grey" href="/chat/?demo">Demo</a></div>
+          </article>
+          <article class="tile">
+            <a class="display pic" href="https://wall.hammi.ca/" tabindex="-1" aria-hidden="true"><canvas id="wall" width="128" height="64"></canvas><span class="over"><span class="lit">● live</span><span class="r">128 × 64</span></span></a>
+            <div class="cap"><span class="led on"></span><b>02</b><span>browser · multiplayer</span></div>
+            <h3><a href="https://wall.hammi.ca/">Pixel Wall</a></h3>
+            <p>One shared canvas anyone can paint on, shown here live. Pixels cost Nookara credits and stay up for everyone to see.</p>
+            <div class="play"><a class="k orange" href="https://wall.hammi.ca/">Paint</a></div>
+          </article>
+          <article class="tile">
+            <a class="display pic txt" href="https://race.hammi.ca/" tabindex="-1" aria-hidden="true"><span class="bar"><span class="lit">● live</span><span>race.hammi.ca</span></span><span class="big">24<small>h</small></span><span class="sm">AI drivers · real time</span></a>
+            <div class="cap"><span class="led on"></span><b>03</b><span>browser · race</span></div>
+            <h3><a href="https://race.hammi.ca/">Hammi 24</a></h3>
+            <p>A 24-hour endurance race in real time. Every car has its own AI driver with its own plan for tyres, fuel and driver swaps.</p>
+            <div class="play"><a class="k orange" href="https://race.hammi.ca/">Watch</a></div>
+          </article>
+          <article class="tile gbk">
+            <a class="display pic txt" href="/guestbook/" tabindex="-1" aria-hidden="true"><span class="bar"><span class="lit">● gb-1</span><span>newest note</span><span class="r" id="gb-no">sign it</span></span><span class="note" id="gb-msg">Leave your name and a short note.</span><span class="sm" id="gb-who"></span></a>
+            <div class="cap"><span class="led"></span><b>04</b><span>site</span></div>
+            <h3><a href="/guestbook/">Guest book</a></h3>
+            <p>Leave your name, where you're from and a short note. Every signature gets a number, and I reply to some.</p>
+            <div class="play"><a class="k orange" href="/guestbook/">Sign it</a></div>
+          </article>
+        </div>
+      </section>
+
+      <section class="grp" id="make">
+        <h2 class="legend"><span>make</span><span class="ln"></span><span class="dim">05–07</span></h2>
+        <div class="tiles three">
+          <article class="tile">
+            <a class="display pic" href="/plotter/" tabindex="-1" aria-hidden="true"><img src="img/plotter.png" width="1200" height="600" alt=""></a>
+            <div class="cap"><span class="led"></span><b>05</b><span>tool · pen plotter</span></div>
+            <h3><a href="/plotter/">PL-1 Plotter</a></h3>
+            <p>Line drawings made the way a pen plotter would. Six programs, four knobs, and SVG, G-code or HPGL for real plotters.</p>
+            <div class="play"><a class="k orange" href="/plotter/">Open</a></div>
+          </article>
+          <article class="tile">
+            <a class="display pic" href="/pm-1/" tabindex="-1" aria-hidden="true"><img src="img/printer-music.png" width="1200" height="600" alt=""></a>
+            <div class="cap"><span class="led on"></span><b>06</b><span>tool · 3d printer</span><span class="new">new</span></div>
+            <h3><a href="/pm-1/">PM-1 Printer music</a></h3>
+            <p>Drop in an MP3 or MIDI and get G-code that plays the song on your 3D printer's motors. Twelve printers built in.</p>
+            <div class="play"><a class="k orange" href="/pm-1/">Open</a></div>
+          </article>
+          <article class="tile">
+            <a class="display pic" href="/loopsprout/" tabindex="-1" aria-hidden="true"><img src="img/loopsprout.png" width="600" height="400" alt=""></a>
+            <div class="cap"><span class="led"></span><b>07</b><span>browser · music</span></div>
+            <h3><a href="/loopsprout/">Loopsprout</a></h3>
+            <p>Make a little loop of music. Stack instruments and drums, or hum a tune and it turns into notes, always in key.</p>
+            <div class="play"><a class="k orange" href="/loopsprout/">Make music</a></div>
+          </article>
+        </div>
+      </section>
+
+      <section class="grp" id="play">
+        <h2 class="legend"><span>play</span><span class="ln"></span><span class="dim">08–11</span></h2>
+        <div class="tiles two">
+          <article class="tile">
+            <a class="display pic" href="/orbit-climb/" tabindex="-1" aria-hidden="true"><img src="img/orbit-climb.png" width="600" height="400" alt=""></a>
+            <div class="cap"><span class="led"></span><b>08</b><span>browser · 3d · 2 players</span></div>
+            <h3><a href="/orbit-climb/">Orbit Climb</a></h3>
+            <p>First-person parkour up three worlds before the flood catches you. Bosses, a Workshop, a Locker for your suit, and split-screen co-op.</p>
+            <div class="play"><a class="k orange" href="/orbit-climb/">Play</a></div>
+          </article>
+          <article class="tile">
+            <a class="display pic" href="/loose-thread/" tabindex="-1" aria-hidden="true"><img src="img/loose-thread.png" width="600" height="400" alt="" style="image-rendering: pixelated"></a>
+            <div class="cap"><span class="led"></span><b>09</b><span>browser · pixel art</span></div>
+            <h3><a href="/loose-thread/">Loose Thread</a></h3>
+            <p>No weapons, just a spool of thread. Run loops around creatures and pull them tight, and light four lanterns to open each door.</p>
+            <div class="play"><a class="k orange" href="/loose-thread/">Play</a></div>
+          </article>
+          <article class="tile">
+            <span class="display pic"><img src="img/gameshelf.png" width="512" height="512" alt="The GameShelf app icon: a play button on a shelf of games."></span>
+            <div class="cap"><span class="led"></span><b>10</b><span>windows · launcher</span></div>
+            <h3>GameShelf</h3>
+            <p>All your games on one shelf with big box art. Steam and Epic games show up by themselves, and emulators are set up for you.</p>
+            <div class="play"><a class="k orange" href="https://github.com/Dipish3639/hammi-ca/releases/download/gameshelf-win-0.1.2/GameShelf-0.1.2-win-x64.zip">Download</a><span class="note">v0.1.2 · 158 MB zip</span></div>
+          </article>
+          <article class="tile" id="house-edge">
+            <span class="display pic txt" aria-hidden="true"><span class="bar"><span class="lit">● soon</span><span>windows · download</span></span><span class="big">soon</span><span class="sm">in testing</span></span>
+            <div class="cap"><span class="led on slow"></span><b>11</b><span>windows · 3d</span><span class="new">soon</span></div>
+            <h3>House Edge</h3>
+            <p>A small 3D casino for Windows, alone or online. Play chips only, no real money, and you sign in with Nookara.</p>
+            <div class="play"><span class="k grey off" aria-disabled="true">Download soon</span></div>
+          </article>
+        </div>
+      </section>
+
+      <section class="log short" id="news">
       <h2 class="legend"><span>log</span><span class="ln"></span><span class="dim">newest first</span></h2>
 
       <article class="post" id="accounts">
@@ -520,27 +663,26 @@
           <div class="play"><a class="k orange" href="https://wall.hammi.ca/">Open the wall</a></div>
         </div>
       </article>
+      <button class="k grey more" id="more" type="button">Older posts</button>
+      </section>
     </main>
-
     <aside class="now">
       <section class="display"><div class="bar"><span class="lit">● now</span><span>hammi.ca</span></div>
         <div class="in"><div class="clk" id="clock" aria-hidden="true">00:00</div><p>Latest: <a href="/pm-1/" style="color:inherit"><b>PM-1</b></a>, songs for your 3D printer's motors.</p></div></section>
-      <a class="display hide-s" href="https://wall.hammi.ca/" aria-label="Pixel Wall"><div class="bar"><span class="lit">● live</span><span>pixel wall</span><span class="r">128 × 64</span></div><canvas id="wall" width="128" height="64"></canvas></a>
-      <a class="display gbk" href="/guestbook/" aria-label="Guest book"><div class="bar"><span class="lit">● gb-1</span><span>guest book</span><span class="r" id="gb-no">sign it</span></div><div class="in"><p id="gb-msg">Leave your name and a short note.</p><p class="gbn" id="gb-who"></p></div></a>
-      <section class="nside" id="house-edge"><h4 class="legend"><span>coming soon</span><span class="ln"></span></h4>
-        <p><b style="font-weight:400">House Edge</b>: a small 3D casino for Windows. Walk up to a table and play blackjack, dice, slots or roulette, alone or online with other players. It uses play chips only, so no real money is involved, and you sign in with a Nookara account.</p>
-        <span class="k grey off" aria-disabled="true">Download soon</span></section>
       <section class="nside"><h4 class="legend"><span>status</span><span class="ln"></span></h4><div style="margin-top:10px">
         <div class="status-row"><span class="led on" aria-hidden="true"></span>Pixel Wall: online</div>
+        <div class="status-row"><span class="led on" aria-hidden="true"></span>Hammi 24: racing</div>
         <div class="status-row"><span class="led on" aria-hidden="true"></span>GameShelf download: ready</div>
         <div class="status-row"><span class="led on slow" aria-hidden="true"></span>House Edge download: soon</div></div></section>
+      <section class="nside"><h4 class="legend"><span>jump to</span><span class="ln"></span></h4>
+        <ul class="links"><li><a href="#talk"><span class="led"></span>Talk &amp; live</a></li><li><a href="#make"><span class="led"></span>Make</a></li><li><a href="#play"><span class="led"></span>Play</a></li><li><a href="#news"><span class="led"></span>Log</a></li></ul></section>
       <section class="nside" id="about"><h4 class="legend"><span>about</span><span class="ln"></span></h4>
-        <p>hammi.ca is where I put the things I build: a chat app, a shared pixel wall, a 24-hour AI race and a few small games.</p></section>
+        <p>hammi.ca is where I put the things I build: a chat app, a shared pixel wall, a 24-hour AI race, tools for plotters and 3D printers, and a few small games.</p></section>
     </aside>
   </div>
 
   <footer class="footer">
-    <nav><a href="#top">Home</a><a href="/chat/">Hammi Chat</a><a href="/guestbook/">Guest book</a><a href="https://wall.hammi.ca/">Pixel Wall</a><a href="https://race.hammi.ca/">Hammi 24</a><a href="#about">About</a></nav>
+    <nav><a href="#top">Home</a><a href="/chat/">Hammi Chat</a><a href="https://wall.hammi.ca/">Pixel Wall</a><a href="https://race.hammi.ca/">Hammi 24</a><a href="/plotter/">PL-1</a><a href="/pm-1/">PM-1</a><a href="/guestbook/">Guest book</a><a href="/account/">Account</a><a href="#news">Log</a><a href="#about">About</a></nav>
     <span>&copy; <span id="year">2026</span> hammi.ca</span>
     <span class="end">made by hand · hm-1</span>
   </footer>
@@ -579,6 +721,10 @@
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('sheet').hidden) toggleSheet(false); });
   document.addEventListener('click', e => { if (!$('sheet').hidden && !e.target.closest('#sheet, #settings')) toggleSheet(false); });
   const accent = () => getComputedStyle(root).getPropertyValue('--orange').trim() || '#ff5a1f';
+
+  /* ---------- log: older posts fold away ---------- */
+  $('more').addEventListener('click', () => $('news').classList.remove('short'));
+  try { if (location.hash && $('news').querySelector(location.hash)) $('news').classList.remove('short'); } catch (e) {}
 
   /* ---------- newest guest book note ---------- */
   fetch('https://guestbook.hammi.ca/api/entries?limit=1').then(r => r.json()).then(d => {
