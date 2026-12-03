@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Account · hammi.ca</title>
+<meta name="description" content="Your hammi.ca account: one sign-in for hammi.ca, the guest book and Hammi Chat.">
+<meta name="theme-color" content="#dcdcd9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a1a1b" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/img/logo/hammi-icon.svg" type="image/svg+xml">
+<link rel="icon" href="/img/logo/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/img/logo/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script>
+  try { const t = localStorage.getItem('hammi-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; if (localStorage.getItem('hammi-accent') === 'blue') document.documentElement.classList.add('accent-blue'); } catch (e) {}
+</script>
+<style>
+  :root {
+    --surface: #dcdcd9; --print: #3b3b3a; --print-dim: #7d7d7a; --rule: #b9b9b5;
+    --k-black-1: #2d2d2d; --k-black-2: #161616; --k-grey-1: #f1f0ed; --k-grey-2: #d0cfcb; --k-grey-ink: #2b2b2a;
+    --k-orange-1: #ff6326; --k-orange-2: #e5470f;
+    --led-off: #a3a39f; --led-on: #ff4a14;
+    --grid-a: rgba(0,0,0,.045); --grid-b: rgba(0,0,0,.08); --mark: rgba(0,0,0,.085);
+    --glass: #0b0b0c; --g-ink: #e9e9e6; --g-mute: #8d8d8a; --g-dim: #5a5a58; --g-line: #1e1e1f;
+    --orange: #ff5a1f; --orange-ink: #d8420c; --blue: #3c9eff;
+    --sans: Inter, "Helvetica Neue", Arial, sans-serif; --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+    --gshadow: inset 0 1px 0 rgba(255,255,255,.8), inset 0 -2px 1px rgba(0,0,0,.12), 0 1px 0 rgba(0,0,0,.25), 0 3px 3px -1px rgba(0,0,0,.2), 0 9px 14px -6px rgba(0,0,0,.3);
+    --disp-shadow: 0 0 0 1px rgba(0,0,0,.5), 0 1px 0 rgba(255,255,255,.35), inset 0 2px 6px rgba(0,0,0,.8);
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --surface: #1a1a1b; --print: #c9c9c5; --print-dim: #7d7d80; --rule: #343436;
+    --k-grey-1: #4a4a4c; --k-grey-2: #333335; --k-grey-ink: #e3e3df; --led-off: #3c3c3e;
+    --grid-a: rgba(255,255,255,.028); --grid-b: rgba(255,255,255,.055); --mark: rgba(255,255,255,.07);
+    --orange-ink: #ff6a33;
+    --gshadow: inset 0 1px 0 rgba(255,255,255,.12), inset 0 -2px 1px rgba(0,0,0,.35), 0 1px 0 rgba(0,0,0,.7), 0 3px 3px -1px rgba(0,0,0,.4), 0 9px 14px -6px rgba(0,0,0,.6);
+    --disp-shadow: 0 0 0 1px rgba(0,0,0,.7), 0 1px 0 rgba(255,255,255,.06), inset 0 2px 6px rgba(0,0,0,.8);
+    color-scheme: dark; } }
+  :root[data-theme="dark"] {
+    --surface: #1a1a1b; --print: #c9c9c5; --print-dim: #7d7d80; --rule: #343436;
+    --k-grey-1: #4a4a4c; --k-grey-2: #333335; --k-grey-ink: #e3e3df; --led-off: #3c3c3e;
+    --grid-a: rgba(255,255,255,.028); --grid-b: rgba(255,255,255,.055); --mark: rgba(255,255,255,.07);
+    --orange-ink: #ff6a33;
+    --gshadow: inset 0 1px 0 rgba(255,255,255,.12), inset 0 -2px 1px rgba(0,0,0,.35), 0 1px 0 rgba(0,0,0,.7), 0 3px 3px -1px rgba(0,0,0,.4), 0 9px 14px -6px rgba(0,0,0,.6);
+    --disp-shadow: 0 0 0 1px rgba(0,0,0,.7), 0 1px 0 rgba(255,255,255,.06), inset 0 2px 6px rgba(0,0,0,.8);
+    color-scheme: dark; }
+  :root.accent-blue { --orange: #3c9eff; --orange-ink: #1f7fe0; --k-orange-1: #4aa6ff; --k-orange-2: #1f7fe0; --led-on: #3c9eff; }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html { overflow-x: hidden; scroll-behavior: smooth; background: var(--surface); }
+  body {
+    margin: 0; min-height: 100vh; overflow-x: hidden;
+    color: var(--print); font: 300 15px/1.55 var(--sans); -webkit-font-smoothing: antialiased;
+    background-color: var(--surface);
+    background-image: linear-gradient(var(--grid-b) 1px, transparent 1px), linear-gradient(90deg, var(--grid-b) 1px, transparent 1px), linear-gradient(var(--grid-a) 1px, transparent 1px), linear-gradient(90deg, var(--grid-a) 1px, transparent 1px), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)'/%3E%3C/svg%3E");
+    background-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px, auto;
+    background-position: -1px -1px;
+  }
+  a { color: var(--print); text-decoration-color: var(--rule); text-underline-offset: 3px; }
+  a:hover { color: var(--orange-ink); text-decoration-color: currentColor; }
+  button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; padding: 0; }
+  :focus-visible { outline: 1px solid var(--orange); outline-offset: 3px; }
+  [hidden] { display: none !important; }
+
+  /* ---------- drawing marks behind the page ---------- */
+  .backdrop { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+  .backdrop svg.big { position: absolute; right: -8vw; bottom: -16vh; width: 70vh; height: 70vh; color: var(--mark); }
+  .ruler { position: absolute; left: 0; right: 0; top: 0; height: 10px; background: repeating-linear-gradient(90deg, var(--grid-b) 0 1px, transparent 1px 12px), repeating-linear-gradient(90deg, var(--mark) 0 1px, transparent 1px 120px); background-size: auto 5px, auto 10px; background-repeat: repeat-x; }
+  .ruler.v { right: auto; bottom: 0; width: 10px; height: auto; background: repeating-linear-gradient(0deg, var(--grid-b) 0 1px, transparent 1px 12px), repeating-linear-gradient(0deg, var(--mark) 0 1px, transparent 1px 120px); background-size: 5px auto, 10px auto; background-repeat: repeat-y; }
+  .cross { position: absolute; width: 18px; height: 18px; }
+  .cross::before, .cross::after { content: ""; position: absolute; background: var(--print-dim); opacity: .5; }
+  .cross::before { left: 8px; top: 0; width: 1px; height: 18px; }
+  .cross::after { top: 8px; left: 0; height: 1px; width: 18px; }
+  .coord { position: absolute; font: 400 9.5px var(--mono); letter-spacing: .08em; color: var(--print-dim); opacity: .8; }
+
+  .container { position: relative; z-index: 1; width: 1120px; max-width: calc(100% - 64px); margin: 0 auto; }
+
+  /* ---------- printed labels ---------- */
+  .lb { font: 400 10.5px/1 var(--sans); letter-spacing: .05em; text-transform: uppercase; color: var(--print); }
+  .mono { font-family: var(--mono); }
+  .legend { display: flex; align-items: center; gap: 10px; margin: 0; font: 400 10.5px/1 var(--sans); letter-spacing: .05em; text-transform: uppercase; color: var(--print); white-space: nowrap; }
+  .legend .ln { flex: 1; min-width: 12px; height: 1px; background: var(--rule); position: relative; }
+  .legend .ln::before, .legend .ln::after { content: ""; position: absolute; top: 0; width: 1px; height: 6px; background: var(--rule); }
+  .legend .ln::before { left: 0; } .legend .ln::after { right: 0; }
+  .legend .dim { color: var(--print-dim); font-family: var(--mono); letter-spacing: .08em; }
+
+  /* ---------- keys and lights ---------- */
+  .k {
+    position: relative; display: inline-grid; place-items: center; border-radius: 4px; text-decoration: none; user-select: none;
+    font: 400 11px/1 var(--sans); letter-spacing: .05em; text-transform: uppercase; white-space: nowrap;
+    transition: transform 70ms linear, box-shadow 70ms linear;
+    --kshadow: inset 0 1px 0 rgba(255,255,255,.14), inset 0 -2px 1px rgba(0,0,0,.35), 0 1px 0 rgba(0,0,0,.6), 0 3px 3px -1px rgba(0,0,0,.35), 0 9px 14px -6px rgba(0,0,0,.45);
+    --kpress: inset 0 1px 0 rgba(255,255,255,.08), inset 0 -1px 1px rgba(0,0,0,.3), 0 0 0 rgba(0,0,0,.6), 0 1px 1px rgba(0,0,0,.35), 0 3px 5px -3px rgba(0,0,0,.4);
+    box-shadow: var(--kshadow);
+  }
+  .k:active, .k.press { transform: translateY(2px); box-shadow: var(--kpress); }
+  .k.black { background: linear-gradient(180deg, var(--k-black-1), var(--k-black-2)); color: #eaeae6; }
+  .k.grey { background: linear-gradient(180deg, var(--k-grey-1), var(--k-grey-2)); color: var(--k-grey-ink); --kshadow: var(--gshadow); }
+  .k.orange { background: linear-gradient(180deg, var(--k-orange-1), var(--k-orange-2)); color: #fff; --kshadow: inset 0 1px 0 rgba(255,255,255,.35), inset 0 -2px 1px rgba(120,30,0,.35), 0 1px 0 rgba(120,30,0,.6), 0 3px 3px -1px rgba(0,0,0,.3), 0 9px 14px -6px rgba(0,0,0,.4); }
+  .k.black:hover, .k.orange:hover { color: #fff; } .k.grey:hover { color: var(--k-grey-ink); }
+  .k.off { cursor: default; opacity: .55; }
+  .k.off:active { transform: none; box-shadow: var(--kshadow); }
+  .k2 { display: grid; place-items: stretch; grid-template-rows: 1fr 1fr; width: 80px; height: 44px; border-radius: 3px; overflow: hidden; font: 400 10.5px/1 var(--sans); letter-spacing: .05em; text-transform: uppercase; }
+  .k2 span { display: grid; place-items: center; }
+  .k2 .t { background: linear-gradient(180deg, var(--k-black-1), var(--k-black-2)); color: #eaeae6; }
+  .k2 .b { background: linear-gradient(180deg, var(--k-grey-1), var(--k-grey-2)); color: var(--k-grey-ink); }
+  .k2.on .b { background: linear-gradient(180deg, var(--k-orange-1), var(--k-orange-2)); color: #fff; }
+  .led { width: 6px; height: 6px; border-radius: 50%; flex: none; display: inline-block; background: var(--led-off); box-shadow: inset 0 1px 1px rgba(0,0,0,.35); transition: background .12s, box-shadow .12s; }
+  .led.on { background: radial-gradient(circle at 40% 35%, #ffb08f, var(--led-on) 60%); box-shadow: 0 0 5px 1px color-mix(in srgb, var(--led-on) 55%, transparent); }
+  .led.slow { animation: pulse 2.4s steps(1) infinite; }
+  @keyframes pulse { 50% { background: var(--led-off); box-shadow: inset 0 1px 1px rgba(0,0,0,.35); } }
+
+  /* ---------- black display ---------- */
+  .display { position: relative; display: block; background: var(--glass); color: var(--g-ink); border-radius: 4px; overflow: hidden; box-shadow: var(--disp-shadow); }
+  .display::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(170deg, rgba(255,255,255,.06) 0%, rgba(255,255,255,.02) 22%, transparent 23%); }
+
+  /* ---------- header ---------- */
+  .top { display: flex; align-items: center; gap: 24px; padding: 34px 0 26px; }
+  .brand { display: flex; align-items: center; gap: 4px; color: var(--print); text-decoration: none; }
+  .brand:hover { color: var(--print); }
+  .brand svg { width: 52px; height: 52px; margin-left: -8px; }
+  .brand h1 { margin: 0; font: 300 40px/1 var(--sans); letter-spacing: -.04em; }
+  .brand h1 i { font-style: normal; color: var(--orange); font-weight: 500; }
+  .spec { display: flex; flex-direction: column; gap: 6px; padding-left: 18px; border-left: 1px solid var(--rule); font: 400 10.5px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--print-dim); white-space: nowrap; }
+  .spec b { font-weight: 400; color: var(--orange-ink); }
+  .tiers { margin-left: auto; display: flex; align-items: flex-end; gap: 14px; }
+  .tier { display: flex; flex-direction: column; align-items: center; gap: 7px; }
+  /* ---------- footer ---------- */
+  .footer { margin-top: 72px; padding: 22px 0 56px; border-top: 1px solid var(--rule); display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; font-size: 13px; color: var(--print-dim); }
+  .footer nav { display: flex; flex-wrap: wrap; gap: 6px 20px; }
+  .footer nav a { color: var(--print-dim); text-decoration: none; }
+  .footer nav a:hover { color: var(--print); }
+  .footer .end { margin-left: auto; font: 400 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+
+  /* ---------- settings sheet ---------- */
+  .sheet { position: absolute; z-index: 20; top: 92px; right: 0; width: min(330px, 100%); background: var(--glass); color: var(--g-ink); border-radius: 4px; padding: 16px 18px 12px; box-shadow: 0 0 0 1px rgba(0,0,0,.6), 0 18px 40px -10px rgba(0,0,0,.6); animation: fade 120ms linear; }
+  @keyframes fade { from { opacity: 0; } }
+  .sheet h4 { margin: 0 0 12px; display: flex; justify-content: space-between; font: 400 10.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--g-mute); }
+  .sheet h4 b { color: var(--orange); font-weight: 400; }
+  .set { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--g-line); }
+  .set > span { font: 300 13px var(--sans); }
+  .set small { display: block; font: 400 10px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--g-dim); }
+  .opts { display: flex; gap: 8px; }
+  .sk { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .sk .k { width: 48px; height: 28px; font-size: 10px; }
+  .sk .led { width: 5px; height: 5px; }
+
+
+
+
+  /* ---------- account ---------- */
+  .top { position: relative; padding: 34px 0 34px; }
+  .back .k { height: 34px; padding: 0 14px; }
+  .ac { display: grid; grid-template-columns: 400px minmax(0, 1fr); gap: 64px; align-items: start; }
+  .panel { display: grid; gap: 18px; }
+  .field { display: grid; gap: 8px; }
+  .field .lb { display: flex; justify-content: space-between; }
+  .field .lb span:last-child { font-family: var(--mono); letter-spacing: .08em; color: var(--print-dim); text-transform: none; }
+  .scr { display: block; width: 100%; border: 0; margin: 0; background: var(--glass); color: var(--g-ink); border-radius: 4px; box-shadow: var(--disp-shadow);
+    font: 400 14px/1.5 var(--mono); padding: 11px 13px; caret-color: var(--orange); }
+  .scr::placeholder { color: var(--g-dim); }
+  .scr:focus { outline: 1px solid var(--orange); outline-offset: 2px; }
+  .trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+  form { display: grid; gap: 16px; }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; }
+  .actions .k { height: 40px; padding: 0 20px; min-width: 120px; }
+  .k[disabled] { opacity: .55; cursor: default; transform: none !important; }
+  .status { display: flex; align-items: center; gap: 8px; min-height: 18px; font: 400 10.5px/1.4 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--print-dim); }
+  .status.err { color: var(--orange-ink); }
+  .status.ok { color: var(--print); }
+
+  /* sign in / create: two keys like a mode switch */
+  .modes { display: flex; gap: 10px; }
+  .mode { display: flex; flex-direction: column; align-items: center; gap: 7px; }
+  .mode .k { width: 132px; height: 36px; }
+  .or { display: flex; align-items: center; gap: 12px; font: 400 10px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--print-dim); }
+  .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
+  .nk-key { height: 40px; width: 100%; }
+  .fine { margin: 0; font-size: 13px; color: var(--print-dim); }
+
+  /* signed in: a black screen with the account on it */
+  .card { padding: 22px 22px 20px; }
+  .card .row { display: flex; align-items: center; justify-content: space-between; font: 400 10px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--g-mute); }
+  .card .row b { color: var(--orange); font-weight: 400; }
+  .card h2 { margin: 18px 0 2px; font: 300 34px/1.05 var(--sans); letter-spacing: -.04em; color: var(--g-ink); overflow-wrap: anywhere; }
+  .card .handle { font: 400 13px var(--mono); color: var(--g-mute); }
+  .card .specs { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 18px 0 0; padding-top: 14px; border-top: 1px solid var(--g-line); font: 400 11px var(--mono); letter-spacing: .04em; }
+  .card .specs dt { color: var(--g-dim); text-transform: uppercase; letter-spacing: .1em; font-size: 10px; padding-top: 1px; }
+  .card .specs dd { margin: 0; color: var(--g-ink); overflow-wrap: anywhere; }
+  .card .specs dd.on { color: var(--orange); }
+  .block { display: grid; gap: 14px; padding-top: 22px; border-top: 1px solid var(--rule); }
+  .block h3 { margin: 0; }
+  .nkline { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+  .nkline b { font-weight: 400; }
+  .keys-row { display: flex; flex-wrap: wrap; gap: 10px; }
+  .keys-row .k { height: 34px; padding: 0 14px; }
+
+  /* the right side: where the account works */
+  .where { display: grid; gap: 0; margin-top: 10px; }
+  .place { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: 18px; align-items: center; padding: 20px 0; border-bottom: 1px solid var(--rule); }
+  .place .no { font: 500 20px/1 var(--mono); letter-spacing: -.05em; }
+  .place .no small { display: block; margin-top: 6px; font: 400 10px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--print-dim); }
+  .place h3 { margin: 0 0 4px; font: 300 22px/1.2 var(--sans); letter-spacing: -.03em; }
+  .place p { margin: 0; font-size: 14px; color: var(--print-dim); max-width: 560px; }
+  .place .k { height: 34px; padding: 0 14px; }
+  .lede { margin: 18px 0 0; font: 300 19px/1.45 var(--sans); max-width: 620px; letter-spacing: -.01em; }
+
+  @media (max-width: 940px) { .ac { grid-template-columns: minmax(0, 1fr); gap: 48px; } }
+  @media (max-width: 700px) {
+    .container { max-width: calc(100% - 32px); }
+    .spec { display: none; }
+    .brand h1 { font-size: 32px; }
+    .place { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .place .k { justify-self: start; }
+    .mode .k { width: auto; min-width: 110px; padding: 0 12px; }
+  }
+  @media (max-width: 560px) { .sheet { top: 84px; } .tier.hub { display: none; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+
+<div class="backdrop" aria-hidden="true">
+  <div class="ruler"></div><div class="ruler v"></div>
+  <svg class="big" viewBox="0 0 100 100"><rect x="20" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width=".4"/><rect x="64" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width=".4"/><circle cx="50" cy="50" r="9" fill="none" stroke="currentColor" stroke-width=".4"/><path d="M50 30v40M30 50h40" stroke="currentColor" stroke-width=".15" stroke-dasharray="1 1"/></svg>
+  <span class="cross" style="left:18px;top:18px"></span><span class="cross" style="right:18px;top:18px"></span><span class="cross" style="left:18px;bottom:18px"></span><span class="cross" style="right:18px;bottom:18px"></span>
+  <span class="coord" style="left:44px;top:22px">a1</span><span class="coord" style="right:44px;top:22px">a8</span><span class="coord" style="left:44px;bottom:22px">h1</span><span class="coord" style="right:44px;bottom:22px">h8 · id-1 rev 1</span>
+</div>
+
+<div class="container" id="top">
+  <header class="top">
+    <a class="brand" href="/">
+      <svg viewBox="0 0 100 100" aria-hidden="true"><rect x="20" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="4"/><rect x="64" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="4"/><circle cx="50" cy="50" r="9" fill="var(--orange)"/></svg>
+      <h1>hammi<i>.</i>ca</h1>
+    </a>
+    <div class="spec"><span><b>id-1</b> · account</span><span>one sign-in · whole site</span></div>
+    <div class="tiers">
+      <div class="tier hub"><span class="led"></span><a class="k grey back" href="/" style="width:80px;height:44px">← hub</a></div>
+      <div class="tier"><span class="led" id="set-led"></span><button class="k2 k" id="settings" aria-expanded="false" aria-controls="sheet"><span class="t">settings</span><span class="b">system</span></button></div>
+    </div>
+    <div class="sheet" id="sheet" hidden role="dialog" aria-label="Settings">
+      <h4><span>settings</span><b>system</b></h4>
+      <div class="set"><span>Mode<small>light or dark</small></span><div class="opts" data-set="theme"><div class="sk"><span class="led"></span><button class="k grey" data-v="light">light</button></div><div class="sk"><span class="led"></span><button class="k black" data-v="dark">dark</button></div><div class="sk"><span class="led"></span><button class="k black" data-v="auto">auto</button></div></div></div>
+      <div class="set"><span>Accent<small>key and light colour</small></span><div class="opts" data-set="accent"><div class="sk"><span class="led"></span><button class="k orange" data-v="orange">orng</button></div><div class="sk"><span class="led"></span><button class="k black" data-v="blue" style="color:#7cc0ff">blue</button></div></div></div>
+    </div>
+  </header>
+
+  <div class="ac">
+    <!-- signed out -->
+    <section class="panel" id="out" hidden aria-labelledby="out-h">
+      <h2 class="legend" id="out-h"><span id="out-title">sign in</span><span class="ln"></span><span class="dim">id-1</span></h2>
+      <div class="modes" role="tablist">
+        <div class="mode"><span class="led on" id="led-in"></span><button class="k grey" id="tab-in" role="tab" aria-selected="true">sign in</button></div>
+        <div class="mode"><span class="led" id="led-new"></span><button class="k black" id="tab-new" role="tab" aria-selected="false">new account</button></div>
+      </div>
+      <form id="f-in" autocomplete="on" novalidate>
+        <label class="field"><span class="lb"><span>Username</span><span></span></span>
+          <input class="scr" id="in-user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20" placeholder="username"></label>
+        <label class="field"><span class="lb"><span>Password</span><span></span></span>
+          <input class="scr" id="in-pass" name="password" type="password" autocomplete="current-password" maxlength="200" placeholder="••••••••"></label>
+        <div class="actions"><button class="k orange" id="in-go" type="submit">Sign in</button><span class="status" id="in-st" role="status" aria-live="polite"></span></div>
+      </form>
+      <form id="f-new" autocomplete="on" novalidate hidden>
+        <label class="field"><span class="lb"><span>Username</span><span>3-20 · a-z 0-9 _</span></span>
+          <input class="scr" id="new-user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20" placeholder="pick a username"></label>
+        <label class="field"><span class="lb"><span>Display name</span><span>optional</span></span>
+          <input class="scr" id="new-display" name="nickname" autocomplete="nickname" maxlength="32" placeholder="how your name shows"></label>
+        <label class="field"><span class="lb"><span>Password</span><span>8+ characters</span></span>
+          <input class="scr" id="new-pass" name="new-password" type="password" autocomplete="new-password" maxlength="200" placeholder="••••••••"></label>
+        <label class="field"><span class="lb"><span>Password again</span><span></span></span>
+          <input class="scr" id="new-pass2" type="password" autocomplete="new-password" maxlength="200" placeholder="••••••••"></label>
+        <label class="trap" aria-hidden="true">Website <input id="website" tabindex="-1" autocomplete="off"></label>
+        <div class="actions"><button class="k orange" id="new-go" type="submit">Make account</button><span class="status" id="new-st" role="status" aria-live="polite"></span></div>
+        <p class="fine">There's no email, so there's no password reset. Link Nookara afterwards and you can always get back in with it.</p>
+      </form>
+      <div class="or">or</div>
+      <button class="k black nk-key" id="nk-in" type="button">Continue with Nookara</button>
+      <p class="fine" id="nk-note">Already on Nookara? This signs you in, or makes your hammi.ca account from it the first time.</p>
+    </section>
+
+    <!-- signed in -->
+    <section class="panel" id="in" hidden aria-labelledby="in-h">
+      <h2 class="legend" id="in-h"><span>your account</span><span class="ln"></span><span class="dim">id-1</span></h2>
+      <div class="display card">
+        <div class="row"><span id="c-no">No.0000</span><b id="c-role">member</b></div>
+        <h2 id="c-name">·</h2>
+        <div class="handle" id="c-handle">@</div>
+        <dl class="specs">
+          <dt>since</dt><dd id="c-since">·</dd>
+          <dt>nookara</dt><dd id="c-nk">not linked</dd>
+          <dt>password</dt><dd id="c-pw">·</dd>
+        </dl>
+      </div>
+
+      <div class="block">
+        <h3 class="legend"><span>nookara</span><span class="ln"></span></h3>
+        <div class="nkline"><span class="led" id="nk-led"></span><span id="nk-line">Not linked.</span></div>
+        <p class="fine" id="nk-help">Link your Nookara account to use this account in Hammi Chat. You can also sign in here with Nookara after that.</p>
+        <div class="keys-row"><button class="k orange" id="nk-link" type="button">Link Nookara</button><button class="k grey" id="nk-unlink" type="button" hidden>Unlink</button><a class="k black" id="go-chat" href="/chat/" hidden>Open Hammi Chat</a></div>
+        <span class="status" id="nk-st" role="status" aria-live="polite"></span>
+      </div>
+
+      <div class="block">
+        <h3 class="legend"><span>display name</span><span class="ln"></span></h3>
+        <form id="f-name" novalidate>
+          <input class="scr" id="p-display" maxlength="32" placeholder="how your name shows">
+          <div class="actions"><button class="k grey" type="submit">Save name</button><span class="status" id="p-st" role="status" aria-live="polite"></span></div>
+        </form>
+      </div>
+
+      <div class="block">
+        <h3 class="legend"><span id="pw-title">password</span><span class="ln"></span></h3>
+        <form id="f-pw" novalidate>
+          <input type="text" name="username" autocomplete="username" id="pw-user" hidden>
+          <label class="field" id="pw-cur-f"><span class="lb"><span>Current password</span><span></span></span><input class="scr" id="pw-cur" type="password" autocomplete="current-password" maxlength="200"></label>
+          <label class="field"><span class="lb"><span>New password</span><span>8+ characters</span></span><input class="scr" id="pw-new" type="password" autocomplete="new-password" maxlength="200"></label>
+          <div class="actions"><button class="k grey" type="submit" id="pw-go">Change password</button><span class="status" id="pw-st" role="status" aria-live="polite"></span></div>
+        </form>
+      </div>
+
+      <div class="block">
+        <h3 class="legend"><span>sign out</span><span class="ln"></span></h3>
+        <div class="keys-row"><button class="k black" id="out-btn" type="button">Sign out</button><button class="k grey" id="out-all" type="button">Sign out everywhere</button><button class="k grey" id="del-btn" type="button">Delete account</button></div>
+        <span class="status" id="o-st" role="status" aria-live="polite"></span>
+      </div>
+    </section>
+
+    <!-- can't reach the server -->
+    <section class="panel" id="off" hidden>
+      <h2 class="legend"><span>account</span><span class="ln"></span><span class="dim">id-1</span></h2>
+      <div class="display card"><div class="row"><span>offline</span><b>id-1</b></div><p style="color:var(--g-mute);margin:14px 0 0">Accounts can't be reached right now. Try again in a bit.</p></div>
+    </section>
+
+    <main aria-labelledby="where-h">
+      <h2 class="legend" id="where-h"><span>one account</span><span class="ln"></span><span class="dim">works in</span></h2>
+      <p class="lede">One hammi.ca account for the whole site. Sign in once here and you're signed in everywhere on hammi.ca.</p>
+      <div class="where">
+        <div class="place"><div class="no">01<small>chat</small></div><div><h3>Hammi Chat</h3><p>Link your Nookara account once, and Hammi Chat signs you in from your hammi.ca account on any device. No Nookara pop-up each time.</p></div><a class="k grey" href="/chat/">Open</a></div>
+        <div class="place"><div class="no">02<small>gb-1</small></div><div><h3>Guest book</h3><p>Sign the book as your account. Your name is filled in and your note gets a member mark.</p></div><a class="k grey" href="/guestbook/">Open</a></div>
+        <div class="place"><div class="no">03<small>hub</small></div><div><h3>The hub</h3><p>The front page shows who's signed in and takes you straight here.</p></div><a class="k grey" href="/">Open</a></div>
+      </div>
+      <p class="fine" style="margin-top:18px">Passwords are stored as scrypt hashes, never as text. A linked Nookara sign-in is kept encrypted and only handed to Hammi Chat on hammi.ca, while you're signed in.</p>
+    </main>
+  </div>
+
+  <footer class="footer">
+    <nav><a href="/">Home</a><a href="/chat/">Hammi Chat</a><a href="/guestbook/">Guest book</a><a href="https://wall.hammi.ca/">Pixel Wall</a><a href="https://race.hammi.ca/">Hammi 24</a></nav>
+    <span>&copy; <span id="year">2026</span> hammi.ca</span>
+    <span class="end">made by hand · id-1</span>
+  </footer>
+</div>
+
+<script src="/account/hammi-account.js?v=1"></script>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const root = document.documentElement;
+
+  /* ---------- settings: same keys as the hub ---------- */
+  const get = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
+  const put = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
+  const S = { theme: get('hammi-theme', 'auto'), accent: get('hammi-accent', 'orange') };
+  function apply() {
+    if (S.theme === 'auto') delete root.dataset.theme; else root.dataset.theme = S.theme;
+    root.classList.toggle('accent-blue', S.accent === 'blue');
+    document.querySelectorAll('[data-set]').forEach(g => g.querySelectorAll('.sk').forEach(el =>
+      el.querySelector('.led').classList.toggle('on', el.querySelector('button').dataset.v === S[g.dataset.set])));
+  }
+  apply();
+  $('sheet').addEventListener('click', e => {
+    const b = e.target.closest('button'), g = b && b.closest('[data-set]'); if (!g) return;
+    S[g.dataset.set] = b.dataset.v;
+    put(g.dataset.set === 'theme' ? 'hammi-theme' : 'hammi-accent', b.dataset.v === 'auto' ? null : b.dataset.v);
+    apply();
+  });
+  const toggleSheet = open => { $('sheet').hidden = !open; $('set-led').classList.toggle('on', open); $('settings').setAttribute('aria-expanded', open); };
+  $('settings').addEventListener('click', () => toggleSheet($('sheet').hidden));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('sheet').hidden) toggleSheet(false); });
+  document.addEventListener('click', e => { if (!$('sheet').hidden && !e.target.closest('#sheet, #settings')) toggleSheet(false); });
+
+
+  $('year').textContent = new Date().getFullYear();
+  const HA = window.HammiAccount;
+  const ERR = {
+    invalid_credentials: 'Wrong username or password.',
+    use_nookara: 'That account signs in with Nookara.',
+    bad_username: 'Usernames are 3-20 letters, numbers or _.',
+    username_taken: 'That username is taken.',
+    weak_password: 'Use a longer password: 8+ characters, not just your name.',
+    bad_display: 'Display names can use letters, numbers, spaces and . _ - \'',
+    form_expired: 'The page was open too long. Try again.',
+    slow_down: 'Too many tries. Wait a bit.',
+    busy: 'Lots of new accounts right now. Try again later.',
+    signups_closed: 'New accounts are closed right now.',
+    wrong_password: 'That password is wrong.',
+    nookara_taken: 'That Nookara account is already linked to another hammi.ca account.',
+    token_rejected: 'Nookara didn\'t accept that sign-in. Try again.',
+    nookara_unreachable: 'Nookara isn\'t answering. Try again soon.',
+    set_password_first: 'Set a password first, or you couldn\'t sign in any more.',
+    confirm_name: 'Type your username to confirm.',
+    declined: 'Cancelled.',
+    popup_blocked: 'Allow pop-ups for hammi.ca and try again.',
+    origin_not_authorized: 'Nookara doesn\'t allow this page yet.',
+    offline: 'Accounts can\'t be reached right now.',
+    signed_out: 'You were signed out. Reload the page.',
+  };
+  const msg = e => ERR[e && e.message] || 'Something went wrong (' + (e && e.message) + ').';
+  const say = (id, t, cls) => { const s = $(id); s.textContent = t || ''; s.className = 'status' + (cls ? ' ' + cls : ''); };
+  const busy = (btn, on) => { btn.disabled = on; };
+  const MON = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+  const stamp = t => { const d = new Date(t); return `${String(d.getDate()).padStart(2, '0')} ${MON[d.getMonth()]} ${d.getFullYear()}`; };
+  let form = null, acct = null;
+
+  function show(a) {
+    acct = a;
+    $('off').hidden = true;
+    $('out').hidden = !!a; $('in').hidden = !a;
+    if (!a) return;
+    $('c-no').textContent = 'No.' + String(a.id).padStart(4, '0');
+    $('c-role').textContent = a.owner ? 'owner' : 'member';
+    $('c-name').textContent = a.display;
+    $('c-handle').textContent = '@' + a.username;
+    $('c-since').textContent = stamp(a.created);
+    $('c-nk').textContent = a.nookara ? a.nookara.username : 'not linked';
+    $('c-nk').className = a.nookara ? 'on' : '';
+    $('c-pw').textContent = a.has_password ? 'set' : 'not set · nookara only';
+    $('p-display').value = a.display === a.username ? '' : a.display;
+    $('pw-user').value = a.username;
+    $('pw-title').textContent = a.has_password ? 'password' : 'set a password';
+    $('pw-cur-f').hidden = !a.has_password;
+    $('pw-go').textContent = a.has_password ? 'Change password' : 'Set password';
+    const nk = a.nookara;
+    $('nk-led').classList.toggle('on', !!(nk && nk.chat));
+    $('nk-line').innerHTML = '';
+    if (nk) { const b = document.createElement('b'); b.textContent = nk.username; $('nk-line').append('Linked to ', b, nk.chat ? '. Ready for Hammi Chat.' : '. Sign in again to use it in Hammi Chat.'); }
+    else $('nk-line').textContent = 'Not linked.';
+    $('nk-help').hidden = !!(nk && nk.chat);
+    $('nk-link').textContent = nk ? (nk.chat ? 'Link again' : 'Sign in to Nookara') : 'Link Nookara';
+    $('nk-link').className = 'k ' + (nk && nk.chat ? 'grey' : 'orange');
+    $('nk-unlink').hidden = !nk || !a.has_password;
+    $('go-chat').hidden = !(nk && nk.chat);
+  }
+
+  async function load() {
+    try { const d = await HA.me(true); form = d.form; show(d.account); if (d.signups !== 'open') $('tab-new').closest('.mode').hidden = true; }
+    catch (e) { $('out').hidden = true; $('in').hidden = true; $('off').hidden = false; }
+  }
+
+  /* ---------- signed out ---------- */
+  function tab(newAcct) {
+    $('f-in').hidden = newAcct; $('f-new').hidden = !newAcct;
+    $('led-in').classList.toggle('on', !newAcct); $('led-new').classList.toggle('on', newAcct);
+    $('tab-in').className = 'k ' + (newAcct ? 'black' : 'grey'); $('tab-new').className = 'k ' + (newAcct ? 'grey' : 'black');
+    $('tab-in').setAttribute('aria-selected', !newAcct); $('tab-new').setAttribute('aria-selected', newAcct);
+    $('out-title').textContent = newAcct ? 'new account' : 'sign in';
+    (newAcct ? $('new-user') : $('in-user')).focus();
+  }
+  $('tab-in').addEventListener('click', () => tab(false));
+  $('tab-new').addEventListener('click', () => tab(true));
+  if (location.hash === '#new') tab(true);
+
+  $('f-in').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const u = $('in-user').value.trim(), p = $('in-pass').value;
+    if (!u || !p) { say('in-st', 'Type your username and password.', 'err'); return; }
+    busy($('in-go'), true); say('in-st', 'signing in…');
+    try { const d = await HA.login(u, p); $('in-pass').value = ''; say('in-st', ''); show(d.account); back(); }
+    catch (e) { say('in-st', msg(e), 'err'); }
+    finally { busy($('in-go'), false); }
+  });
+  $('new-user').addEventListener('input', () => { const v = $('new-user').value, c = v.toLowerCase().replace(/[^a-z0-9_]/g, ''); if (c !== v) $('new-user').value = c; });
+  $('f-new').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const username = $('new-user').value.trim(), password = $('new-pass').value;
+    if (!/^[a-z0-9_]{3,20}$/.test(username)) { say('new-st', ERR.bad_username, 'err'); $('new-user').focus(); return; }
+    if (password.length < 8) { say('new-st', ERR.weak_password, 'err'); $('new-pass').focus(); return; }
+    if (password !== $('new-pass2').value) { say('new-st', 'The two passwords don\'t match.', 'err'); $('new-pass2').focus(); return; }
+    busy($('new-go'), true); say('new-st', 'making account…');
+    try {
+      const d = await HA.signup({ username, password, display: $('new-display').value.trim(), website: $('website').value, form });
+      $('new-pass').value = $('new-pass2').value = ''; say('new-st', ''); show(d.account);
+      say('nk-st', 'Account made. Link Nookara to use it in Hammi Chat.', 'ok');
+    } catch (e) {
+      say('new-st', msg(e), 'err');
+      if (e.message === 'form_expired') HA.me(true).then(d => { form = d.form; }).catch(() => {});
+    } finally { busy($('new-go'), false); }
+  });
+
+  // after signing in, go back to where the visitor came from (only places on hammi.ca)
+  function back() {
+    const to = new URLSearchParams(location.search).get('back');
+    if (to && /^\/(?!\/)[\w\-./?=&#%]*$/.test(to)) location.href = to;
+  }
+
+  async function nookara(btn, statusId, then) {
+    busy(btn, true);
+    try {
+      const token = await HA.nookaraPopup(t => say(statusId, t + '…'));
+      say(statusId, 'linking…');
+      const d = await then(token);
+      say(statusId, '');
+      return d;
+    } catch (e) {
+      if (e.message === 'popup_blocked' && e.url) { say(statusId, ERR.popup_blocked, 'err'); }
+      else say(statusId, msg(e), 'err');
+      return null;
+    } finally { busy(btn, false); }
+  }
+  $('nk-in').addEventListener('click', async () => {
+    $('nk-note').className = 'fine';
+    const sid = $('f-in').hidden ? 'new-st' : 'in-st';
+    const d = await nookara($('nk-in'), sid, HA.signinNookara);
+    if (d) { show(d.account); back(); }
+  });
+
+  /* ---------- signed in ---------- */
+  $('nk-link').addEventListener('click', async () => {
+    const d = await nookara($('nk-link'), 'nk-st', HA.linkNookara);
+    if (d) { show(d.account); say('nk-st', 'Linked. Hammi Chat can use it now.', 'ok'); }
+  });
+  $('nk-unlink').addEventListener('click', async () => {
+    if (!confirm('Unlink Nookara? Hammi Chat will ask you to sign in to Nookara again.')) return;
+    try { const d = await HA.call('POST', '/api/nookara/unlink', {}); show(d.account); say('nk-st', 'Unlinked.', 'ok'); }
+    catch (e) { say('nk-st', msg(e), 'err'); }
+  });
+  $('f-name').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    try { const d = await HA.call('POST', '/api/profile', { display: $('p-display').value.trim() }); show(d.account); say('p-st', 'Saved.', 'ok'); }
+    catch (e) { say('p-st', msg(e), 'err'); }
+  });
+  $('f-pw').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const n = $('pw-new').value;
+    if (n.length < 8) { say('pw-st', ERR.weak_password, 'err'); return; }
+    busy($('pw-go'), true);
+    try { const d = await HA.call('POST', '/api/password', { current: $('pw-cur').value, password: n }); $('pw-cur').value = $('pw-new').value = ''; show(d.account); say('pw-st', 'Saved. Other devices were signed out.', 'ok'); }
+    catch (e) { say('pw-st', msg(e), 'err'); }
+    finally { busy($('pw-go'), false); }
+  });
+  $('out-btn').addEventListener('click', async () => { try { await HA.logout(); } catch (e) {} load(); });
+  $('out-all').addEventListener('click', async () => { if (!confirm('Sign out on every device?')) return; try { await HA.call('POST', '/api/logout-everywhere', {}); } catch (e) {} load(); });
+  $('del-btn').addEventListener('click', async () => {
+    let body;
+    if (acct.has_password) { const p = prompt('Delete your hammi.ca account for good? Type your password to confirm.'); if (!p) return; body = { password: p }; }
+    else { const c = prompt('Delete your hammi.ca account for good? Type your username (' + acct.username + ') to confirm.'); if (!c) return; body = { confirm: c.trim().toLowerCase() }; }
+    try { await HA.call('POST', '/api/delete', body); say('o-st', ''); load(); }
+    catch (e) { say('o-st', msg(e), 'err'); }
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>

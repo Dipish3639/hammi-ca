@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=0.6.0">
+<link rel="stylesheet" href="app.css?v=0.6.1">
 <script>try{var t=JSON.parse(localStorage.getItem("hammichat_settings")||"{}").theme;if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body>
@@ -132,6 +132,7 @@
       <button class="k orange kbtn" id="signin">sign in with nookara</button>
       <button class="k grey kbtn" id="demo">look around (demo)</button>
     </div>
+    <p class="fine" id="hammi-line"></p>
     <p class="fine">Ember is an open chat protocol. Hammi Chat is its own client, not made by Nookara. It runs entirely in your browser and only talks to Nookara and the Ember servers you join. Your sign-in stays on this device.</p>
   </div>
 </div>
@@ -140,7 +141,8 @@
   <div class="box keysbox" id="keys-body"></div>
 </div>
 
-<script src="e2ee.js?v=0.6.0"></script>
-<script src="app.js?v=0.6.0"></script>
+<script src="/account/hammi-account.js?v=1"></script>
+<script src="e2ee.js?v=0.6.1"></script>
+<script src="app.js?v=0.6.1"></script>
 </body>
 </html>

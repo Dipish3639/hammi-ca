@@ -7,7 +7,7 @@
 const NOOKARA = 'https://nookara.cc';
 const NOOKARA_WS = 'wss://nookara.cc';
 const APP_ID = 'app_8df4644bb50d66f71773'; // the Nookara app this client signs in with (My Account > Apps on nookara.cc)
-const CLIENT = { name: 'Hammi Chat', version: '0.6.0' };
+const CLIENT = { name: 'Hammi Chat', version: '0.6.1' };
 const LS = { token: 'hammichat_token', user: 'hammichat_user', sessions: 'hammichat_sessions', last: 'hammichat_last', extra: 'hammichat_extra_instances' };
 
 // ───────────────────────── small helpers ─────────────────────────
@@ -87,6 +87,37 @@ function showLogin(note) {
   $('signin').disabled = !APP_ID;
   $('login').hidden = false;
   $('signin').focus();
+  hammiMe().then(hammiLine);
+}
+// ───────────────────────── hammi.ca account ─────────────────────────
+// A hammi.ca account can keep a linked Nookara sign-in. Then this page signs in from it, with no pop-up.
+const HA = window.HammiAccount || null;
+let hammiAcct = null;
+async function hammiMe() { try { hammiAcct = HA ? (await HA.me(true)).account : null; } catch { hammiAcct = null; } return hammiAcct; }
+async function tokenFromHammi() {
+  if (!HA || !(await hammiMe())?.nookara?.chat) return false;
+  const t = await HA.chatToken();
+  if (!t?.token) return false;
+  S.token = t.token; S.fromHammi = true; store.set(LS.token, t.token); store.set('hammichat_from_hammi', true);
+  return true;
+}
+async function linkToHammi(token) {
+  if (!HA || !hammiAcct) return;
+  try { await HA.linkNookara(token); store.set('hammichat_from_hammi', true); bootLine(`> linked to your hammi.ca account @${hammiAcct.username}`, 'ok'); }
+  catch (e) { if (e.message === 'nookara_taken') bootLine('! this Nookara account is linked to a different hammi.ca account', 'bad'); }
+}
+function hammiLine() {
+  const el = $('hammi-line');
+  if (!el) return;
+  el.replaceChildren();
+  const a = document.createElement('a');
+  if (hammiAcct) {
+    el.append(`hammi.ca: signed in as @${hammiAcct.username}. `);
+    if (!hammiAcct.nookara?.chat) el.append('Sign in with Nookara once and it is linked to your account, so next time this happens by itself.');
+  } else {
+    a.href = '/account/?back=/chat/'; a.textContent = 'Sign in to your hammi.ca account';
+    el.append(a, ' to skip this step next time. Link Nookara to it once, and Hammi Chat signs in from it on any device.');
+  }
 }
 async function signIn() {
   if (!APP_ID) return;
@@ -107,6 +138,7 @@ async function signIn() {
     if (!r.token) throw new Error('no_token');
     S.token = r.token; store.set(LS.token, r.token);
     bootLine('> signed in', 'ok');
+    await linkToHammi(r.token);
     await start();
   } catch (e) {
     try { win?.close(); } catch { /* fine */ }
@@ -137,6 +169,7 @@ function waitForGrant(code, win) {
 function signedOut(note) {
   for (const c of S.insts.values()) { try { c.ws?.close(); } catch { /* gone */ } clearTimeout(c.timer); }
   try { S.home.ws?.close(); } catch { /* gone */ }
+  if (S.fromHammi || store.get('hammichat_from_hammi')) { HA?.forgetChatToken(); S.fromHammi = false; store.set('hammichat_from_hammi', null); }
   S.insts.clear(); S.token = null; S.me = null;
   store.set(LS.token, null); store.set(LS.user, null); store.set(LS.sessions, null);
   render();
@@ -1593,5 +1626,5 @@ command = async raw => { if (/^\/notify\b/i.test(raw)) { if ('Notification' in w
 render();
 if (/[?&]demo\b/.test(location.search)) startDemo();
 else if (S.token) start();
-else showLogin();
+else tokenFromHammi().then(ok => (ok ? start() : showLogin()), () => showLogin());
 })();

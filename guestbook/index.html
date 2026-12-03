@@ -360,6 +360,7 @@
     body.appendChild(el('h3', null, e.name));
     const meta = el('p', 'meta');
     if (e.from) meta.appendChild(el('span', 'tag', 'from ' + e.from));
+    if (e.member) meta.appendChild(el('span', 'tag on', 'member @' + e.member));
     if (e.nookara) meta.appendChild(el('span', 'tag on', 'nookara'));
     if (e.held) meta.appendChild(el('span', 'tag on', 'waiting for you'));
     if (e.hidden) meta.appendChild(el('span', 'tag', 'hidden'));
@@ -405,11 +406,24 @@
 
   function renderWho() {
     const w = $('who'); w.replaceChildren();
-    $('name').readOnly = !!st.signedIn;
-    if (st.signedIn) { $('name').value = st.user; $('name-note').textContent = 'nookara'; }
+    const acct = st.account;
+    $('name').readOnly = !!(acct || st.signedIn);
+    if (acct) { $('name').value = acct.display; $('name-note').textContent = 'hammi.ca'; }
+    else if (st.signedIn) { $('name').value = st.user; $('name-note').textContent = 'nookara'; }
     else { if ($('name').readOnly === false && $('name').value === st._lastUser) $('name').value = ''; $('name-note').textContent = ''; }
-    if (!st.login) { w.hidden = true; return; }
+    if (acct) {
+      w.hidden = false;
+      const p = el('p'); p.append('Signed in to hammi.ca as ', el('b', null, acct.display), st.owner ? '. You can reply to, hide and delete notes.' : '. Your note gets a member mark.');
+      const k = el('a', 'k grey', 'your account'); k.href = '/account/';
+      w.append(p, k); st._lastUser = acct.display; return;
+    }
+    if (!st.login && !st.accounts) { w.hidden = true; return; }
     w.hidden = false;
+    if (st.accounts && !st.signedIn) {
+      const k = el('a', 'k grey', 'sign in to hammi.ca'); k.href = '/account/?back=/guestbook/';
+      w.append(el('p', null, 'Have a hammi.ca account? Sign in and your note gets a member mark.'), k);
+      if (!st.login) { st._lastUser = st.user; return; }
+    }
     if (st.signedIn) {
       const p = el('p'); p.append('Signed in with Nookara as ', el('b', null, st.user), st.owner ? '. You can reply to, hide and delete notes.' : '. Your note shows a Nookara mark.');
       w.append(p, key('grey', 'sign out', async () => { try { const d = await call('POST', '/api/logout', {}); st = { ...st, ...d.state }; renderWho(); load(true); } catch (e) {} }));
