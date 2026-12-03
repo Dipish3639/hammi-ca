@@ -207,7 +207,10 @@ function endSessions(a, except) {
 // The avatar is drawn by the page from a mark and a key colour: nothing is uploaded.
 const COLORS = ['orange', 'blue', 'yellow', 'green', 'red', 'purple', 'grey', 'black'];
 const MARKS = ['initials', 'dot', 'ring', 'bars', 'cross', 'pill', 'grid', 'wave'];
-const PROFILE_DEFAULT = { color: 'orange', mark: 'initials', pronouns: '', status: '', location: '', link: '', bio: '', show_nookara: false, prefs: null };
+// only the owner's account can pick these
+const OWNER_COLORS = ['hazard', 'ink'];
+const OWNER_MARKS = ['logo', 'live'];
+const PROFILE_DEFAULT = { color: 'orange', mark: 'initials', title: '', pronouns: '', status: '', location: '', link: '', bio: '', show_nookara: false, prefs: null };
 const profileOf = (a) => ({ ...PROFILE_DEFAULT, ...(a.profile || {}) });
 function cleanText(v, max, multiline) {
   if (v == null) return '';
@@ -232,7 +235,7 @@ const publicView = (a) => {
   const pr = profileOf(a);
   return {
     username: a.username, display: a.display || a.username, created: a.created, owner: !!a.owner, no: a.id,
-    color: pr.color, mark: pr.mark, pronouns: pr.pronouns, status: pr.status, location: pr.location, link: pr.link, bio: pr.bio,
+    color: pr.color, mark: pr.mark, title: a.owner ? pr.title : '', pronouns: pr.pronouns, status: pr.status, location: pr.location, link: pr.link, bio: pr.bio,
     nookara: pr.show_nookara && a.nk ? a.nk.username : null,
   };
 };
@@ -417,8 +420,20 @@ async function api(req, res, url) {
     if (limited('profile:' + a.id, 60, 15 * 60e3)) return send(res, 429, { error: 'slow_down' });
     const pr = profileOf(a);
     if ('display' in b) { const d = cleanDisplay(b.display); if (d === null) return send(res, 400, { error: 'bad_display' }); a.display = d; }
-    if ('color' in b) { if (!COLORS.includes(b.color)) return send(res, 400, { error: 'bad_color' }); pr.color = b.color; }
-    if ('mark' in b) { if (!MARKS.includes(b.mark)) return send(res, 400, { error: 'bad_mark' }); pr.mark = b.mark; }
+    if ('color' in b) {
+      if (OWNER_COLORS.includes(b.color) && !a.owner) return send(res, 403, { error: 'owner_only' });
+      if (!COLORS.includes(b.color) && !OWNER_COLORS.includes(b.color)) return send(res, 400, { error: 'bad_color' });
+      pr.color = b.color;
+    }
+    if ('mark' in b) {
+      if (OWNER_MARKS.includes(b.mark) && !a.owner) return send(res, 403, { error: 'owner_only' });
+      if (!MARKS.includes(b.mark) && !OWNER_MARKS.includes(b.mark)) return send(res, 400, { error: 'bad_mark' });
+      pr.mark = b.mark;
+    }
+    if ('title' in b && b.title) {
+      if (!a.owner) return send(res, 403, { error: 'owner_only' });
+      const v = cleanText(b.title, 24); if (v === null) return send(res, 400, { error: 'bad_title' }); pr.title = v;
+    } else if ('title' in b) pr.title = '';
     for (const [k, max, ml] of [['pronouns', 24], ['status', 60], ['location', 32], ['bio', 280, true]]) {
       if (!(k in b)) continue;
       const v = cleanText(b[k], max, ml);
