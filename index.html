@@ -291,6 +291,9 @@
     html { scroll-behavior: auto; }
     *, *::before, *::after { animation: none !important; transition: none !important; }
   }
+  /* account key: in the header on wide screens, with the keys on phones */
+  .acct-row { display: none !important; }
+  @media (max-width: 700px) { .tier.acct { display: none; } .acct-row { display: grid !important; } }
 </style>
 </head>
 <body>
@@ -310,6 +313,7 @@
     </a>
     <div class="spec"><span><b>hm-1</b> · notes &amp; things I make</span><span>made by hand · beta</span></div>
     <div class="tiers">
+      <div class="tier acct"><span class="led" id="acct-led"></span><a class="k2 k" id="acct" href="/account/" style="width:auto;min-width:96px"><span class="t">account</span><span class="b" id="acct-name" style="padding:0 10px">sign in</span></a></div>
       <div class="tier"><span class="led" id="set-led"></span><button class="k2 k" id="settings" aria-expanded="false" aria-controls="sheet"><span class="t">settings</span><span class="b">system</span></button></div>
     </div>
     <div class="sheet" id="sheet" hidden role="dialog" aria-label="Settings">
@@ -324,6 +328,7 @@
       <div class="sub">talk</div>
       <div class="row"><span class="led on"></span><a class="k orange" href="/chat/">Hammi Chat<small>↗</small></a></div>
       <div class="row"><span class="led"></span><a class="k grey" href="/guestbook/">Guest book<small>↗</small></a></div>
+      <div class="row acct-row"><span class="led" id="acct-led2"></span><a class="k grey" href="/account/" id="acct2">Account<small>↗</small></a></div>
       <div class="sub">live</div>
       <div class="row"><span class="led on"></span><a class="k black" href="https://wall.hammi.ca/">Pixel Wall<small>↗</small></a></div>
       <div class="row"><span class="led on"></span><a class="k black" href="https://race.hammi.ca/">Hammi 24<small>↗</small></a></div>
@@ -339,6 +344,22 @@
 
     <main class="feed" id="news">
       <h2 class="legend"><span>log</span><span class="ln"></span><span class="dim">newest first</span></h2>
+
+      <article class="post" id="accounts">
+        <div class="date">03<small>DEC<span>2026</span></small></div>
+        <div>
+          <p class="meta"><span class="tag new">New</span><span class="tag">Site</span></p>
+          <h3><a href="/account/">hammi.ca accounts</a></h3>
+          <p>You can make a hammi.ca account now, with a username and password or straight from your Nookara account. One sign-in works across the site: the guest book fills in your name and marks your note, and the account key up top shows you're signed in.</p>
+          <ul class="changes">
+            <li>Link an existing Nookara account to your hammi.ca account, and Hammi Chat signs you in from it on any device, with no Nookara pop-up each time.</li>
+            <li>Already on Nookara? Continue with Nookara makes your hammi.ca account for you the first time.</li>
+            <li>Change your display name and password, sign out everywhere, or delete the account, all from the account page.</li>
+          </ul>
+          <div class="play"><a class="k orange" href="/account/#new">Make an account</a><a class="k grey" href="/account/">Sign in</a></div>
+          <p class="fine">There's no email, so link Nookara if you want a way back in when you forget your password.</p>
+        </div>
+      </article>
 
       <article class="post" id="printer-music">
         <div class="date">03<small>DEC<span>2026</span></small></div>
@@ -608,6 +629,18 @@
   setInterval(pollWall, 3000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pollWall(); });
 })();
+</script>
+<script src="/account/hammi-account.js?v=1"></script>
+<script>
+  /* the account key: shows who's signed in to hammi.ca */
+  window.HammiAccount && HammiAccount.me().then(d => {
+    const a = d.account; if (!a) return;
+    document.getElementById('acct-name').textContent = a.display.length > 14 ? a.display.slice(0, 13) + '…' : a.display;
+    document.getElementById('acct-led').classList.add('on');
+    document.getElementById('acct-led2').classList.add('on');
+    document.getElementById('acct2').firstChild.textContent = '@' + (a.username.length > 14 ? a.username.slice(0, 13) + '…' : a.username);
+    document.getElementById('acct').title = 'Signed in as @' + a.username;
+  }).catch(() => {});
 </script>
 </body>
 </html>
