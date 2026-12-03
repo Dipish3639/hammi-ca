@@ -10,8 +10,8 @@
   const SR = 11025, MAXLEN = 180;
 
   /* ---------------- state ---------------- */
-  const S = { voices: 1, start: 0, len: 30, shift: 0, detail: 60, prof: 'ender3', m: null, home: 'all', fit: true };
-  try { const j = JSON.parse(localStorage.getItem('hammi-pm') || 'null'); if (j) Object.assign(S, { voices: j.voices || 1, prof: j.prof || 'ender3', m: j.m || null, home: j.home || 'all', fit: j.fit !== false, detail: j.detail ?? 60 }); } catch (e) {}
+  const S = { voices: 2, blend: false, start: 0, len: 30, shift: 0, detail: 60, prof: 'ender3', m: null, home: 'all', fit: true };
+  try { const j = JSON.parse(localStorage.getItem('hammi-pm') || 'null'); if (j) Object.assign(S, { voices: j.voices || 2, prof: j.prof || 'ender3', m: j.m || null, home: j.home || 'all', fit: j.fit !== false, detail: j.detail ?? 60 }); } catch (e) {}
   const save = () => { try { localStorage.setItem('hammi-pm', JSON.stringify({ voices: S.voices, prof: S.prof, m: S.m, home: S.home, fit: S.fit, detail: S.detail })); } catch (e) {} };
   const baseProf = () => PM.PROFILES.find(p => p.id === S.prof) || PM.PROFILES[0];
   function machine() {
@@ -173,7 +173,7 @@
     FIT = PM.fitVoices(V, p, { shift: S.shift, fit: S.fit });
     G = PM.buildGcode(FIT, p, { title: song.name, home: S.home });
     const n = FIT.reduce((a, v) => a + v.length, 0);
-    $('s-about').textContent = n ? `${FIT[0].length} notes in the tune${FIT.length > 1 ? ', ' + FIT.slice(1).map((v, i) => v.length + (i ? ' in the middle' : ' in the bass')).join(', ') : ''}. Press play motors to hear roughly what the printer will sound like.` : 'No notes found here. Turn up detail, or move the start to a louder part.';
+    $('s-about').textContent = n ? `${FIT[0].length} notes in the tune${FIT.length > 1 ? ', ' + FIT.slice(1).map((v, i) => v.length + (i ? ' in the middle' : ' in the bass')).join(', ') : ''}. Press play motors to hear roughly what the printer will sound like.${song.kind === 'audio' ? ' Turn on + song to hear what is missing.' : ''}` : 'No notes found here. Turn up detail, or move the start to a louder part.';
     screenStats(); drawAll(); showCode();
   }
 
@@ -231,7 +231,7 @@
   function analyzeInWorker(mono) {
     return new Promise((res, rej) => {
       if (worker) worker.terminate();
-      try { worker = new Worker('js/analyze.js?v=1'); } catch (e) { rej(e); return; }
+      try { worker = new Worker('js/analyze.js?v=2'); } catch (e) { rej(e); return; }
       worker.onmessage = e => {
         if (e.data.progress !== undefined) progress(e.data.progress, 'listening');
         else if (e.data.done) { res(e.data.done); worker.terminate(); worker = null; }
@@ -422,7 +422,7 @@
     // thin, buzzy: a pulse train softened at the top, close to how a stepper sings
     if (wave) return wave;
     const n = 24, re = new Float32Array(n), im = new Float32Array(n);
-    for (let k = 1; k < n; k++) im[k] = Math.sin(Math.PI * k * 0.3) / k * Math.exp(-k / 14);
+    for (let k = 1; k < n; k++) im[k] = Math.sin(Math.PI * k * 0.3) / k * Math.exp(-k / 7);
     return (wave = c.createPeriodicWave(re, im));
   }
   function playMotors() {
@@ -430,7 +430,7 @@
     stopAll();
     const c = ac(); c.resume();
     master = c.createGain(); master.gain.value = 0.22;
-    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3200; lp.Q.value = 0.4;
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2600; lp.Q.value = 0.5;
     master.connect(lp); lp.connect(c.destination);
     playMode = 'motors'; t0 = c.currentTime + 0.08; schedIdx = FIT.map(() => 0);
     const pw = stepperWave(c), vg = [1, 0.8, 0.6];
@@ -451,26 +451,32 @@
       if (playSrc.length > 400) playSrc = playSrc.slice(-200);
     };
     sched(); schedTimer = setInterval(sched, 120);
+    if (S.blend) { const bl = c.createGain(); bl.gain.value = 1; bl.connect(c.destination); playSrc.push({ stop() { bl.disconnect(); } }); origInto(c, bl, t0, 0.3); }
     $('play-led').classList.add('on'); state('playing', true); startClock(G.dur);
+  }
+  // the original clip into `out`, starting at audio time `at`
+  function origInto(c, out, at, vol) {
+    if (song.kind === 'audio') {
+      const g = c.createGain(); g.gain.value = vol; g.connect(out);
+      const s = c.createBufferSource(); s.buffer = song.buffer; s.connect(g);
+      s.start(at, S.start, S.len); playSrc.push(s);
+    } else {
+      for (const n of song.notes) {
+        if (n.e < S.start || n.t > S.start + S.len) continue;
+        const o = c.createOscillator(), gn = c.createGain(); o.type = 'triangle'; o.frequency.value = PM.mtof(n.m);
+        const a = at + Math.max(0, n.t - S.start), e = at + Math.min(S.len, n.e - S.start);
+        gn.gain.setValueAtTime(0, a); gn.gain.linearRampToValueAtTime(0.09 * n.v * vol, a + 0.01); gn.gain.setTargetAtTime(0, e - 0.02, 0.02);
+        o.connect(gn); gn.connect(out); o.start(a); o.stop(e + 0.15); playSrc.push(o);
+      }
+    }
   }
   function playOrig() {
     if (!song) { msg('load a song first'); return; }
     stopAll();
     const c = ac(); c.resume();
-    master = c.createGain(); master.gain.value = song.kind === 'audio' ? 0.9 : 0.18; master.connect(c.destination);
+    master = c.createGain(); master.gain.value = 1; master.connect(c.destination);
     playMode = 'orig'; t0 = c.currentTime + 0.05;
-    if (song.kind === 'audio') {
-      const s = c.createBufferSource(); s.buffer = song.buffer; s.connect(master);
-      s.start(t0, S.start, S.len); playSrc.push(s);
-    } else {
-      for (const n of song.notes) {
-        if (n.e < S.start || n.t > S.start + S.len) continue;
-        const o = c.createOscillator(), gn = c.createGain(); o.type = 'triangle'; o.frequency.value = PM.mtof(n.m);
-        const a = t0 + Math.max(0, n.t - S.start), e = t0 + Math.min(S.len, n.e - S.start);
-        gn.gain.setValueAtTime(0, a); gn.gain.linearRampToValueAtTime(0.5 * n.v, a + 0.01); gn.gain.setTargetAtTime(0, e - 0.02, 0.02);
-        o.connect(gn); gn.connect(master); o.start(a); o.stop(e + 0.15); playSrc.push(o);
-      }
-    }
+    origInto(c, master, t0, 0.9);
     $('orig-led').classList.add('on'); state('original', true); startClock(S.len);
   }
   function startClock(total) {
@@ -499,6 +505,7 @@
   $('k-play').addEventListener('click', () => playMode === 'motors' ? stopAll() : playMotors());
   $('k-orig').addEventListener('click', () => playMode === 'orig' ? stopAll() : playOrig());
   $('k-stop').addEventListener('click', stopAll);
+  $('k-blend').addEventListener('click', () => { S.blend = !S.blend; $('v-blend').textContent = S.blend ? 'on' : 'off'; $('k-blend').classList.toggle('on', S.blend); if (playMode === 'motors') playMotors(); });
 
   /* ---------------- out ---------------- */
   const fileName = () => (song ? song.name : 'song').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) + '-' + prof().id + '.gcode';

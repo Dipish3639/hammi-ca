@@ -264,7 +264,8 @@ button { font: inherit; color: inherit; cursor: pointer; border: 0; background: 
 .mnote { margin: 8px 0 0; font: 300 12px/1.45 var(--sans); color: var(--g-mute); }
 .mnote:empty { display: none; }
 .mnote b { font-weight: 400; color: var(--orange); }
-.trow { grid-template-columns: 1.6fr 1fr 1fr; }
+.trow { grid-template-columns: 1.5fr 1fr 1fr 1fr; }
+.trow .k2 { height: 52px; }
 .orow { display: grid; grid-template-columns: 1fr 1.6fr 1fr; gap: 12px; }
 .orow .k { height: 52px; }
 #x-gcode, #k-play { font-size: 12px; letter-spacing: .1em; }

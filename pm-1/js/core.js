@@ -101,6 +101,7 @@
   /* ---------- pick voices from frames ----------
      o: { voices 1..3, detail 0..1, start s, len s } */
   function pickVoices(an, o) {
+    if (!an.midi && an.bass) return pickAudio(an, o);
     const hop = an.hop, F = an.frames;
     const i0 = clamp(Math.floor(o.start / hop), 0, F.length), i1 = clamp(Math.ceil((o.start + o.len) / hop), i0, F.length);
     const n = i1 - i0, det = clamp(o.detail, 0, 1);
@@ -152,6 +153,71 @@
       const m = median(t, 5);
       for (let i = 1; i < n; i++) if (on[i] && m[i] >= 0 && m[i] === m[i - 1]) m[i - 1] = -1;   // one frame gap
       return segment(m, hop, minLen, 0.01);
+    });
+  }
+  /* ---------- audio: follow each voice with a Viterbi path ----------
+     Every frame offers a few candidate notes (plus "silent"). The path that scores best
+     over time wins: strong notes score well, jumps cost a little, big jumps cost more.
+     That keeps the tune on the singer instead of hopping onto chords and drums. */
+  function viterbi(n, cands, emit, rest, jumpCost) {
+    let prevS = [-1], prevV = new Float64Array([0]);
+    const back = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const c = cands(i), st = [-1, ...c.map(x => x[0])], em = [rest(i), ...c.map(x => emit(i, x))];
+      const v = new Float64Array(st.length), bk = new Int16Array(st.length);
+      for (let a = 0; a < st.length; a++) {
+        let best = -Infinity, bi = 0;
+        for (let b = 0; b < prevS.length; b++) {
+          const pa = st[a], pb = prevS[b];
+          const tc = pa === pb ? 0 : (pa < 0 || pb < 0) ? jumpCost[0] : jumpCost[1] + jumpCost[2] * Math.min(12, Math.abs(pa - pb)) + (Math.abs(pa - pb) % 12 === 0 ? jumpCost[3] : 0);
+          const sc = prevV[b] - tc;
+          if (sc > best) { best = sc; bi = b; }
+        }
+        v[a] = best + em[a]; bk[a] = bi;
+      }
+      back[i] = { st, bk }; prevS = st; prevV = v;
+    }
+    const out = new Int16Array(n).fill(-1);
+    let a = 0; for (let k = 1; k < prevV.length; k++) if (prevV[k] > prevV[a]) a = k;
+    for (let i = n - 1; i >= 0; i--) { out[i] = back[i].st[a]; a = back[i].bk[a]; }
+    return out;
+  }
+  const pct = (arr, q) => { const s = arr.filter(v => v > 0).sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.floor(s.length * q))] : 1; };
+  function pickAudio(an, o) {
+    const hop = an.hop, F = an.frames, B = an.bass;
+    const i0 = clamp(Math.floor(o.start / hop), 0, F.length), i1 = clamp(Math.ceil((o.start + o.len) / hop), i0, F.length);
+    const n = i1 - i0, det = clamp(o.detail, 0, 1);
+    const gate = pct(an.rms, 0.95) * (0.02 + (1 - det) * 0.12);
+    const quiet = i => an.rms[i0 + i] < gate;
+    const refM = pct(F.map(f => f[0] ? f[0][2] : 0), 0.8), refB = pct(B.map(f => f[0] ? f[0][2] : 0), 0.8);
+    const voiceRest = Math.log(0.5 - det * 0.36);     // detail 0.6: a note must reach about 30% of a strong one
+    const restAt = i => quiet(i) ? 5 : voiceRest;
+    const JUMP = [0.8, 0.5, 0.07, 0.5];
+    const lead = viterbi(n, i => quiet(i) ? [] : F[i0 + i], (i, x) => Math.log(x[2] / refM) - (x[0] < 52 ? 0.5 : 0) - Math.max(0, x[0] - 86) * 0.1, restAt, JUMP);
+    const tr = [lead];
+    if (o.voices >= 2) tr.push(viterbi(n, i => quiet(i) ? [] : (B[i0 + i] || []).filter(x => x[0] <= 55 && (lead[i] < 0 || x[0] <= lead[i] - 5)),
+      (i, x) => Math.log(x[2] / refB) - Math.max(0, x[0] - 45) * 0.06, restAt, JUMP));
+    if (o.voices >= 3) {
+      const bass = tr[1];
+      tr.push(viterbi(n, i => quiet(i) ? [] : F[i0 + i].filter(x => (lead[i] < 0 || (x[0] < lead[i] - 1 && (lead[i] - x[0]) % 12 !== 0)) && (bass[i] < 0 || (x[0] > bass[i] + 4 && (x[0] - bass[i]) % 12 !== 0))),
+        (i, x) => Math.log(x[2] / refM) + 0.2, restAt, JUMP));
+    }
+    // a held note starts again when its own strength jumps (a re-strike), not when a drum hits
+    const salAt = (src, i, m) => { const c = src[i0 + i]; if (!c) return 0; for (const x of c) if (x[0] === m) return x[2]; return 0; };
+    const restrike = (t, src) => {
+      const k = 2.0 - det * 0.3;
+      for (let i = 3; i < n; i++) {
+        const m = t[i]; if (m < 0 || t[i - 1] !== m) continue;
+        const s = salAt(src, i, m); let mn = Infinity;
+        for (let j = i - 3; j < i; j++) mn = Math.min(mn, salAt(src, j, m));
+        if (s > mn * k && s > salAt(src, i + 1, m) * 0.8) { t[i - 1] = -1; i += 3; }
+      }
+    };
+    const minLen = 0.05 + (1 - det) * 0.06;
+    return tr.map((t, v) => {
+      const m = median(t, 3);
+      if (v !== 1) restrike(m, F);   // the bass window is too long to hear re-strikes reliably
+      return segment(m, hop, v === 1 ? minLen * 2 : minLen, 0.01).map(x => ({ ...x, t: x.t + i0 * hop - o.start }));
     });
   }
   function median(t, w) {

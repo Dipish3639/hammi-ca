@@ -19,7 +19,7 @@
     if (localStorage.getItem('hammi-accent') === 'blue') document.documentElement.classList.add('accent-blue');
   } catch (e) {}
 </script>
-<link rel="stylesheet" href="pm.css?v=1">
+<link rel="stylesheet" href="pm.css?v=2">
 </head>
 <body>
 <div class="backdrop" aria-hidden="true">
@@ -49,12 +49,13 @@
         <div>
           <h3>Load a song</h3>
           <p>Drop an <b>MP3</b> (or WAV, OGG, M4A) anywhere on the page, or press <b>load</b>. PM-1 listens to it in your browser and writes down the notes it hears. Nothing is uploaded.</p>
-          <p>A <b>MIDI</b> file works too and gives much cleaner notes, because it already is notes.</p>
+          <p>A <b>MIDI</b> file works too and gives much cleaner notes, because it already is notes. For a well known song, searching for "song name midi" usually finds one, and it will sound far closer than the MP3.</p>
         </div>
         <div>
           <h3>Shape it</h3>
           <p><b>Start</b> and <b>length</b> pick the part of the song. <b>Shift</b> moves it up or down in semitones. <b>Detail</b> decides how many quiet notes count.</p>
-          <p><b>Voices</b>: 1 plays the tune on X. 2 adds a bass line on Y. 3 adds a middle part on Z. One voice usually sounds best from an MP3.</p>
+          <p><b>Voices</b>: 1 plays the tune on X. 2 adds a bass line on Y. 3 adds a middle part on Z. Three motors can only play three notes at once, so drums, words and full chords never make it. Pick a 20 to 40 second part where the singing is clear.</p>
+          <p><b>+ song</b> plays the real song quietly under the motors, so you can hear what is caught and what is missing.</p>
         </div>
         <div>
           <h3>Pick the printer</h3>
@@ -155,6 +156,7 @@
       <div class="trow">
         <div class="kk wide"><span class="led" id="play-led"></span><button class="k orange" id="k-play">play motors</button></div>
         <div class="kk"><span class="led" id="orig-led"></span><button class="k black" id="k-orig">original</button></div>
+        <div class="kk"><span class="led"></span><button class="k2 k" id="k-blend" title="Play the real song quietly under the motors, to hear what is missing"><span class="t">+ song</span><span class="b" id="v-blend">off</span></button></div>
         <div class="kk"><span class="led"></span><button class="k black" id="k-stop">stop</button></div>
       </div>
     </div>
@@ -183,7 +185,7 @@
   </aside>
 </div>
 
-<script src="js/core.js?v=1"></script>
-<script src="js/app.js?v=1"></script>
+<script src="js/core.js?v=2"></script>
+<script src="js/app.js?v=2"></script>
 </body>
 </html>

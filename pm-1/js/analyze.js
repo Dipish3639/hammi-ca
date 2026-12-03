@@ -4,7 +4,7 @@
    Runs as a Web Worker in the page and as a plain module in Node for tests. */
 (function (root) {
   'use strict';
-  const LO = 33, HI = 96;            // A1 .. C7
+  const LO = 28, HI = 96;            // A1 .. C7
   const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
 
   function fft(re, im) {
@@ -29,53 +29,76 @@
     }
   }
 
-  // x: Float32Array mono, sr: sample rate (about 11 kHz is plenty)
-  function analyze(x, sr, progress) {
-    const N = 2048, hop = Math.max(1, Math.round(sr * 0.02)), half = N / 2, binHz = sr / N;
-    const fTop = Math.min(sr / 2 * 0.92, 4200);
+  // One pass over the signal: FFT of size N, harmonic sum for notes lo..hi, up to `picks`
+  // notes per frame (strongest first, each one's harmonics cancelled before the next).
+  // whiten: divide by the local spectral average so drums and loud low end count less.
+  function pass(x0, sr, N, lo, hi, picks, whiten, hop, prog, flux) {
+    const half = N / 2, binHz = sr / N;
+    const x = new Float32Array(x0.length + half); x.set(x0, half);       // frame i is centred on i * hop
+    const fTop = Math.min(sr / 2 * 0.92, 4500);
     const win = new Float32Array(N);
     for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1));
-    // harmonic bin windows per note: [lo, hi, weight] x H
     const notes = [];
-    for (let m = LO; m <= HI; m++) {
+    for (let m = lo; m <= hi; m++) {
       const f = mtof(m), hs = [];
-      for (let h = 1; h <= 8 && h * f < fTop; h++) {
+      for (let h = 1; h <= 10 && h * f < fTop; h++) {
         const c = h * f;
-        let lo = Math.floor(c * Math.pow(2, -0.45 / 12) / binHz), hi = Math.ceil(c * Math.pow(2, 0.45 / 12) / binHz);
-        lo = Math.max(1, Math.min(lo, Math.round(c / binHz))); hi = Math.min(half - 1, Math.max(hi, Math.round(c / binHz)));
-        hs.push([lo, hi, (f + 27) / (h * f + 320)]);
+        let a = Math.floor(c * Math.pow(2, -0.4 / 12) / binHz), b = Math.ceil(c * Math.pow(2, 0.4 / 12) / binHz);
+        a = Math.max(1, Math.min(a, Math.round(c / binHz))); b = Math.min(half - 1, Math.max(b, Math.round(c / binHz)));
+        hs.push([a, b, (f + 27) / (h * f + 320)]);
       }
       notes.push(hs);
     }
     const nN = notes.length;
-    const nFrames = x.length >= N ? Math.floor((x.length - N) / hop) + 1 : 0;
+    const nFrames = Math.max(0, Math.floor(x0.length / hop));
     const frames = new Array(nFrames), rms = new Float32Array(nFrames);
     const re = new Float32Array(N), im = new Float32Array(N), mag = new Float32Array(half), sal = new Float32Array(nN);
-    const salOf = j => { let s = 0; for (const [lo, hi, w] of notes[j]) { let mx = 0; for (let k = lo; k <= hi; k++) if (mag[k] > mx) mx = mag[k]; s += w * mx; } return s; };
+    const env = new Float32Array(half), cs = new Float64Array(half + 1), prevLog = new Float32Array(half);
+    const salOf = j => { let s = 0; for (const [a, b, w] of notes[j]) { let mx = 0; for (let k = a; k <= b; k++) if (mag[k] > mx) mx = mag[k]; s += w * mx; } return s; };
     for (let fi = 0; fi < nFrames; fi++) {
       const o = fi * hop;
       let e = 0;
-      for (let i = 0; i < N; i++) { const v = x[o + i]; e += v * v; re[i] = v * win[i]; im[i] = 0; }
+      for (let i = 0; i < N; i++) { const v = o + i < x.length ? x[o + i] : 0; e += v * v; re[i] = v * win[i]; im[i] = 0; }
       rms[fi] = Math.sqrt(e / N);
       fft(re, im);
-      for (let k = 0; k < half; k++) mag[k] = Math.sqrt(Math.sqrt(re[k] * re[k] + im[k] * im[k]));   // magnitude ^ 0.5
+      for (let k = 0; k < half; k++) mag[k] = Math.sqrt(re[k] * re[k] + im[k] * im[k]);
+      if (flux) {   // onset strength: how much the log spectrum rose since the last frame (200 Hz - 4 kHz)
+        let fl = 0; const k0 = Math.round(200 / binHz), k1 = Math.min(half, Math.round(4000 / binHz));
+        for (let k = k0; k < k1; k++) { const l = Math.log(1 + 100 * mag[k]); const d = l - prevLog[k]; if (d > 0) fl += d; prevLog[k] = l; }
+        flux[fi] = fl;
+      }
+      if (whiten) {
+        cs[0] = 0; for (let k = 0; k < half; k++) cs[k + 1] = cs[k] + mag[k];
+        for (let k = 0; k < half; k++) { const w = Math.max(2, Math.round(k * 0.09)); const a = Math.max(0, k - w), b = Math.min(half, k + w + 1); env[k] = (cs[b] - cs[a]) / (b - a); }
+        let me = 0; for (let k = 0; k < half; k++) me += env[k]; me = me / half + 1e-9;
+        for (let k = 0; k < half; k++) mag[k] = mag[k] / Math.pow(env[k] + me * 0.05, 0.75);
+      } else for (let k = 0; k < half; k++) mag[k] = Math.sqrt(mag[k]);
       for (let j = 0; j < nN; j++) sal[j] = salOf(j);
-      const picks = [];
+      const out = [];
       let s0 = 0;
-      for (let it = 0; it < 4; it++) {
+      for (let it = 0; it < picks; it++) {
         let bj = -1, bs = 0;
-        for (let j = 0; j < nN; j++) if (sal[j] > bs && !picks.some(p => Math.abs(p[0] - (j + LO)) <= 1)) { bs = sal[j]; bj = j; }
-        if (bj < 0 || bs <= 1e-6) break;
-        if (it === 0) s0 = bs; else if (bs < 0.28 * s0) break;
-        picks.push([bj + LO, +(bs / (s0 || 1)).toFixed(3), +bs.toFixed(4)]);
-        // cancel this note's harmonics, then rescore
-        for (const [lo, hi] of notes[bj]) for (let k = Math.max(1, lo - 1); k <= Math.min(half - 1, hi + 1); k++) mag[k] *= 0.12;
+        for (let j = 0; j < nN; j++) if (sal[j] > bs && !out.some(p => Math.abs(p[0] - (j + lo)) <= 1)) { bs = sal[j]; bj = j; }
+        if (bj < 0 || bs <= 1e-9) break;
+        if (it === 0) s0 = bs; else if (bs < 0.2 * s0) break;
+        out.push([bj + lo, +(bs / (s0 || 1)).toFixed(3), +bs.toPrecision(4)]);
+        for (const [a, b] of notes[bj]) for (let k = Math.max(1, a - 1); k <= Math.min(half - 1, b + 1); k++) mag[k] *= 0.1;
         for (let j = 0; j < nN; j++) sal[j] = salOf(j);
       }
-      frames[fi] = picks;
-      if (progress && fi % 300 === 0) progress(fi / nFrames);
+      frames[fi] = out;
+      if (prog && fi % 300 === 0) prog(fi / nFrames);
     }
-    return { hop: hop / sr, frames, rms: Array.from(rms), midi: false };
+    return { frames, rms };
+  }
+
+  // x: Float32Array mono, sr: sample rate (about 11 kHz is plenty)
+  function analyze(x, sr, progress) {
+    const hop = Math.max(1, Math.round(sr * 0.02));
+    const n = Math.max(0, Math.floor(x.length / hop));
+    const flux = new Float32Array(n);
+    const mel = pass(x, sr, 2048, 45, HI, 5, false, hop, p => progress && progress(p * 0.6), flux);
+    const bass = pass(x, sr, 4096, 28, 62, 3, false, hop, p => progress && progress(0.6 + p * 0.4));
+    return { hop: hop / sr, frames: mel.frames, bass: bass.frames, rms: Array.from(mel.rms), flux: Array.from(flux), midi: false, v: 2 };
   }
 
   const api = { analyze, fft, mtof, LO, HI };
