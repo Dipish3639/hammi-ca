@@ -7,7 +7,7 @@
 
   const DEFAULTS = {
     salary: '65000', period: 'year', hours: '40', adults: '1', partner: '', kids: '0', daycare: '0',
-    place: 'cgy', home: 'rent', cars: '1', saved: '', debt: '', rate: '', minpay: '', rrsp: '', match: '', goal: '20',
+    place: 'cgy', home: 'rent', rooms: '0', share: '', cars: '1', saved: '', debt: '', rate: '', minpay: '', rrsp: '', match: '', goal: '20',
     set: {}
   };
   let S = load();
@@ -38,29 +38,32 @@
   const r10 = v => Math.round(v / 10) * 10;
 
   /* ---------------- typical monthly costs, Alberta 2026 (rough) ---------------- */
-  const RENT = { cgy: [1750, 2150, 2600, 3000], yeg: [1400, 1750, 2150, 2500], town: [1300, 1600, 1950, 2250], rural: [1100, 1400, 1750, 2000] };
+  const RENT = { cgy: [1750, 2150, 2600, 3000, 3400, 3800], yeg: [1400, 1750, 2150, 2500, 2850, 3200], town: [1300, 1600, 1950, 2250, 2550, 2850], rural: [1100, 1400, 1750, 2000, 2250, 2500] };
   const TRANSIT = { cgy: 125, yeg: 100, town: 70, rural: 0 };
   const PLACE_NAME = { cgy: 'Calgary', yeg: 'Edmonton', town: 'an Alberta town', rural: 'rural Alberta' };
 
   function typical(h) {
-    const beds = Math.min(4, 1 + Math.ceil(h.kids / 2)); // bedrooms needed
-    const rent = RENT[h.place][beds - 1];
+    const own = Math.min(4, 1 + Math.ceil(h.kids / 2)); // bedrooms your household needs
+    const beds = Math.min(6, own + h.rooms);             // the whole place, with a room per roommate
+    const sh = h.share;                                  // your part of shared costs
+    const rent = RENT[h.place][beds - 1] * sh;
+    const of = h.rooms ? `your ${Math.round(sh * 100)}% of ` : '';
     const L = [];
     const add = (group, id, name, amount, hint) => L.push({ group, id, name, auto: Math.max(0, r10(amount)), hint });
     if (h.home === 'rent') {
-      add('needs', 'housing', 'Rent', rent, `${beds} bed in ${h.place === 'town' ? 'a town' : PLACE_NAME[h.place]}`);
-      add('needs', 'utilities', 'Power, heat, water', 110 + beds * 40, 'apartment, some included');
+      add('needs', 'housing', 'Rent', rent, `${of}${beds} bed in ${h.place === 'town' ? 'a town' : PLACE_NAME[h.place]}`);
+      add('needs', 'utilities', 'Power, heat, water', (110 + beds * 40) * sh, h.rooms ? of + 'the bills' : 'apartment, some included');
       add('needs', 'insure', 'Tenant insurance', 25, 'contents + liability');
     } else if (h.home === 'own') {
-      add('needs', 'housing', 'Mortgage + property tax', rent * 1.25, 'similar home, 20% down');
-      add('needs', 'utilities', 'Power, heat, water', 260 + beds * 50, 'house, all on you');
+      add('needs', 'housing', 'Mortgage + property tax', rent * 1.25, h.rooms ? 'minus what roommates pay you' : 'similar home, 20% down');
+      add('needs', 'utilities', 'Power, heat, water', (260 + beds * 50) * sh, h.rooms ? of + 'the bills' : 'house, all on you');
       add('needs', 'insure', 'Home insurance', 150, 'Alberta hail costs more');
-      add('needs', 'upkeep', 'Repairs fund', 150 + beds * 40, 'about 1% of value a year');
+      add('needs', 'upkeep', 'Repairs fund', 150 + beds * 40, 'about 1% of value a year, all yours');
     } else {
       add('needs', 'housing', 'Rent to family', 400 * h.adults, 'board, food not in');
     }
     add('needs', 'groceries', 'Groceries', (h.adults === 1 ? 480 : 860) + h.kids * 290, `${h.adults} adult${h.adults > 1 ? 's' : ''}${h.kids ? ', ' + h.kids + ' kid' + (h.kids > 1 ? 's' : '') : ''}`);
-    add('needs', 'phone', h.home === 'family' ? 'Phone' : 'Phone + internet', 55 * h.adults + (h.home === 'family' ? 0 : 85), h.home === 'family' ? 'one plan each' : 'one plan each + home internet');
+    add('needs', 'phone', h.home === 'family' ? 'Phone' : 'Phone + internet', 55 * h.adults + (h.home === 'family' ? 0 : 85 * sh), h.home === 'family' ? 'one plan each' : h.rooms ? 'one plan each + your share of wifi' : 'one plan each + home internet');
     if (h.cars > 0) add('needs', 'transport', h.cars > 1 ? 'Cars' : 'Car', 480 * h.cars, 'insurance, gas, upkeep · no loan');
     else add('needs', 'transport', 'Transit', TRANSIT[h.place] * h.adults || 60, h.place === 'rural' ? 'rides, hard without a car' : 'monthly pass');
     if (h.daycare > 0) add('needs', 'daycare', 'Daycare', 330 * h.daycare, 'after the $15/day-style subsidy');
@@ -73,7 +76,12 @@
   /* ---------------- the model ---------------- */
   function household() {
     const adults = +S.adults, kids = +S.kids;
+    const rooms = S.home === 'family' ? 0 : +S.rooms;
+    const even = 1 / (rooms + 1);
+    const custom = num(S.share);
+    const share = rooms && String(S.share).trim() !== '' && custom > 0 ? Math.min(100, custom) / 100 : (rooms ? even : 1);
     return {
+      rooms, share, even,
       adults, kids, daycare: Math.min(+S.daycare, kids), place: S.place, home: S.home, cars: +S.cars,
       minpay: num(S.minpay), debt: num(S.debt), rate: num(S.rate) / 100, saved: num(S.saved), goal: +S.goal / 100
     };
@@ -187,7 +195,7 @@
       steps.push({ t: `Close the ${money(-m.savings)} gap each month`, d: 'Needs and fun cost more than comes in. Start with the biggest needs line, then trim fun, before anything else on this list.', w: 'first', now: true });
     }
     if (housing && h.home !== 'family' && housing.amount > grossHouse * 0.32) {
-      steps.push({ t: 'Housing is heavy', d: `It's ${pct(housing.amount / grossHouse)} of gross pay. Lenders and most planners aim for 30 to 32%, about ${money(r10(grossHouse * 0.3))} a month here. A roommate, a smaller place or a cheaper area frees the most money.`, w: 'look at it' });
+      steps.push({ t: 'Housing is heavy', d: `It's ${pct(housing.amount / grossHouse)} of gross pay. Lenders and most planners aim for 30 to 32%, about ${money(r10(grossHouse * 0.3))} a month here. ${h.rooms ? 'Another roommate' : 'A roommate'}, a smaller place or a cheaper area frees the most money.`, w: 'look at it' });
     }
     const t1 = sim.hit.starter;
     steps.push({ t: `Keep a ${money(r10(sim.starter))} cushion`, d: 'A small buffer in a high-interest savings account so a flat tire doesn\'t go on a credit card.', w: when(t1) });
@@ -218,6 +226,12 @@
     $('hours-row').hidden = !showHours;
     $('partner-row').hidden = h.adults < 2;
     $('care-wrap').hidden = h.kids < 1;
+    $('rooms-wrap').hidden = S.home === 'family';
+    $('share-row').hidden = h.rooms < 1;
+    if (h.rooms) {
+      $('share').placeholder = String(Math.round(h.even * 100));
+      $('share-note').textContent = `Empty means an even split, ${Math.round(h.even * 100)}% each. Set more if you have the big room${h.adults > 1 || h.kids ? ' or there are more of you' : ''}. ${S.home === 'own' ? 'Your roommates pay you their share of the mortgage and bills.' : 'Groceries stay your own.'}`;
+    }
     $('s-per').textContent = { year: 'per year', month: 'per month', biweekly: 'every 2 weeks', hour: 'per hour' }[S.period];
     $('s-year').textContent = S.period === 'year' ? 'yearly' : money(m.gross) + ' / yr';
 
@@ -383,7 +397,7 @@
     if (fmt) el.addEventListener('blur', () => { el.value = fmtIn(S[key]); });
   }
   bindField('salary', 'salary', true);
-  ['hours', 'partner', 'saved', 'debt', 'rate', 'minpay', 'rrsp', 'match'].forEach(k => bindField(k, k));
+  ['hours', 'partner', 'share', 'saved', 'debt', 'rate', 'minpay', 'rrsp', 'match'].forEach(k => bindField(k, k));
 
   $('lines').addEventListener('input', e => {
     const line = e.target.closest('.line'); if (!line || e.target.tagName !== 'INPUT') return;
@@ -404,7 +418,7 @@
   $('k-reset').addEventListener('click', () => {
     if (!confirm('Clear your numbers and start over?')) return;
     S = JSON.parse(JSON.stringify(DEFAULTS)); save();
-    ['salary', 'hours', 'partner', 'saved', 'debt', 'rate', 'minpay', 'rrsp', 'match'].forEach(k => { $(k).value = k === 'salary' ? fmtIn(S[k]) : S[k]; });
+    ['salary', 'hours', 'partner', 'share', 'saved', 'debt', 'rate', 'minpay', 'rrsp', 'match'].forEach(k => { $(k).value = k === 'salary' ? fmtIn(S[k]) : S[k]; });
     render();
   });
   $('k-copy').addEventListener('click', () => {

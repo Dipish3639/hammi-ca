@@ -53,7 +53,7 @@
         </div>
         <div>
           <h3>Budget</h3>
-          <p>Each line starts at a typical 2026 cost for your place and household. They're rough. <b>Type over any amount</b> to use your real number, and press <b>×</b> to go back to the typical one.</p>
+          <p>Each line starts at a typical 2026 cost for your place and household. With <b>roommates</b>, rent, power, heat, water and internet are for a bigger place, split by your share. They're rough. <b>Type over any amount</b> to use your real number, and press <b>×</b> to go back to the typical one.</p>
           <p>What's left after needs and fun becomes savings. A comfortable budget keeps needs at about half of take-home (BU-1 calls up to 55% comfortable) and saves 15 to 20 percent.</p>
         </div>
         <div>
@@ -169,6 +169,19 @@
         <div class="kk"><span class="led"></span><button class="k grey" data-v="own">own</button></div>
         <div class="kk"><span class="led"></span><button class="k grey" data-v="family">with family</button></div>
       </div>
+      <div id="rooms-wrap">
+        <div class="sub">roommates</div>
+        <div class="row4" data-key="rooms">
+          <div class="kk"><span class="led"></span><button class="k grey" data-v="0">none</button></div>
+          <div class="kk"><span class="led"></span><button class="k grey" data-v="1">1</button></div>
+          <div class="kk"><span class="led"></span><button class="k grey" data-v="2">2</button></div>
+          <div class="kk"><span class="led"></span><button class="k grey" data-v="3">3</button></div>
+        </div>
+        <div class="partner" id="share-row" hidden>
+          <label class="field"><span>your share of rent + bills</span><span class="in"><input id="share" inputmode="decimal" placeholder="50"><i>%</i></span></label>
+          <p class="note" id="share-note"></p>
+        </div>
+      </div>
       <div class="sub">cars</div>
       <div class="row3" data-key="cars">
         <div class="kk"><span class="led"></span><button class="k grey" data-v="0">none</button></div>
@@ -211,7 +224,7 @@
   </aside>
 </div>
 
-<script src="js/tax.js?v=1"></script>
-<script src="js/app.js?v=1"></script>
+<script src="js/tax.js?v=2"></script>
+<script src="js/app.js?v=2"></script>
 </body>
 </html>
