@@ -203,11 +203,46 @@ function endSessions(a, except) {
   saveSoon();
 }
 
+// ---- profile -------------------------------------------------------------------------
+// The avatar is drawn by the page from a mark and a key colour: nothing is uploaded.
+const COLORS = ['orange', 'blue', 'yellow', 'green', 'red', 'purple', 'grey', 'black'];
+const MARKS = ['initials', 'dot', 'ring', 'bars', 'cross', 'pill', 'grid', 'wave'];
+const PROFILE_DEFAULT = { color: 'orange', mark: 'initials', pronouns: '', status: '', location: '', link: '', bio: '', show_nookara: false, prefs: null };
+const profileOf = (a) => ({ ...PROFILE_DEFAULT, ...(a.profile || {}) });
+function cleanText(v, max, multiline) {
+  if (v == null) return '';
+  if (typeof v !== 'string') return null;
+  let t = v.normalize('NFC').replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000B-\u001F\u007F-\u009F\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g, '');
+  t = multiline ? t.split('\n').map((l) => l.replace(/[ \t]+/g, ' ').trimEnd()).join('\n').replace(/\n{3,}/g, '\n\n').trim() : t.replace(/\s+/g, ' ').trim();
+  return [...t].length > max ? null : t;
+}
+function cleanLink(v) {
+  if (v == null || v === '') return '';
+  if (typeof v !== 'string' || v.length > 120) return null;
+  let s = v.trim();
+  if (!/^https?:\/\//i.test(s)) s = 'https://' + s;
+  try {
+    const u = new URL(s);
+    if (u.protocol !== 'https:' || u.username || u.password || !/\./.test(u.hostname)) return null;
+    return u.href.length > 120 ? null : u.href;
+  } catch { return null; }
+}
+// the parts of an account anyone may see, at hammi.ca/account/?u=name
+const publicView = (a) => {
+  const pr = profileOf(a);
+  return {
+    username: a.username, display: a.display || a.username, created: a.created, owner: !!a.owner, no: a.id,
+    color: pr.color, mark: pr.mark, pronouns: pr.pronouns, status: pr.status, location: pr.location, link: pr.link, bio: pr.bio,
+    nookara: pr.show_nookara && a.nk ? a.nk.username : null,
+  };
+};
+
 // ---- views -------------------------------------------------------------------------
 const pub = (a) => ({
   id: a.id, username: a.username, display: a.display || a.username, created: a.created, owner: !!a.owner,
   has_password: !!a.pw,
   nookara: a.nk ? { username: a.nk.username, linked: a.nk.at, chat: !!a.nk.tok } : null,
+  profile: profileOf(a),
 });
 
 // ---- http helpers ------------------------------------------------------------------
@@ -291,13 +326,18 @@ async function api(req, res, url) {
   }
   if (limited('all:' + ip, 240, 60 * 1000)) return send(res, 429, { error: 'slow_down' });
   // Everything but GET /api/me needs the hammi.ca page as its Origin, and JSON. That's the CSRF guard.
-  if (!origin || !ORIGINS.has(origin)) { if (!(req.method === 'GET' && p === '/api/me')) return send(res, 403, { error: 'bad_origin' }); }
+  if (!origin || !ORIGINS.has(origin)) { if (!(req.method === 'GET' && (p === '/api/me' || p.startsWith('/api/u/')))) return send(res, 403, { error: 'bad_origin' }); }
   if (req.method === 'POST' && !(req.headers['content-type'] || '').startsWith('application/json')) return send(res, 415, { error: 'json_only' });
 
   const x = sessionOf(req.headers.cookie);
   const a = x && x.a;
 
   if (req.method === 'GET' && p === '/api/me') return send(res, 200, { account: a ? pub(a) : null, signups: SIGNUPS, form: formToken() });
+  // a public profile
+  if (req.method === 'GET' && p.startsWith('/api/u/')) {
+    const u = byName(decodeURIComponent(p.slice(7)));
+    return u ? send(res, 200, { profile: publicView(u) }) : send(res, 404, { error: 'not_found' });
+  }
 
   if (req.method === 'POST' && p === '/api/signup') {
     if (SIGNUPS !== 'open') return send(res, 403, { error: 'signups_closed' });
@@ -371,11 +411,30 @@ async function api(req, res, url) {
     res.setHeader('Set-Cookie', cookie('', 0));
     return send(res, 200, { account: null });
   }
+  // profile: send only the fields that change
   if (req.method === 'POST' && p === '/api/profile') {
     const b = await readJson(req);
-    const display = cleanDisplay(b.display);
-    if (display === null) return send(res, 400, { error: 'bad_display' });
-    a.display = display; saveSoon();
+    if (limited('profile:' + a.id, 60, 15 * 60e3)) return send(res, 429, { error: 'slow_down' });
+    const pr = profileOf(a);
+    if ('display' in b) { const d = cleanDisplay(b.display); if (d === null) return send(res, 400, { error: 'bad_display' }); a.display = d; }
+    if ('color' in b) { if (!COLORS.includes(b.color)) return send(res, 400, { error: 'bad_color' }); pr.color = b.color; }
+    if ('mark' in b) { if (!MARKS.includes(b.mark)) return send(res, 400, { error: 'bad_mark' }); pr.mark = b.mark; }
+    for (const [k, max, ml] of [['pronouns', 24], ['status', 60], ['location', 32], ['bio', 280, true]]) {
+      if (!(k in b)) continue;
+      const v = cleanText(b[k], max, ml);
+      if (v === null) return send(res, 400, { error: 'bad_' + k });
+      if (ml && v.split('\n').length > 6) return send(res, 400, { error: 'bad_' + k });
+      pr[k] = v;
+    }
+    if ('link' in b) { const l = cleanLink(b.link); if (l === null) return send(res, 400, { error: 'bad_link' }); pr.link = l; }
+    if ('show_nookara' in b) pr.show_nookara = b.show_nookara === true;
+    // site settings that follow you to every device: light/dark/auto and the accent
+    if ('prefs' in b) {
+      const q = b.prefs || {};
+      if (!['light', 'dark', 'auto'].includes(q.theme) || !['orange', 'blue'].includes(q.accent)) return send(res, 400, { error: 'bad_prefs' });
+      pr.prefs = { theme: q.theme, accent: q.accent };
+    }
+    a.profile = pr; saveSoon();
     return send(res, 200, { account: pub(a) });
   }
   if (req.method === 'POST' && p === '/api/password') {

@@ -204,14 +204,14 @@ function adminOk(req) {
 const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 
 function view(e, owner) {
-  const v = { id: e.id, name: e.name, from: e.from, message: e.message, at: e.at, nookara: !!e.nookara, member: e.member || null, reply: e.reply || null };
+  const v = { id: e.id, name: e.name, from: e.from, message: e.message, at: e.at, nookara: !!e.nookara, member: e.member || null, look: e.look || null, reply: e.reply || null };
   if (owner) { v.hidden = !!e.hidden; v.held = !!e.held; }
   return v;
 }
 const visible = (e) => !e.hidden && !e.held;
 function state(s, acct) {
   return { signedIn: !!(s && s.token), user: s && s.token ? s.user : null, owner: isOwner(s) || !!(acct && acct.owner), login: !!APP_ID, hold: HOLD, limits: LIMITS, owner_name: OWNER,
-    account: acct ? { username: acct.username, display: acct.display, owner: !!acct.owner } : null, accounts: !!ACCOUNTS_URL };
+    account: acct ? { username: acct.username, display: acct.display, owner: !!acct.owner, location: (acct.profile && acct.profile.location) || '', color: acct.profile && acct.profile.color, mark: acct.profile && acct.profile.mark } : null, accounts: !!ACCOUNTS_URL };
 }
 
 // ---- API -------------------------------------------------------------------------
@@ -278,7 +278,7 @@ async function api(req, res, url) {
       if (peek('s1:' + h, 1) || peek('s2:' + h, 5) || peek('s3:' + h, 10)) return send(res, 429, { error: 'slow_down' });
       if (peek('global', 60)) return send(res, 429, { error: 'busy' });
       limited('s1:' + h, 1, 60 * 1000); limited('s2:' + h, 5, 3600 * 1000); limited('s3:' + h, 10, 24 * 3600 * 1000); limited('global', 60, 3600 * 1000);
-      const e = { id: db.next++, name, from, message, at: Date.now(), nookara: acct ? null : signedName, member: acct ? acct.username : null, hidden: false, held: HOLD === 'all' && !signedName, reply: null, ip: h };
+      const e = { id: db.next++, name, from, message, at: Date.now(), nookara: acct ? null : signedName, member: acct ? acct.username : null, look: acct && acct.profile ? { color: String(acct.profile.color || ''), mark: String(acct.profile.mark || '') } : null, hidden: false, held: HOLD === 'all' && !signedName, reply: null, ip: h };
       db.entries.push(e);
       if (db.entries.length > MAX_ENTRIES) db.entries.splice(0, db.entries.length - MAX_ENTRIES);
       saveSoon();
