@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1d1420">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="robots" content="noindex">
+<title>Swipe to Pick</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
+  body { margin: 0; font: 16px system-ui, sans-serif; background: #1d1420; color: #fff; text-align: center; overflow-x: hidden; }
+  main { max-width: 480px; height: 100dvh; margin: auto; display: flex; flex-direction: column; gap: 10px;
+    padding: max(10px, env(safe-area-inset-top)) 14px max(10px, env(safe-area-inset-bottom)); }
+  input, button { font: inherit; min-height: 48px; padding: 10px 16px; border-radius: 14px; border: 0; }
+  input { width: 100%; margin: 6px 0; }
+  button { background: #ff5c8a; color: #1d1420; font-weight: 600; cursor: pointer; touch-action: manipulation; }
+  button.quiet { background: #33243a; color: #fff; }
+  button:disabled { opacity: .4; }
+  #msg { margin: 0; min-height: 20px; font-size: 14px; }
+  #login, #pair { margin: auto 0; overflow-y: auto; }
+  a.big { display: block; background: #ff5c8a; color: #1d1420; font-weight: 600; padding: 14px; border-radius: 14px; text-decoration: none; }
+  #pair li { display: flex; align-items: center; gap: 8px; text-align: left; }
+  #pair li span { flex: 1; }
+  #pair li button { min-height: 40px; padding: 6px 12px; }
+  #app { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+  header, .row { display: flex; gap: 8px; }
+  header button:first-child { margin-right: auto; }
+  .row button { flex: 1; min-height: 60px; font-size: 18px; }
+  nav { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; }
+  nav button { background: transparent; color: #fff; padding: 6px 0; font-size: 12px; min-height: 56px; }
+  nav button span { display: block; font-size: 22px; }
+  nav button[aria-current="true"] { background: #33243a; }
+  #card { position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end;
+    background: #fff; color: #1d1420; border-radius: 24px; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+  #poster { flex: 1; min-height: 0; width: 100%; object-fit: contain; background: #000; pointer-events: none; }
+  #text { margin: auto 0; padding: 14px 18px; overflow-wrap: anywhere; }
+  #title { margin: 0; font-size: 22px; }
+  #meta, #about { margin: 6px 0 0; font-size: 14px; }
+  #about { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  dialog { width: min(92vw, 440px); max-height: 80dvh; border: 0; border-radius: 20px; background: #271b2d; color: #fff; padding: 16px; }
+  dialog::backdrop { background: #000a; }
+  ul { list-style: none; padding: 0; }
+  li { background: #33243a; padding: 12px; margin: 6px 0; border-radius: 12px; overflow-wrap: anywhere; }
+  a { color: #ff9ab8; display: inline-block; padding: 6px; }
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: 4px; margin-bottom: 10px; }
+  #grid button { background: #33243a; font-size: 26px; padding: 0; }
+  small { opacity: .6; font-size: 11px; }
+</style>
+</head>
+<body>
+<main>
+  <p id="msg" role="status"></p>
+
+  <section id="login" hidden>
+    <h1>Swipe to Pick</h1>
+    <p>Swipe with a friend and see what you both said yes to.</p>
+    <a class="big" href="/account/?back=/swipe/">Sign in with your hammi.ca account</a>
+  </section>
+
+  <section id="pair" hidden>
+    <h1>Pick your partner</h1>
+    <div id="invites"></div>
+    <div id="sent"></div>
+    <p id="pickHelp">Invite one of your hammi.ca friends. You're partners once they accept.</p>
+    <ul id="friends"></ul>
+    <a href="/account/">Add friends on your account page</a>
+  </section>
+
+  <section id="app" hidden>
+    <header>
+      <button id="me" class="quiet"></button>
+      <button id="addBtn" class="quiet">＋ Add</button>
+      <button id="matchBtn" class="quiet"></button>
+    </header>
+    <div id="card" aria-live="polite">
+      <img id="poster" alt="">
+      <div id="text"><h2 id="title"></h2><p id="meta"></p><p id="about"></p></div>
+    </div>
+    <div class="row">
+      <button id="no" class="quiet">✕ Nah</button>
+      <button id="yes">♥ Yes</button>
+    </div>
+    <small id="credit">Movie and TV data from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.</small>
+    <nav aria-label="Categories">
+      <button data-cat="movie"><span>🎬</span>Movies</button>
+      <button data-cat="tv"><span>📺</span>TV</button>
+      <button data-cat="out"><span>🌃</span>Go out</button>
+      <button data-cat="in"><span>🏠</span>Stay in</button>
+      <button data-cat="games"><span>🎮</span>Games</button>
+    </nav>
+  </section>
+
+  <dialog id="addBox" aria-label="Add to this deck">
+    <form id="addForm">
+      <input id="idea" maxlength="80" aria-label="New idea" required>
+      <div class="row"><button type="button" class="quiet" data-close>Close</button><button>Add</button></div>
+    </form>
+    <p id="addMsg" role="status"></p>
+  </dialog>
+
+  <dialog id="matchBox" aria-label="Matches">
+    <h2>Matches</h2>
+    <ul id="matches"></ul>
+    <div class="row"><button class="quiet" data-close>Close</button></div>
+  </dialog>
+
+  <dialog id="meBox" aria-label="Your animal">
+    <h2>Pick your animal</h2>
+    <div id="grid"></div>
+    <div class="row"><button class="quiet" data-close>Close</button><button id="out" class="quiet">Change partner</button></div>
+  </dialog>
+</main>
+<script>
+const ANIMALS = "🐶 🐱 🐭 🐹 🐰 🦊 🐻 🐼 🐻‍❄️ 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🙈 🙉 🙊 🐒 🦍 🦧 🐔 🐓 🐧 🐦 🐦‍⬛ 🐤 🐣 🐥 🦆 🪿 🦢 🦉 🦅 🦤 🦩 🦚 🦜 🦃 🕊️ 🦇 🐺 🐗 🐴 🐎 🦄 🦓 🦌 🫎 🫏 🦬 🐂 🐃 🐄 🐖 🐏 🐑 🐐 🐪 🐫 🦙 🦒 🐘 🦣 🦏 🦛 🐕 🦮 🐕‍🦺 🐩 🐈 🐈‍⬛ 🐇 🐁 🐀 🐿️ 🦫 🦔 🦝 🦨 🦡 🦘 🦦 🦥 🐅 🐆 🐊 🐢 🦎 🐍 🐲 🐉 🦕 🦖 🐳 🐋 🐬 🦭 🐟 🐠 🐡 🦈 🐙 🦑 🪼 🦐 🦞 🦀 🐚 🐌 🦋 🐛 🐜 🐝 🪲 🐞 🦗 🪳 🕷️ 🦂 🦟 🪰 🪱 🦠 🐾".split(" ");
+const $ = (id) => document.getElementById(id);
+// The API is a Cloudflare Worker; your hammi.ca sign-in cookie says who you are. ?api= is for local tests only.
+const API = (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && new URLSearchParams(location.search).get("api")) || "https://swipe.hammi.ca/api";
+let category = localStorage.category || "movie", current = null, busy = false, askedAnimal = false;
+
+async function post(body) {
+  const res = await fetch(API, { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({ error: "Something went wrong, try again" }));
+  if (res.status === 401) { showOnly("login"); throw new Error(""); }
+  if (data.error === "no_partner") { start(); throw new Error(""); }
+  if (!res.ok) throw new Error(data.error);
+  return data;
+}
+
+function showOnly(id) {
+  document.querySelectorAll("dialog").forEach((d) => d.close());
+  for (const s of ["login", "pair", "app"]) $(s).hidden = s !== id;
+}
+
+// Partner screen: invites to you, the one you sent, and your friends to invite.
+async function pair(op = "status", id) {
+  try { drawPair(await post({ op, id })); } catch (e) { say(e.message); }
+}
+function drawPair({ partner, invites, sent, friends }) {
+  if (partner) { askedAnimal = false; return api(); }
+  showOnly("pair");
+  const line = (text, keys) => {
+    const li = document.createElement("li");
+    li.append(Object.assign(document.createElement("span"), { textContent: text }));
+    for (const [label, op, id, quiet] of keys) {
+      const b = Object.assign(document.createElement("button"), { textContent: label, type: "button", className: quiet ? "quiet" : "" });
+      b.onclick = () => pair(op, id);
+      li.append(b);
+    }
+    return li;
+  };
+  $("invites").replaceChildren(...invites.map((f) => line(`${f.display} invited you`, [["Accept", "invite", f.id], ["No", "decline", f.id, true]])));
+  $("sent").replaceChildren(...(sent ? [line(`Waiting for ${sent.display}`, [["Cancel", "cancel", sent.id, true]])] : []));
+  $("friends").replaceChildren(...friends.filter((f) => f.id !== sent?.id).map((f) => line(`${f.display} @${f.username}`, [["Invite", "invite", f.id]])));
+  $("pickHelp").textContent = friends.length ? "Invite one of your hammi.ca friends. You're partners once they accept." : "You don't have any hammi.ca friends yet.";
+}
+function start() { pair(); }
+
+async function api(extra = {}, cat = category) {
+  if (busy) return false;
+  busy = true;
+  $("app").setAttribute("aria-busy", "true");
+  $("yes").disabled = $("no").disabled = true;
+  try {
+    render(await post({ category: cat, ...extra }));
+    return true;
+  } catch (e) {
+    say(e.message);
+    return false;
+  } finally {
+    busy = false;
+    $("app").removeAttribute("aria-busy");
+    $("yes").disabled = $("no").disabled = !current;
+  }
+}
+
+// Errors have to show inside the open dialog, or they hide behind it.
+function say(text) { $("msg").textContent = $("addMsg").textContent = text; }
+
+function render({ category: cat, mine, theirs, deck, matches, matched, notice }) {
+  category = localStorage.category = cat;
+  if ($("app").hidden) showOnly("app");
+  $("me").textContent = (mine || "❔") + " ♥ " + (theirs || "❔");
+  $("me").setAttribute("aria-label", "Change your animal");
+  say(matched ? "🎉 It's a match: " + matched : notice);
+  if (matched) navigator.vibrate?.(200);
+
+  current = deck[0] ?? null;
+  const show = category === "movie" || category === "tv";
+  $("title").textContent = current ? current.title : "All swiped!";
+  $("meta").textContent = current ? [current.year, current.rating && "★ " + current.rating].filter(Boolean).join(" · ") : "";
+  $("about").textContent = current ? current.about || "" : "Add something with ＋ Add.";
+  $("poster").hidden = !current?.poster;
+  if (current?.poster) $("poster").src = "https://image.tmdb.org/t/p/w500" + current.poster;
+  else $("poster").removeAttribute("src");
+  if (deck[1]?.poster) new Image().src = "https://image.tmdb.org/t/p/w500" + deck[1].poster;
+  $("card").style.transform = "";
+  $("credit").hidden = !show;
+  $("idea").placeholder = show ? "Search a title to add" : "Add your own idea";
+  for (const b of document.querySelectorAll("nav button")) b.setAttribute("aria-current", b.dataset.cat === category);
+
+  $("matchBtn").textContent = "♥ " + matches.length;
+  $("matchBtn").setAttribute("aria-label", matches.length + " matches");
+  $("matches").replaceChildren(...(matches.length ? matches : [{ title: "None yet" }]).map((m) => {
+    const li = Object.assign(document.createElement("li"), { textContent: m.title + (m.year ? ` (${m.year})` : "") });
+    if (show && matches.length) li.append(document.createElement("br"), Object.assign(document.createElement("a"), {
+      textContent: "Look up on IMDb", target: "_blank", rel: "noopener",
+      href: "https://www.imdb.com/find/?q=" + encodeURIComponent(`${m.title} ${m.year}`),
+    }));
+    return li;
+  }));
+
+  if (!mine && !askedAnimal) { askedAnimal = true; $("meBox").showModal(); }
+}
+
+function vote(yes) { if (current) api({ vote: { id: current.id, yes } }); }
+
+
+$("grid").append(...ANIMALS.map((a) => {
+  const b = Object.assign(document.createElement("button"), { textContent: a, type: "button" });
+  b.onclick = async () => { if (await api({ emoji: a })) $("meBox").close(); };
+  return b;
+}));
+$("addForm").onsubmit = async (e) => {
+  e.preventDefault();
+  if (await api({ add: $("idea").value })) { $("idea").value = ""; $("addBox").close(); }
+};
+document.querySelectorAll("nav button").forEach((b) => (b.onclick = () => api({}, b.dataset.cat)));
+document.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => b.closest("dialog").close()));
+$("addBtn").onclick = () => { $("addMsg").textContent = ""; $("addBox").showModal(); };
+$("matchBtn").onclick = () => $("matchBox").showModal();
+$("me").onclick = () => $("meBox").showModal();
+$("yes").onclick = () => vote(true);
+$("no").onclick = () => vote(false);
+$("out").onclick = () => { if (confirm("Stop being partners? Your matches come back if you pair up again.")) pair("leave"); };
+addEventListener("keydown", (e) => {
+  if ($("app").hidden || document.querySelector("dialog[open]")) return;
+  if (e.key === "ArrowRight") vote(true);
+  if (e.key === "ArrowLeft") vote(false);
+});
+
+let startX = null;
+const card = $("card");
+card.onpointerdown = (e) => { if (!busy) { startX = e.clientX; card.setPointerCapture(e.pointerId); } };
+card.onpointermove = (e) => { if (startX !== null) card.style.transform = `translateX(${e.clientX - startX}px) rotate(${(e.clientX - startX) / 20}deg)`; };
+card.onpointerup = (e) => {
+  if (startX === null) return;
+  const dx = e.clientX - startX;
+  startX = null;
+  card.style.transform = "";
+  if (Math.abs(dx) > 80) vote(dx > 0);
+};
+card.onpointercancel = () => { startX = null; card.style.transform = ""; };
+
+// Pick up the other person's changes when you come back to the app.
+document.addEventListener("visibilitychange", () => { if (!document.hidden && $("login").hidden) $("app").hidden ? start() : api(); });
+start();
+</script>
+</body>
+</html>

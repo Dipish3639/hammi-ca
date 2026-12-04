@@ -325,6 +325,16 @@
       </div>
 
       <div class="block">
+        <h3 class="legend"><span>friends</span><span class="ln"></span><span class="dim" id="fr-n"></span></h3>
+        <form id="f-fr" novalidate>
+          <label class="field"><span class="lb"><span>Add a friend</span><span>their username</span></span><input class="scr" id="fr-user" maxlength="20" placeholder="username" autocapitalize="none" spellcheck="false"></label>
+          <div class="actions"><button class="k orange" type="submit" id="fr-go">Add friend</button><span class="status" id="fr-st" role="status" aria-live="polite"></span></div>
+        </form>
+        <div id="fr-list"></div>
+        <p class="fine">Friends can invite each other to be partners in <a href="/swipe/">Swipe</a>.</p>
+      </div>
+
+      <div class="block">
         <h3 class="legend"><span>profile</span><span class="ln"></span><span class="dim">shows as you type</span></h3>
         <form id="f-prof" novalidate>
           <div class="field"><span class="lb"><span>Key colour</span><span></span></span><div class="picker" id="pick-color"></div></div>
@@ -470,6 +480,8 @@
     bad_title: 'Title: 24 characters at most.',
     bad_bio: 'About: 280 characters and 6 lines at most.',
     not_found: 'There is no account with that name.',
+    self: 'That\'s you.',
+    too_many_friends: 'That\'s the most friends an account can have.',
     declined: 'Cancelled.',
     popup_blocked: 'Allow pop-ups for hammi.ca and try again.',
     origin_not_authorized: 'Nookara doesn\'t allow this page yet.',
@@ -544,7 +556,43 @@
     $('nk-link').className = 'k ' + (nk && nk.chat ? 'grey' : 'orange');
     $('nk-unlink').hidden = !nk || !a.has_password;
     $('go-chat').hidden = !(nk && nk.chat);
+    HA.call('GET', '/api/friends').then(drawFriends).catch(() => {});
   }
+
+  /* ---------- friends ---------- */
+  function drawFriends(d) {
+    const rows = [];
+    const row = (f, note, keys) => {
+      const r = el('div', 'nkline'), a = el('a', null, f.display);
+      a.href = '/account/?u=' + encodeURIComponent(f.username);
+      r.append(HA.avatar(f, 28), a, el('span', 'fine', '@' + f.username + (note ? ' · ' + note : '')));
+      for (const [label, cls, route] of keys) {
+        const b = el('button', 'k ' + cls, label); b.type = 'button';
+        b.addEventListener('click', () => friendCall(route, f.username, b));
+        r.appendChild(b);
+      }
+      rows.push(r);
+    };
+    d.incoming.forEach(f => row(f, 'wants to be friends', [['Accept', 'orange', 'add'], ['Decline', 'grey', 'remove']]));
+    d.friends.forEach(f => row(f, '', [['Remove', 'grey', 'remove']]));
+    d.outgoing.forEach(f => row(f, 'asked', [['Cancel', 'grey', 'remove']]));
+    $('fr-list').replaceChildren(...rows);
+    $('fr-n').textContent = d.friends.length + (d.friends.length === 1 ? ' friend' : ' friends');
+  }
+  async function friendCall(route, username, btn) {
+    if (route === 'remove' && btn.textContent === 'Remove' && !confirm('Remove @' + username + ' from your friends?')) return;
+    busy(btn, true);
+    try { const d = await HA.call('POST', '/api/friends/' + route, { username }); drawFriends(d); say('fr-st', ''); return d; }
+    catch (e) { say('fr-st', msg(e), 'err'); return null; }
+    finally { busy(btn, false); }
+  }
+  $('f-fr').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const u = $('fr-user').value.trim().toLowerCase();
+    if (!u) return;
+    const d = await friendCall('add', u, $('fr-go'));
+    if (d) { $('fr-user').value = ''; say('fr-st', d.friends.some(f => f.username === u) ? 'You\'re friends with @' + u + '.' : 'Asked. You\'re friends once @' + u + ' accepts.', 'ok'); }
+  });
 
   async function load() {
     try { const d = await HA.me(true); form = d.form; show(d.account); if (d.signups !== 'open') $('tab-new').closest('.mode').hidden = true; }
