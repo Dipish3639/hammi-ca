@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SL-1 idea slots · hammi.ca</title>
+<meta name="description" content="SL-1 is a slot machine for game ideas. Pull the lever and three wheels land on a genre, a mechanic and a random word.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#dcdcd9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a1a1b" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/img/logo/hammi-icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script>
+  try {
+    const t = localStorage.getItem('hammi-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    if (localStorage.getItem('hammi-accent') === 'blue') document.documentElement.classList.add('accent-blue');
+  } catch (e) {}
+</script>
+<link rel="stylesheet" href="slots.css?v=2">
+</head>
+<body>
+<main class="app">
+  <header class="top">
+    <a class="brand" href="/" title="Back to hammi.ca">hammi<i>.</i>ca</a>
+    <div class="model"><h1>SL<i>-</i>1</h1><span>idea slots · pull to roll</span></div>
+  </header>
+
+  <div class="machine" id="machine">
+    <div class="display">
+      <div class="dbar"><span class="led" id="led"></span><span id="status">ready</span></div>
+      <div class="reels" id="reels"></div>
+    </div>
+    <div class="lever" id="lever" aria-hidden="true">
+      <div class="rod"></div>
+      <button class="knob" id="knob" tabindex="-1" title="Pull the lever"></button>
+    </div>
+  </div>
+
+  <div class="result">
+    <output id="result" aria-live="polite">Pull the lever, press spin or hit space.</output>
+    <button class="k grey" id="copy">copy</button>
+  </div>
+
+  <div class="keys">
+    <button class="k orange big" id="spin">spin <small>space</small></button>
+    <button class="k grey" id="sound" aria-pressed="false">sound <b>off</b></button>
+  </div>
+  <p class="hint">Hold a wheel to keep its word and re-spin the rest.</p>
+</main>
+<script src="words.js?v=1"></script>
+<script src="slots.js?v=1"></script>
+</body>
+</html>
