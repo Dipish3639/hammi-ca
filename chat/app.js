@@ -1044,7 +1044,7 @@ function renderRight() {
       const role = m => (m.owner || m.is_owner ? 'owner' : m.admin || m.is_admin ? 'admin' : m.moderator || m.is_mod ? 'mod' : m.bot ? 'bot' : '');
       const hasPresence = mem.some(m => 'online' in m || m.presence || m.status);
       const on = hasPresence ? mem.filter(isOnline) : mem, off = hasPresence ? mem.filter(m => !isOnline(m)) : [];
-      const row = (m, lit) => { const act = presenceOf(m.username)?.activity?.name || presenceOf(m.username)?.custom_status || ''; return `<button class="row mrow" data-act="dm" data-u="${esc(m.remote || String(m.username).includes('@') ? m.handle || m.username : m.username)}" title="Message ${esc(m.username)}"><span class="led${lit ? ' on' : ''}"></span><span class="who2"><span>${nameHtml(m, name(m), m.color)} ${tagChip(m)}${role(m) ? `<small class="role">${role(m)}</small>` : ''}</span>${flagChip(m.flag)}${act && lit ? `<small>${esc(String(act).slice(0, 40))}</small>` : ''}</span></button>`; };
+      const row = (m, lit) => { const act = presenceOf(m.username)?.activity?.name || presenceOf(m.username)?.custom_status || ''; return `<button class="row mrow" data-act="pcardm" data-u="${esc(m.remote || String(m.username).includes('@') ? m.handle || m.username : m.username)}" title="Message ${esc(m.username)}"><span class="led${lit ? ' on' : ''}"></span><span class="who2"><span>${nameHtml(m, name(m), m.color)} ${tagChip(m)}${role(m) ? `<small class="role">${role(m)}</small>` : ''}</span>${flagChip(m.flag)}${act && lit ? `<small>${esc(String(act).slice(0, 40))}</small>` : ''}</span></button>`; };
       out.push(`<h3 class="legend"><span class="ttl">${hasPresence ? 'online' : 'members'}</span><span class="line"></span><span class="n">${String(on.length).padStart(2, '0')}</span></h3>`);
       for (const m of on.slice(0, 300)) out.push(row(m, hasPresence));
       if (off.length) { out.push(`<div class="gap"></div><h3 class="legend"><span class="ttl">offline</span><span class="line"></span><span class="n">${String(off.length).padStart(2, '0')}</span></h3>`); for (const m of off.slice(0, 300)) out.push(row(m, false)); }
@@ -1272,7 +1272,7 @@ function renderLog(stick) {
     if (m.failed) tx += ` <span class="ed">[not sent: ${esc(m.failed)}]</span>`;
     const tag = (m.author?.bot ? '<span class="tag">bot</span>' : m.author?.webhook ? '<span class="tag">hook</span>' : m.author?.system ? '<span class="tag">server</span>' : '') + tagChip(m.author);
     const acts = m.pending || m.failed || m.ephemeral ? '' : `<span class="acts"><button data-act="reply" data-id="${esc(m.id)}" title="Reply">reply</button>${S.view.kind === 'channel' ? `<button data-act="react" data-id="${esc(m.id)}" title="React">+:)</button>` : ''}${mine ? `<button data-act="edit" data-id="${esc(m.id)}">edit</button><button data-act="del" data-id="${esc(m.id)}">del</button>` : ''}</span>`;
-    out.push(`<div class="l${mine ? ' self' : ''}${m.pending ? ' pending' : ''}${m.failed ? ' failed' : ''}${mention ? ' mention' : ''}" data-id="${esc(m.id)}"><span class="ts">${hhmm(m.created_at)}</span><button class="nk" data-act="dm" data-u="${esc(m.author?.remote ? m.author.handle || m.author.username || '' : m.author?.username || '')}" title="${esc(String(m.author?.handle || m.author?.username || '').replace('@', '~'))}">${nameHtml(m.author, who, m.author?.color)}</button><span class="tx">${tag}${tx}</span>${acts}</div>`);
+    out.push(`<div class="l${mine ? ' self' : ''}${m.pending ? ' pending' : ''}${m.failed ? ' failed' : ''}${mention ? ' mention' : ''}" data-id="${esc(m.id)}"><span class="ts">${hhmm(m.created_at)}</span><button class="nk" data-act="pcard" data-id="${esc(m.id)}" data-u="${esc(m.author?.remote ? m.author.handle || m.author.username || '' : m.author?.username || '')}" title="${esc(String(m.author?.handle || m.author?.username || '').replace('@', '~'))}">${nameHtml(m.author, who, m.author?.color)}</button><span class="tx">${tag}${tx}</span>${acts}</div>`);
   }
   if (dyn?.plugin && !dyn.online) out.push(line('sys', `${esc(dyn.plugin.name)} is offline, so it won't see what you write now.${dyn.last_seen ? ` Last here ${esc(ago(dyn.last_seen))}.` : ''}`));
   setLog(log, out.join(''));
@@ -2407,6 +2407,83 @@ $('pf-video-rm').addEventListener('click', async () => {
   prof.videoBusy = false; drawLook();
 });
 
+// ───────────────────────── profile cards: who someone is (banner, picture, name look, badges, bio, connections) ─────────────────────────
+const cardCache = new Map();
+const PLATFORM = { discord: 'Discord', fluxer: 'Fluxer', github: 'GitHub', rotur: 'Rotur', spotify: 'Spotify', matrix: 'Matrix', youtube: 'YouTube', twitch: 'Twitch', steam: 'Steam' };
+const ACT = { playing: 'playing', listening: 'listening to', watching: 'watching', competing: 'competing in', streaming: 'streaming' };
+function localTime(off) { if (!Number.isFinite(Number(off))) return ''; const d = new Date(Date.now() + (Number(off) + new Date().getTimezoneOffset()) * 60000); return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
+const isNkPerson = (who, dmView) => !!(who && !who.bot && !who.webhook && (who.nookara_id || who.velora_id || isNookaraMode(who.kind) || dmView));
+async function openCard(who, { dmView = false, origin = null } = {}) {
+  if (!who) return;
+  const name = String(who.username || '').trim();
+  S.card = { who, dmView, origin, p: null, loading: false };
+  $('pcard').hidden = false; drawCard(); $('pcard-body').tabIndex = -1; $('pcard-body').focus({ preventScroll: true });
+  if (S.demo) { S.card.p = demoProfile(name); drawCard(); return; }
+  if (!isNkPerson(who, dmView) || !name || name.includes('@')) return;
+  S.card.loading = true; drawCard();
+  const k = name.toLowerCase();
+  let p = cardCache.get(k);
+  if (!p || Date.now() - p.at > 300000) { p = { at: Date.now(), d: await nk(`/account/lookup/${encodeURIComponent(name)}`).catch(() => null) }; cardCache.set(k, p); }
+  const id = String(who.nookara_id || who.velora_id || '');
+  if (S.card?.who !== who) return;
+  S.card.loading = false;
+  S.card.p = p.d && (!id || String(p.d.id) === id) ? p.d : null;
+  drawCard();
+}
+function closeCard() { S.card = null; $('pcard').hidden = true; $('pcard-body').innerHTML = ''; }
+function drawCard() {
+  const c = S.card; if (!c) return;
+  const w = c.who, p = c.p || {}, priv = !!p.private;
+  const handle = (w.handle || w.username || '').replace('@', '~');
+  const big = p.display_name || w.display_name || w.nick || w.username || '?';
+  const color = /^#[0-9a-f]{6}$/i.test(p.color || w.color || '') ? p.color || w.color : '';
+  const look = priv ? null : lookOf(hasLook(p) ? p : lookSrc(w));
+  const pfp = [p.pfp_url, p.pfp, w.pfp, w.avatar_url, w.avatar].map(absUrl).find(Boolean) || '';
+  const banner = absUrl(p.banner_url || p.banner || '');
+  const vid = !priv && p.video_bg && !p.video_bg.locked && isNkUrl(p.video_bg.url) ? p.video_bg : null;
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const pres = presenceOf(w.username) || {};
+  const badges = (p.badges || []).filter(b => /^https:\/\//.test(b.icon_url || '')).slice(0, 12);
+  const conns = (p.connections || p.linked_accounts || []).filter(x => x && x.name).slice(0, 8);
+  const fields = Array.isArray(p.fields) ? p.fields.filter(f => f && (f.label || f.key) && f.value != null && f.value !== '' && !f.hidden).slice(0, 12) : [];
+  const meta = [!priv && p.pronouns, !priv && localTime(p.tz_offset_min) && `${localTime(p.tz_offset_min)} local time`].filter(Boolean);
+  const acts = (pres.activities || (pres.activity ? [pres.activity] : [])).filter(a => a?.name).slice(0, 3);
+  const since = !priv && p.created_at ? new Date(toMs(p.created_at)).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
+  const sec = (t, body) => `<section class="pcsec"><h5>${t}</h5>${body}</section>`;
+  const bioHtml = t => fmt(String(t || '').slice(0, 2000), [], null);
+  $('pcard-body').innerHTML = `
+    <div class="pcbanner"${color ? ` style="background:${color}"` : ''}>${banner ? `<img src="${esc(banner)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}${vid ? `<video src="${esc(vid.url)}"${vid.poster && isNkUrl(vid.poster) ? ` poster="${esc(vid.poster)}"` : ''} muted loop playsinline${still ? '' : ' autoplay'} aria-hidden="true"></video>` : ''}</div>
+    <div class="pcmain">
+      <div class="pcav">${pfp ? `<img src="${esc(pfp)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : `<span>${esc(initials(big))}</span>`}<i class="st ${esc(pres.status || '')}"></i></div>
+      ${pres.custom_status ? `<div class="pcbubble">${esc(String(pres.custom_status).slice(0, 128))}</div>` : ''}
+      <div class="pcname nk-always">${nameHtml(null, big, color, look)}${tagChip(p.server_tag ? p : w)}</div>
+      <div class="pchandle">${esc(handle)}${c.loading ? ' · loading…' : ''}</div>
+      ${meta.length ? `<div class="pcmeta">${meta.map(esc).join(' · ')}</div>` : ''}
+      ${w.flag || p.flag ? `<div class="pcflag">${flagChip(w.flag || p.flag)}</div>` : ''}
+      ${badges.length ? sec('badges', `<div class="pcbadges">${badges.map(b => `<img src="${esc(b.icon_url)}" alt="${esc(b.name)}" title="${esc(b.name + (b.description ? ': ' + b.description : ''))}" referrerpolicy="no-referrer">`).join('')}</div>`) : ''}
+      ${priv ? '<div class="pcpriv"><b>This profile is private.</b> Only their friends can see it.</div>' : ''}
+      ${!priv && (p.bio || (w.bot && w.description)) ? sec('about me', `<div class="pcbio">${bioHtml(p.bio || w.description)}</div>`) : ''}
+      ${acts.length ? sec('activity', acts.map(a => `<div class="pcact"><small>${esc(ACT[a.type] || 'playing')}</small><b>${esc(a.name)}</b>${a.details || a.state ? `<span>${esc([a.details, a.state].filter(Boolean).join(' · '))}</span>` : ''}</div>`).join('')) : ''}
+      ${!priv && fields.length ? sec('more', `<dl class="pcfields">${fields.map(f => `<div><dt>${esc(f.label || f.key)}</dt><dd>${esc(typeof f.value === 'object' ? f.value.text || JSON.stringify(f.value) : f.value)}</dd></div>`).join('')}</dl>`) : ''}
+      ${!priv && (conns.length || /^https?:\/\//i.test(p.website || '')) ? sec('connections', `<div class="pcconns">${/^https?:\/\//i.test(p.website || '') ? `<a class="chip" href="${esc(p.website)}" target="_blank" rel="noopener noreferrer nofollow">↗ ${esc(p.website.replace(/^https?:\/\//, '').slice(0, 40))}</a>` : ''}${conns.map(x => (/^https?:\/\//i.test(x.url || '') ? `<a class="chip" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer nofollow" title="${esc(PLATFORM[x.provider] || x.provider || '')}">${esc(PLATFORM[x.provider] || x.provider || '')} · ${esc(x.name)}</a>` : `<span class="chip">${esc(PLATFORM[x.provider] || x.provider || '')} · ${esc(x.name)}</span>`)).join('')}</div>`) : ''}
+      <div class="pcfoot">${[since && `on Nookara since ${since}`, !priv && /^\d{1,9}$/.test(String(p.id ?? '')) && `No.${String(p.id).padStart(4, '0')}`, w.bot && 'bot', !isNkPerson(w, c.dmView) && !w.bot && c.origin && `account on ${hostOf(c.origin)}`].filter(Boolean).map(esc).join(' · ')}</div>
+      <div class="ask-actions">${w.username && w.username !== S.me ? `<button type="button" class="k orange" data-act="carddm">message</button>` : `<button type="button" class="k black" data-act="cardme">edit profile</button>`}<span class="grow"></span><button type="button" class="k grey" data-act="cardclose">close</button></div>
+    </div>`;
+}
+$('pcard').addEventListener('click', e => {
+  if (e.target.id === 'pcard') { closeCard(); return; }
+  const b = e.target.closest('[data-act]'); if (!b) return;
+  if (b.dataset.act === 'cardclose') closeCard();
+  else if (b.dataset.act === 'carddm') { const w = S.card.who; closeCard(); if (!$('friends').hidden) closeFriends(); openDmWith(w.remote || String(w.username).includes('@') ? w.handle || w.username : w.username); }
+  else if (b.dataset.act === 'cardme') { closeCard(); openProfile(); }
+});
+$('pcard').addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); closeCard(); } });
+function demoProfile(name) {
+  const base = { username: name, created_at: '2025-03-14', id: name === 'Dipish' ? 1 : 42, tz_offset_min: 60 };
+  if (name === 'starbyte') return { ...base, display_name: 'starbyte', pronouns: 'they/them', color: '#ff5a1f', bio: 'pixel art, synths and **very** small games', name_font: { name: 'Orbitron' }, name_effect: 'wave', color_gradient: { angle: 90, stops: ['#ff5a1f', '#ffb86b'] }, badges: [{ name: 'Early supporter', icon_url: 'https://nookara.cc/assets/badges/early.png' }], connections: [{ provider: 'github', name: 'starbyte', url: 'https://github.com/' }], website: 'https://hammi.ca' };
+  return { ...base, bio: name === 'Dipish' ? 'I make hammi.ca and its games.' : '', color: name === 'Dipish' ? '#ff5a1f' : '' };
+}
+
 // ───────────────────────── in-app windows (instead of the browser's prompt / confirm) ─────────────────────────
 // ask({ title, tag, text, hint, value, placeholder, ok, cancel, input: false = a yes/no question, check(v) -> error text or '' })
 // resolves with the typed text (or true for a question), or null when cancelled
@@ -2579,6 +2656,8 @@ document.addEventListener('click', e => {
     if (ch) go({ kind: 'channel', origin: b.dataset.o, sid: b.dataset.s, cid: ch.cid });
     else if (forum) go({ kind: 'forum', origin: b.dataset.o, sid: b.dataset.s, cid: forum.cid });
   }
+  else if (a === 'pcard') { const m = (S.msgs[vkeyOf(S.view)]?.list || []).find(x => String(x.id) === b.dataset.id); if (m?.author) openCard(m.author, { dmView: S.view.kind === 'dm', origin: S.view.origin }); }
+  else if (a === 'pcardm') { const v = S.view, mem = (S.members[skey(v.origin, v.sid)] || []).find(x => (x.remote || String(x.username).includes('@') ? x.handle || x.username : x.username) === b.dataset.u); openCard(mem || { username: b.dataset.u }, { origin: v.origin }); }
   else if (a === 'dm' && b.dataset.u && b.dataset.u !== S.me) { if (!$('friends').hidden) closeFriends(); openDmWith(b.dataset.u); }
   else if (a === 'sdm') openSdm(b.dataset.id);
   else if (a === 'friends') { closeDrawers(); openFriends(); }

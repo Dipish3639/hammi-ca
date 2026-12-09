@@ -561,3 +561,24 @@ button.dyitem:hover:not([disabled]) { background: #1b1b1d; } button.dyitem:activ
 .profbox .angle { display: flex; align-items: center; gap: 10px; font: 400 10px var(--mono); text-transform: uppercase; color: var(--g-mute); } .profbox .angle input { flex: 1; height: auto; padding: 0; background: none; box-shadow: none; accent-color: var(--orange); }
 .profbox .preset { width: 34px; height: 18px; border-radius: 2px; }
 .vidrow { display: flex; align-items: center; gap: 8px; } .vidrow span { flex: 1; font-size: 12px; color: var(--g-mute); }
+/* profile cards */
+.pcbox { width: min(400px, 100%); padding: 0; overflow: auto; }
+.pcbanner { position: relative; height: 110px; background: #1d1d1f; overflow: hidden; } .pcbanner img, .pcbanner video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.pcmain { position: relative; padding: 0 18px 16px; display: flex; flex-direction: column; gap: 6px; }
+.pcav { position: relative; width: 84px; height: 84px; margin-top: -44px; border-radius: 6px; background: #1d1d1f; box-shadow: 0 0 0 5px var(--glass); display: grid; place-items: center; font: 300 26px var(--sans); }
+.pcav img { width: 100%; height: 100%; border-radius: 6px; object-fit: cover; } .pcav .st { position: absolute; right: -4px; bottom: -4px; width: 16px; height: 16px; border-radius: 3px; background: var(--g-dim); box-shadow: 0 0 0 4px var(--glass); }
+.pcav .st.online { background: #5fb36b; } .pcav .st.idle { background: #e0a83a; } .pcav .st.dnd { background: #e5533d; } .pcav .st.blue { background: var(--blue); }
+.pcbubble { position: absolute; left: 112px; top: 8px; max-width: calc(100% - 130px); padding: 6px 10px; border-radius: 10px; background: #1d1d1f; font-size: 12.5px; }
+.pcname { font-size: 21px; font-weight: 500; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 4px; } .pchandle { font: 400 11.5px var(--mono); color: var(--g-mute); }
+.pcmeta { font-size: 12px; color: var(--g-mute); }
+.pcsec { padding-top: 8px; border-top: 1px solid var(--g-line); } .pcsec h5 { margin: 0 0 6px; font: 400 10px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--g-mute); }
+.pcbadges { display: flex; flex-wrap: wrap; gap: 6px; } .pcbadges img { width: 26px; height: 26px; object-fit: contain; }
+.pcbio { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pcact { display: flex; flex-direction: column; padding: 7px 10px; border-radius: 3px; background: #141415; } .pcact small { font: 400 9.5px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--orange); } .pcact span { font-size: 12px; color: var(--g-mute); }
+.pcfields { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; margin: 0; } .pcfields dt { font: 400 10px var(--mono); text-transform: uppercase; color: var(--g-mute); } .pcfields dd { margin: 0; font-size: 12.5px; }
+.pcconns { display: flex; flex-wrap: wrap; gap: 5px; } .pcconns .chip { padding: 4px 9px; border-radius: 3px; background: #141415; color: var(--g-ink); font-size: 12px; text-decoration: none; }
+.pcpriv { font-size: 12.5px; color: var(--g-mute); } .pcfoot { font: 400 10.5px var(--mono); color: var(--g-dim); padding-top: 6px; }
+.nk-always .nk-name.nk-fx-shimmer, .nk-always .nk-name.nk-fx-slide { color: transparent !important; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+.nk-always .nk-name.nk-fx-shimmer { background-image: linear-gradient(110deg, transparent 35%, rgba(255,255,255,.85) 50%, transparent 65%), var(--nk-bg, linear-gradient(var(--nk-ink), var(--nk-ink))); background-size: 250% 100%, 100% 100%; background-repeat: no-repeat; animation: nk-shimmer 2s ease-in-out infinite; }
+.nk-always .nk-name.nk-fx-slide { background-image: var(--nk-slide, linear-gradient(90deg, var(--nk-ink), #fff, var(--nk-ink))); background-size: 300% 100%; animation: nk-slide 1.6s linear infinite; }
+.nk-always .nk-name.nk-fx-glow { animation: nk-glow 1.4s ease-in-out infinite; } .nk-always .nk-name.nk-fx-bounce { animation: nk-bounce 1.5s cubic-bezier(.3,.7,.4,1.4) infinite; } .nk-always .nk-name.nk-fx-wave .nk-ch { animation: nk-wave 1.6s ease-in-out infinite; animation-delay: calc(var(--nk-i, 0) * 45ms); }
