@@ -7,7 +7,7 @@
 const NOOKARA = 'https://nookara.cc';
 const NOOKARA_WS = 'wss://nookara.cc';
 const APP_ID = 'app_8df4644bb50d66f71773'; // the Nookara app this client signs in with (My Account > Apps on nookara.cc)
-const CLIENT = { name: 'Hammi Chat', version: '0.7.0' };
+const CLIENT = { name: 'Hammi Chat', version: '0.8.0' };
 const LS = { token: 'hammichat_token', user: 'hammichat_user', sessions: 'hammichat_sessions', last: 'hammichat_last', extra: 'hammichat_extra_instances' };
 
 // ───────────────────────── small helpers ─────────────────────────
@@ -442,6 +442,7 @@ function onInstFrame(c, m) {
       else addMessage(c, { ...x, channel: m.channel, ephemeral: true });
       return;
     }
+    case 'chat_message_pinned': updateMessage(`c|${c.origin}|${m.channel}`, m.id || m.message?.id, x => ({ ...x, pinned: m.pinned !== false })); return;
     case 'chat_reactions': updateMessage(`c|${c.origin}|${m.channel}`, m.id, x => ({ ...x, reactions: m.reactions })); return;
     case 'chat_typing': setTyping(`c|${c.origin}|${m.channel}`, m.username, m.typing !== false); return;
     case 'chat_ack': if (m.message && sdmAt(c.origin, m.message.channel)) prep(c, m.message).then(x => settle(c, m.nonce, x)); else settle(c, m.nonce, m.message); return;
@@ -1260,6 +1261,7 @@ function renderLog(stick) {
       else if (vd === undefined) { S.sigs[sk] = null; const c = S.insts.get(S.view.origin); HC.checkMessage({ ...m, origin: S.view.origin }, c?.info).then(r => { S.sigs[sk] = r || 'none'; if (r) renderLog(); }); }
     }
     if (m.edited_at) tx += ' <span class="ed">(edited)</span>';
+    if (m.pinned) tx += ' <span class="ed">(pinned)</span>';
     for (const a of m.attachments || []) {
       const url = typeof a === 'string' ? a : a.url;
       if (!url || !(/^https?:\/\//i.test(url) || url.startsWith('blob:'))) continue;
@@ -1271,7 +1273,7 @@ function renderLog(stick) {
     if (m.ephemeral) tx += ' <span class="ed">(only you can see this)</span>';
     if (m.failed) tx += ` <span class="ed">[not sent: ${esc(m.failed)}]</span>`;
     const tag = (m.author?.bot ? '<span class="tag">bot</span>' : m.author?.webhook ? '<span class="tag">hook</span>' : m.author?.system ? '<span class="tag">server</span>' : '') + tagChip(m.author);
-    const acts = m.pending || m.failed || m.ephemeral ? '' : `<span class="acts"><button data-act="reply" data-id="${esc(m.id)}" title="Reply">reply</button>${S.view.kind === 'channel' ? `<button data-act="react" data-id="${esc(m.id)}" title="React">+:)</button>` : ''}${mine ? `<button data-act="edit" data-id="${esc(m.id)}">edit</button><button data-act="del" data-id="${esc(m.id)}">del</button>` : ''}</span>`;
+    const acts = m.pending || m.failed || m.ephemeral ? '' : `<span class="acts"><button data-act="reply" data-id="${esc(m.id)}" title="Reply">reply</button>${S.view.kind === 'channel' ? `<button data-act="react" data-id="${esc(m.id)}" title="React">+:)</button><button data-act="pin" data-id="${esc(m.id)}" title="${m.pinned ? 'Unpin' : 'Pin'}">${m.pinned ? 'unpin' : 'pin'}</button>` : ''}${mine ? `<button data-act="edit" data-id="${esc(m.id)}">edit</button><button data-act="del" data-id="${esc(m.id)}">del</button>` : ''}</span>`;
     out.push(`<div class="l${mine ? ' self' : ''}${m.pending ? ' pending' : ''}${m.failed ? ' failed' : ''}${mention ? ' mention' : ''}" data-id="${esc(m.id)}"><span class="ts">${hhmm(m.created_at)}</span><button class="nk" data-act="pcard" data-id="${esc(m.id)}" data-u="${esc(m.author?.remote ? m.author.handle || m.author.username || '' : m.author?.username || '')}" title="${esc(String(m.author?.handle || m.author?.username || '').replace('@', '~'))}">${nameHtml(m.author, who, m.author?.color)}</button><span class="tx">${tag}${tx}</span>${acts}</div>`);
   }
   if (dyn?.plugin && !dyn.online) out.push(line('sys', `${esc(dyn.plugin.name)} is offline, so it won't see what you write now.${dyn.last_seen ? ` Last here ${esc(ago(dyn.last_seen))}.` : ''}`));
@@ -1338,6 +1340,8 @@ const HELP = [
   '/friend <name> ....... send a friend request (name or name@homeserver)',
   '/poll Question | A | B  make a poll (add | 2h or | 3d for how long it runs)',
   '/post ................ start a post in this forum',
+  '/search <words> ...... search this server (from:name in:channel has:image|video|file|link)',
+  '/pins ................ pinned messages in this channel',
   '/commands ............ the bots\' slash commands here (run one with /name, or /run name if Hammi Chat has one too)',
   '/tag [off] ........... wear this server\'s tag on your Nookara profile (or take it off)',
   '/me <action> ......... say something in third person',
@@ -1366,6 +1370,8 @@ async function command(raw) {
     }
     case 'join': await joinInvite(arg); return;
     case 'commands': case 'cmds': await listCmds(); return;
+    case 'search': case 'find': await searchCmd(arg); return;
+    case 'pins': case 'pinned': await pinsCmd(); return;
     case 'run': if (!arg || !(await runBotCommand(arg))) sys('no bot command like that here. /commands lists them.', 'err'); return;
     case 'dm': case 'msg': case 'query': {
       const [u, ...m] = arg.split(' ');
@@ -1946,6 +1952,50 @@ function openCmdForm(x, values, cmds) {
     nodes: [...(x.description ? [{ type: 'text', tone: 'muted', text: x.description }] : []), ...files, { type: 'form', id: 'f', children: [...fields, { type: 'row', justify: 'end', children: [{ type: 'button', id: 'run', label: 'run', style: 'primary' }] }] }],
     ctx: { act: async body => { const vals = {}; for (const [n, val] of Object.entries(body.values || {})) if (val !== '' && val != null) vals[n] = typeof val === 'string' && x.options.find(o => o.name === n)?.type === 4 ? parseInt(val, 10) : val; closePanel(); await sendCmd(x, vals); return {}; } },
   });
+}
+
+// ───────────────────────── search and pins (shown in a window made of parts) ─────────────────────────
+function msgItems(list, v) {
+  const d = S.detail[skey(v.origin, v.sid)];
+  return (list || []).slice(0, 100).map((m, i) => {
+    const ch = (d?.channels || []).find(x => x.cid === (m.channel || m.cid));
+    const when = new Date(toMs(m.created_at)).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const att = m.attachments?.length ? ` [${m.attachments.length} file${m.attachments.length === 1 ? '' : 's'}]` : '';
+    return { value: String(i), title: `${m.author?.display_name || m.author?.username || '?'}${ch ? ` · #${ch.name}` : ''} · ${when}`, text: (String(m.body || '').slice(0, 300) || (m.embeds?.length ? '[embed]' : '')) + att, cid: m.channel || m.cid };
+  });
+}
+function openMsgList(title, tag, items, v, empty) {
+  openPanel({
+    title, tag, scope: `list|${title}|${Date.now()}`,
+    nodes: [{ type: 'list', id: 'go', items: items.map(({ value, title: t, text }) => ({ value, title: t, text })), empty }],
+    ctx: { act: async b => { const it = items[Number(b.value)]; closePanel(); if (it?.cid && it.cid !== v.cid) go({ kind: 'channel', origin: v.origin, sid: v.sid, cid: it.cid }); return {}; } },
+  });
+}
+async function searchCmd(q) {
+  const v = S.view;
+  if (v.kind !== 'channel' || v.dm) { sys('search works in a server: open one of its channels first', 'err'); return; }
+  if (!q) { sys('usage: /search words [from:name] [in:channel] [has:image|video|file|link|embed|sound]', 'err'); return; }
+  try {
+    const d = S.demo ? { messages: (S.msgs[vkeyOf(v)]?.list || []).filter(m => String(m.body || '').toLowerCase().includes(q.toLowerCase())) } : await api(S.insts.get(v.origin), `/servers/${encodeURIComponent(v.sid)}/search?q=${encodeURIComponent(q)}`);
+    openMsgList(`"${q}"`, 'search', msgItems(d.messages || d.results || [], v), v, 'Nothing found.');
+  } catch (e) { sys('search failed: ' + e.message, 'err'); }
+}
+async function pinsCmd() {
+  const v = S.view;
+  if (v.kind !== 'channel') { sys('open a channel first', 'err'); return; }
+  try {
+    const d = S.demo ? { messages: (S.msgs[vkeyOf(v)]?.list || []).filter(m => m.pinned) } : await api(S.insts.get(v.origin), `/channels/${encodeURIComponent(v.cid)}/pins`);
+    openMsgList(`#${chanName(v.origin, v.cid)}`, 'pins', msgItems(d.messages || d.pins || [], v), v, 'No pinned messages here.');
+  } catch (e) { sys('could not load the pins: ' + e.message, 'err'); }
+}
+async function pinMsg(id) {
+  const v = S.view, vk = vkeyOf(v), m = (S.msgs[vk]?.list || []).find(x => String(x.id) === String(id));
+  if (!m) return;
+  try {
+    if (!S.demo) await api(S.insts.get(v.origin), `/messages/${encodeURIComponent(id)}/pin`, { method: m.pinned ? 'DELETE' : 'PUT' });
+    updateMessage(vk, m.id, x => ({ ...x, pinned: !m.pinned }));
+    toast(m.pinned ? 'unpinned' : 'pinned');
+  } catch (e) { toast(e.message === 'forbidden' || e.status === 403 ? 'you need Manage messages to pin here' : 'that did not work: ' + e.message, false); }
 }
 
 // ───────────────────────── link widgets: what a link is, shown as a card ─────────────────────────
@@ -2678,6 +2728,7 @@ document.addEventListener('click', e => {
   }
   else if (a === 'dynretry' || a === 'dynback' || a === 'dynset') dynAction(a);
   else if (a === 'spoiler') b.classList.add('shown');
+  else if (a === 'pin') pinMsg(b.dataset.id);
   else if (a === 'ytplay') { const st = b.closest('.lcstage'); st.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(b.dataset.id)}?autoplay=1&rel=0" title="YouTube" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`; }
   else if (a === 'clipplay') { const st = b.closest('.lcstage'); st.innerHTML = `<video src="${esc(b.dataset.src)}" ${b.dataset.poster ? `poster="${esc(b.dataset.poster)}" ` : ''}controls autoplay playsinline></video>`; }
   else if (a === 'lcjoin') { b.disabled = true; joinInvite(b.dataset.url).finally(() => { b.disabled = false; }); }
