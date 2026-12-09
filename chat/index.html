@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=0.6.1">
+<link rel="stylesheet" href="app.css?v=0.7.0">
 <script>try{var t=JSON.parse(localStorage.getItem("hammichat_settings")||"{}").theme;if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body>
@@ -27,6 +27,7 @@
     <button class="k black phone" id="btn-left" title="Servers and channels">≡</button>
     <div class="brand"><a class="word" href="/" title="hammi.ca"><svg viewBox="0 0 100 100" aria-hidden="true"><rect x="20" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="4"/><rect x="64" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="4"/><circle cx="50" cy="50" r="9" fill="#ff5a1f"/></svg>hammi chat</a><span class="spec" id="spec"><b>hc-1</b> · multi-server chat</span></div>
     <div class="tiers">
+      <div class="tier opt"><span class="led" id="fr-led"></span><button class="k2 k" id="btn-friends" title="Friends, on Nookara and other homeservers"><span class="t">friends</span><span class="b" id="fr-state">·</span></button></div>
       <div class="tier opt"><span class="led" id="dm-led"></span><button class="k2 k" id="btn-dms" title="Encrypted DMs"><span class="t">dms</span><span class="b" id="dm-state">…</span></button></div>
       <div class="tier"><span class="led" id="set-led"></span><button class="k2 k" id="btn-settings" aria-expanded="false" title="Settings"><span class="t">settings</span><span class="b">system</span></button></div>
       <div class="tier opt"><span class="led" id="me-led"></span><button class="k2 k" id="st-me" title="Account"><span class="t" id="me-name">sign in</span><span class="b" id="me-state">offline</span></button></div>
@@ -41,7 +42,9 @@
       <div class="dh"><span class="ch" id="st-channel"></span><span class="tp" id="st-server">not connected</span>
         <div class="seg"><span class="lit" id="st-sign"></span><span class="bl" id="st-e2ee"></span><span id="st-count"></span><span class="clock" id="clock">--:--</span></div></div>
       <div class="log" id="log" role="log" aria-live="polite"></div>
+      <button class="jumpdown" id="jumpdown" data-act="jumpdown" hidden>newest ↓</button>
       <div class="typing" id="typing"></div>
+      <div class="replybar reqbar" id="reqbar" hidden></div>
       <div class="replybar" id="replybar" hidden></div>
     </section>
     <aside class="col right" id="right" aria-label="Members"></aside>
@@ -137,12 +140,23 @@
   </div>
 </div>
 
+<div class="overlay" id="friends" hidden>
+  <div class="box frbox" id="fr-body"></div>
+</div>
+<div class="overlay" id="cap" hidden>
+  <div class="box askbox">
+    <h4 class="boxh"><span>captcha</span><b>prove you're human</b></h4>
+    <p class="ask-text" id="cap-text"></p>
+    <div id="cap-slot"></div>
+    <div class="ask-actions"><button type="button" class="k grey" id="cap-close">close</button></div>
+  </div>
+</div>
 <div class="overlay" id="keydlg" hidden>
   <div class="box keysbox" id="keys-body"></div>
 </div>
 
 <script src="/account/hammi-account.js?v=3"></script>
-<script src="e2ee.js?v=0.6.1"></script>
-<script src="app.js?v=0.6.1"></script>
+<script src="e2ee.js?v=0.7.0"></script>
+<script src="app.js?v=0.7.0"></script>
 </body>
 </html>

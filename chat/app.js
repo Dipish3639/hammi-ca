@@ -7,7 +7,7 @@
 const NOOKARA = 'https://nookara.cc';
 const NOOKARA_WS = 'wss://nookara.cc';
 const APP_ID = 'app_8df4644bb50d66f71773'; // the Nookara app this client signs in with (My Account > Apps on nookara.cc)
-const CLIENT = { name: 'Hammi Chat', version: '0.6.1' };
+const CLIENT = { name: 'Hammi Chat', version: '0.7.0' };
 const LS = { token: 'hammichat_token', user: 'hammichat_user', sessions: 'hammichat_sessions', last: 'hammichat_last', extra: 'hammichat_extra_instances' };
 
 // ───────────────────────── small helpers ─────────────────────────
@@ -53,10 +53,15 @@ const S = {
   emojiUrls: {},             // eid -> url
   session: null,             // GET /bonfire/session
   sigs: {},                  // message key -> 'ok' | 'bad'
+  sdms: [],                  // DMs hosted on Ember homeservers (people on other homeservers), as Nookara's /api/v2/social/dms points at them
+  far: { friends: [], incoming: [], outgoing: [], blocked: [] }, // friends on other homeservers (/api/v2/social/friends)
+  nkf: { friends: [], incoming: [], outgoing: [] },              // Nookara friends (/friends, /friends/requests)
+  farPresence: {},           // stable id -> status, for friends on other homeservers
+  dmReq: {},                 // lower-case username -> a message request between us: { incoming, id } | { outgoing, left }
 };
 const HC = window.HammiCrypto;
 const skey = (origin, sid) => origin + '|' + sid;
-const vkeyOf = v => v.kind === 'channel' ? `c|${v.origin}|${v.cid}` : v.kind === 'dm' ? `d|${String(v.user).toLowerCase()}` : 'home';
+const vkeyOf = v => v.kind === 'forum' ? `f|${v.origin}|${v.cid}` : v.kind === 'channel' ? `c|${v.origin}|${v.cid}` : v.kind === 'dm' ? `d|${String(v.user).toLowerCase()}` : 'home';
 
 // ───────────────────────── Nookara REST ─────────────────────────
 async function nk(path, opts = {}) {
@@ -289,10 +294,11 @@ async function localLogin(c, note = '') {
     } catch (e) { c.asking = false; localLogin(c, LOGIN_ERR[e.message] || 'Sign-in failed: ' + e.message); return; }
   } finally { c.asking = false; }
 }
-function addInstance(origin) {
+// hidden: a homeserver that only hosts a DM I'm in (not in my server list, not in the rail)
+function addInstance(origin, { hidden = false } = {}) {
   let c = S.insts.get(origin);
   if (c) return c;
-  c = { origin, info: null, session: sessions()[origin] || null, user: null, ws: null, status: 'connecting', servers: [], retry: 0, timer: null, acks: new Map() };
+  c = { origin, hidden, info: null, session: sessions()[origin] || null, user: null, ws: null, status: 'connecting', servers: [], retry: 0, timer: null, acks: new Map() };
   S.insts.set(origin, c);
   connect(c);
   return c;
@@ -333,6 +339,17 @@ function openGateway(c) {
     retryLater(c, ev.code === 4010 ? 3000 : ev.code === 4008 ? 15000 : 0);
   };
 }
+// a homeserver connection, made when needed (a DM it hosts): -> the instance once it is signed in and live, or null
+async function ensureHost(origin) {
+  const o = normOrigin(origin);
+  if (!o || S.demo) return null;
+  const c = S.insts.get(o) || addInstance(o, { hidden: true });
+  for (let i = 0; i < 50 && !(c.session && c.ws?.readyState === 1 && c.status === 'open'); i++) {
+    if (['error', 'banned', 'restricted'].includes(c.status) && i > 5) break;
+    await sleep(200);
+  }
+  return c.session ? c : null;
+}
 const sendInst = (c, obj) => { if (c?.ws?.readyState === 1) { c.ws.send(JSON.stringify(obj)); return true; } return false; };
 setInterval(() => { for (const c of S.insts.values()) sendInst(c, { type: 'ping' }); if (S.home.ws?.readyState === 1) S.home.ws.send('{"type":"ping"}'); }, 25000);
 
@@ -356,6 +373,37 @@ async function loadMembers(c, sid) {
   renderRight();
 }
 
+// ───────────────────────── DMs on homeservers (Ember protocol v2, people on other homeservers) ─────────────────────────
+// Such a DM lives on one homeserver (its host) as a hidden one-channel community. Nookara keeps a pointer to it; this client
+// signs in to the host (a cross-homeserver token) and reads and writes its channel like any other. Every message is sealed.
+const sdmAt = (origin, cid) => S.sdms.find(d => d.host_origin === origin && d.channel === cid) || null;
+const sdmById = id => S.sdms.find(d => d.id === id) || null;
+// the stable id of a message's author: the host's own accounts go by their short id there (l:5), everyone else in full
+function senderOf(author, dm) {
+  const raw = author?.account ?? author?.id;
+  if (raw == null || raw === '') return null;
+  const s = String(raw);
+  return s.includes('@') ? HC.normId(s) : `${s}@${dm.host}`;
+}
+// a message as the log shows it: a homeserver DM's envelope opened on this device
+async function prep(c, m) {
+  const dm = m && sdmAt(c.origin, m.channel);
+  if (!dm || !m.enc || !HC) return m;
+  const o = await HC.openHs(m, dm, senderOf(m.author, dm));
+  const open = o.state === 'open';
+  const rp = m.reply || (m.reply_to && typeof m.reply_to === 'object' ? m.reply_to : null);
+  return { ...m, body: open ? o.text : null, sealed: o.state, encFiles: open ? o.files : [], dmSig: open ? o.signature : null, quote: open ? o.quote : null,
+    ...(rp ? { reply: { ...rp, body: rp.gone ? '' : (open && o.quote?.s) || rp.body } } : {}) };
+}
+// display names: a DM's title is the other people in it
+const farName = p => String(p?.display_name || '').trim() || String(p?.handle || '').replace(/@/, '~') || String(p?.id || '?');
+function dmTitle(dm) {
+  if (dm?.name) return dm.name;
+  const mine = HC?.myStable();
+  const others = (dm?.members || []).filter(x => HC.normId(x.id) !== mine);
+  return others.length ? others.map(farName).join(', ') : dm?.group ? 'group' : 'just you';
+}
+
 function onInstFrame(c, m) {
   switch (m.type) {
     case 'pong': return;
@@ -367,15 +415,33 @@ function onInstFrame(c, m) {
       return;
     case 'instance_restarting': sys(hostOf(c.origin) + ' is restarting...'); return;
     case 'account_restricted': setStatus(c, 'restricted', m.message || 'Ember is switched off for this account.'); return;
-    case 'chat_message': addMessage(c, m.message); return;
-    case 'chat_message_update': updateMessage(`c|${c.origin}|${m.message?.channel}`, m.message?.id, x => ({ ...x, ...m.message, reactions: m.message.reactions || x.reactions })); return;
+    case 'chat_message': if (sdmAt(c.origin, m.message?.channel)) prep(c, m.message).then(x => addMessage(c, x)); else addMessage(c, m.message); return;
+    case 'chat_message_update': prep(c, m.message).then(nm => updateMessage(`c|${c.origin}|${m.message?.channel}`, m.message?.id, x => ({ ...x, ...nm, reactions: nm.reactions || x.reactions, poll: nm.poll ? { ...nm.poll, mine: nm.poll.mine ?? x.poll?.mine ?? [] } : x.poll, captcha: nm.captcha ? { ...nm.captcha, mine: nm.captcha.mine ?? x.captcha?.mine } : x.captcha }))); return;
     case 'chat_message_delete': removeMessage(`c|${c.origin}|${m.channel}`, m.id); return;
+    case 'chat_poll': if (m.poll) updateMessage(`c|${c.origin}|${m.channel}`, m.id, x => ({ ...x, poll: { ...m.poll, mine: m.poll.mine ?? x.poll?.mine ?? [] } })); return;
+    case 'chat_captcha': if (m.captcha) updateMessage(`c|${c.origin}|${m.channel}`, m.id, x => ({ ...x, captcha: { ...m.captcha, mine: m.captcha.mine ?? x.captcha?.mine } })); return;
+    case 'chat_forum_post': case 'chat_forum_post_delete': {
+      const k = skey(c.origin, m.server), d = S.detail[k];
+      if (!d) return;
+      const rest = d.channels.filter(ch => ch.cid !== (m.post?.cid || m.cid));
+      S.detail[k] = { ...d, channels: m.type === 'chat_forum_post' && m.post ? [...rest, { ...(d.channels.find(ch => ch.cid === m.post.cid) || {}), ...m.post, forum: m.channel }] : rest };
+      if (S.view.kind === 'forum' && S.view.cid === m.channel) renderLog();
+      renderLeft();
+      return;
+    }
+    case 'chat_interaction_message': {
+      const x = m.message; if (!x) return;
+      if (m.op === 'delete') removeMessage(`c|${c.origin}|${m.channel}`, x.id);
+      else if (m.op === 'update') updateMessage(`c|${c.origin}|${m.channel}`, x.id, y => ({ ...y, ...x, ephemeral: true }));
+      else addMessage(c, { ...x, channel: m.channel, ephemeral: true });
+      return;
+    }
     case 'chat_reactions': updateMessage(`c|${c.origin}|${m.channel}`, m.id, x => ({ ...x, reactions: m.reactions })); return;
     case 'chat_typing': setTyping(`c|${c.origin}|${m.channel}`, m.username, m.typing !== false); return;
-    case 'chat_ack': settle(c, m.nonce, m.message); return;
+    case 'chat_ack': if (m.message && sdmAt(c.origin, m.message.channel)) prep(c, m.message).then(x => settle(c, m.nonce, x)); else settle(c, m.nonce, m.message); return;
     case 'chat_error': {
       const p = c.acks.get(m.nonce);
-      if (p && p.resend && SIGN_REFUSED.has(m.error)) { c.acks.delete(m.nonce); p.resend(); return; }
+      if (p && p.resend && (p.resendOn || SIGN_REFUSED).has(m.error)) { c.acks.delete(m.nonce); p.resend(); return; }
       if (p) { c.acks.delete(m.nonce); updateMessage(p.vkey, p.id, x => ({ ...x, pending: false, failed: m.error || 'failed' })); }
       if (!['chat_typing', 'chat_read'].includes(m.request)) sys(`${hostOf(c.origin)}: ${m.message || m.error}`, 'err');
       return;
@@ -383,7 +449,8 @@ function onInstFrame(c, m) {
     case 'chat_ephemeral': if (m.message) addMessage(c, { ...m.message, ephemeral: true }); return;
     case 'chat_channels_update': {
       const k = skey(c.origin, m.server), d = S.detail[k];
-      if (d && m.channels) { S.detail[k] = { ...d, categories: m.categories ?? d.categories, channels: m.channels.map(ch => ({ ...(d.channels.find(x => x.cid === ch.cid) || {}), ...ch })) }; renderLeft(); }
+      // (an update has no forum posts: the ones already here stay)
+      if (d && m.channels) { S.detail[k] = { ...d, categories: m.categories ?? d.categories, channels: [...m.channels.map(ch => ({ ...(d.channels.find(x => x.cid === ch.cid) || {}), ...ch })), ...d.channels.filter(x => x.forum && !m.channels.some(ch => ch.cid === x.cid))] }; renderLeft(); }
       else if (m.server) loadDetail(c, m.server).then(renderLeft, () => {});
       return;
     }
@@ -453,10 +520,25 @@ function onHomeFrame(m) {
     case 'im_edited': { const u = String(m.with || '').toLowerCase(); if (m.message) imToMsg(m.message).then(nm => updateMessage(`d|${u}`, nm.id, () => nm)); return; }
     case 'dm_typing': setTyping(`d|${String(m.from).toLowerCase()}`, m.from, m.typing !== false); return;
     case 'im_read_sync': if (m.with) { S.unread[`d|${String(m.with).toLowerCase()}`] = false; renderLeft(); } return;
-    case 'friend_request': sys(`${m.from || 'Someone'} sent you a friend request. Accept it on nookara.cc.`); return;
+    case 'friend_request': sys(`${m.from || m.from_username || 'Someone'} sent you a friend request. Type /friends to answer it.`); loadSocialSoon(); return;
+    case 'friend_request_accepted': loadSocialSoon(); return;
+    // friends and DMs on other homeservers (Nookara's /api/v2/social speaks through this socket too)
+    case 'social_friends_update': case 'social_dm_update': case 'social_dm_remove': loadSocialSoon(); return;
+    case 'social_presence': if (m.id) { S.farPresence[HC.normId(m.id)] = m.status; renderLeft(); if (S.view.dm) renderRight(); if (!$('friends').hidden) renderFriends(); } return;
+    case 'social_dm_activity': {
+      const id = typeof m.dm === 'string' ? m.dm : m.dm?.id, dm = sdmById(id);
+      if (!dm) { loadSocialSoon(); return; }
+      dm.updated_at = Date.now();
+      if (S.view.dm !== id || document.hidden) { dm.unread = (dm.unread || 0) + Math.max(1, Number(m.count) || 1); dm.mention ||= !!m.mention; notify(dmTitle(dm), `${m.sender?.display_name ? m.sender.display_name + ' ' : ''}sent a message`); }
+      renderLeft();
+      return;
+    }
+    case 'dm_request': case 'dm_request_update': loadSocialSoon(); if (m.username || m.from) loadMessagesFresh(m.username || m.from); return;
     default: return;
   }
 }
+// a Nookara DM's request state changed: fetch it again if it's open
+function loadMessagesFresh(u) { const v = S.view; if (v.kind === 'dm' && String(v.user).toLowerCase() === String(u).toLowerCase()) { S.msgs[vkeyOf(v)] = null; loadMessages(v); } }
 async function loadDMs() {
   const d = await nk('/im/conversations').catch(() => null);
   if (!d) return;
@@ -508,7 +590,8 @@ function updateMessage(vk, id, fn) {
 }
 function removeMessage(vk, id) {
   const b = S.msgs[vk]; if (!b) return;
-  b.list = b.list.filter(x => x.id !== id);
+  const gone = r => (r && typeof r === 'object' && String(r.id) === String(id) ? { ...r, gone: true } : r);
+  b.list = b.list.filter(x => x.id !== id).map(x => (x.reply?.id === id || x.reply_to?.id === id ? { ...x, reply: gone(x.reply), reply_to: gone(x.reply_to) } : x));
   if (vk === vkeyOf(S.view)) renderLog();
 }
 function settle(c, n, msg) {
@@ -540,11 +623,12 @@ async function loadMessages(v, older = false) {
     let list = [], more = false;
     if (v.kind === 'channel') {
       const c = S.insts.get(v.origin);
-      const d = await api(c, `/channels/${encodeURIComponent(v.cid)}/messages?limit=50${first ? `&before=${encodeURIComponent(first.id)}` : ''}`);
-      list = d.messages || []; more = !!d.has_more;
+      const d = await api(c, `/channels/${encodeURIComponent(v.cid)}/messages?limit=50${first ? `&before=${encodeURIComponent(first.id)}` : ''}${v.dm && HC?.status() === 'ready' && HC.myKid?.() ? `&kids=${encodeURIComponent(HC.myKid())}` : ''}`);
+      list = v.dm ? await Promise.all((d.messages || []).map(x => prep(c, x))) : d.messages || []; more = !!d.has_more;
     } else if (v.kind === 'dm') {
       const d = S.demo ? demoDm(v.user) : await nk(`/im/with/${encodeURIComponent(v.user)}?limit=50${first ? `&before=${encodeURIComponent(first.imId)}` : ''}`);
       list = await Promise.all((d.messages || []).map(imToMsg)); more = !!d.has_more;
+      if (!older && !S.demo) { const k = String(v.user).toLowerCase(), had = S.dmReq[k]; if (d.request) S.dmReq[k] = d.request; else delete S.dmReq[k]; if (!!had !== !!d.request && vkeyOf(S.view) === vk) renderReq(); }
     }
     b.list = sortList([...list, ...b.list]); b.hasMore = more; b.loaded = true;
   } catch (e) {
@@ -562,6 +646,7 @@ async function send(text, atts = []) {
   const reply = S.replyTo;
   const chAtts = atts.map(({ enc, ...a }) => a);
   const dmLines = atts.map(a => a.url);
+  if (v.dm) return sendSdm(v, text, atts, id, n, reply);
   const local = { id, nonce: n, pending: true, body: v.kind === 'dm' ? [text, ...atts.filter(a => !a.enc).map(a => a.url)].filter(Boolean).join('\n') : text, encFiles: atts.filter(a => a.enc).map(a => a.url), attachments: v.kind === 'channel' ? atts.map(a => ({ ...a, url: a.preview || a.url })) : [], created_at: Date.now(), author: { username: v.kind === 'channel' ? (S.insts.get(v.origin)?.user?.username || S.me) : S.me }, reply: reply ? { author: { username: reply.who }, body: reply.text } : null };
   setReply(null);
   const b = bucket(vk); b.list = sortList([...b.list, local]); renderLog(true);
@@ -602,6 +687,42 @@ async function send(text, atts = []) {
   }
 }
 const SIGN_REFUSED = new Set(['bad_signature', 'signing_unavailable']);
+const STALE = new Set(['stale_keys']);
+const DM_ERR = { e2ee_locked: 'unlock encrypted DMs first: /unlock', not_a_member: "you're not in this conversation any more", dm_members_changed: 'the people in this DM changed, so nothing was sent (open it again)', plain_files: "files can't go unencrypted here", host_unreachable: "couldn't reach the server this DM is on" };
+// a message in a homeserver DM: sealed to everyone in it. Unencrypted only where someone has no keys yet and the host allows that
+async function sendSdm(v, text, atts, id, n, reply) {
+  const vk = vkeyOf(v), dm = sdmById(v.dm);
+  const wire = [text, ...atts.map(a => a.url)].filter(Boolean).join('\n');
+  const local = { id, nonce: n, pending: true, body: [text, ...atts.filter(a => !a.enc).map(a => a.url)].filter(Boolean).join('\n'), encFiles: atts.filter(a => a.enc).map(a => a.url), attachments: [], created_at: Date.now(), author: { username: S.insts.get(v.origin)?.user?.username || S.me, id: S.insts.get(v.origin)?.user?.id }, reply: reply ? { author: { username: reply.who }, body: reply.text } : null };
+  setReply(null);
+  const b = bucket(vk); b.list = sortList([...b.list, local]); renderLog(true);
+  if (S.demo) { setTimeout(() => updateMessage(vk, id, x => ({ ...x, id: 'demo' + n, pending: false, sealed: 'open' })), 250); return; }
+  const fail = why => { updateMessage(vk, id, x => ({ ...x, pending: false, failed: DM_ERR[why] || why })); if (why === 'e2ee_locked') e2eeHint(true); };
+  const c = await ensureHost(v.origin);
+  if (!c || !dm) return fail('host_unreachable');
+  const quote = reply ? { from: reply.who, s: String(reply.text || '').slice(0, 200) } : null;
+  const base = { type: 'chat_send', nonce: n, channel: v.cid, ...(reply ? { reply_to: reply.id } : {}) };
+  const frameFor = async fresh => {
+    try { return { ...base, enc: await HC.sealHs(dm, wire, quote, 0, fresh) }; }
+    catch (e) {
+      const plainOk = c.info?.dms?.require_encryption === false;
+      // someone in it (or I) has no keys yet: the host may take it unencrypted, and it says so in the log
+      if ((e.message === 'no_keys' || (e.message === 'e2ee_locked' && HC.status() === 'none')) && plainOk) {
+        if (atts.some(a => a.enc)) throw new Error('plain_files');
+        if (!S.plainSaid?.[dm.id]) { (S.plainSaid ||= {})[dm.id] = true; sys(e.message === 'no_keys' ? 'Someone in this DM has not set up encrypted DMs, so it goes unencrypted for now.' : 'You have not set up encrypted DMs, so this goes unencrypted. Type /unlock to set them up.'); }
+        return { ...base, message: wire };
+      }
+      if (e.message === 'no_keys') throw new Error(`waiting for ${(e.missing || []).map(id => farName(dm.members.find(m => HC.normId(m.id) === id))).join(', ')} to set up encrypted DMs`);
+      throw e;
+    }
+  };
+  let frame;
+  try { frame = await frameFor(false); } catch (e) { return fail(e.message); }
+  // the host says someone's keys changed: once more with fresh copies of everyone's
+  const resend = async () => { try { const f = await frameFor(true); c.acks.set(n, { vkey: vk, id }); if (!sendInst(c, f)) fail('offline'); } catch (e) { fail(e.message); } };
+  c.acks.set(n, { vkey: vk, id, resend, resendOn: STALE });
+  if (!sendInst(c, frame)) { c.acks.delete(n); fail('offline'); }
+}
 // a signature for a message to an Ember server, when this account can sign there (null otherwise: it goes unsigned)
 async function signFor(c, v, body, { reply_to = null, edit_of = null, attachments = [] } = {}) {
   if (!SET.sign) return null;
@@ -617,7 +738,11 @@ async function saveEdit(text) {
   const { id, vkey: vk } = S.editing; S.editing = null; setPromptLabel();
   const v = S.view;
   try {
-    if (v.kind === 'channel') {
+    if (v.dm) {
+      const c = S.insts.get(v.origin), m = findMsg(id), dm = sdmById(v.dm);
+      const body = m?.raw?.enc || m?.enc ? { enc: await HC.sealHs(dm, [text, ...(m.encFiles || [])].filter(Boolean).join('\n'), m.quote, id, true) } : { message: text };
+      await api(c, `/messages/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) });
+    } else if (v.kind === 'channel') {
       const c = S.insts.get(v.origin), m = findMsg(id);
       const reply_to = m?.reply_to && typeof m.reply_to === 'object' ? m.reply_to.id : (m?.reply_to ?? m?.reply?.id ?? null);
       const sig = (m?.attachments || []).length ? null : await signFor(c, v, text, { reply_to, edit_of: id });
@@ -681,12 +806,58 @@ function go(v, { save = true } = {}) {
   closeDrawers();
   if (v.kind === 'channel') {
     const c = S.insts.get(v.origin);
-    if (c && !S.members[skey(v.origin, v.sid)]) loadMembers(c, v.sid).catch(() => {});
+    if (c && !v.dm && !S.members[skey(v.origin, v.sid)]) loadMembers(c, v.sid).catch(() => {});
     loadMessages(v).then(() => { const b = S.msgs[vk]; const last = b?.list.filter(x => !x.pending).pop(); if (last) sendInst(c, { type: 'chat_read', channel: v.cid, message_id: last.id }); });
-  } else if (v.kind === 'dm') { loadMessages(v); if (!S.demo) { markDmRead(v.user); if (HC.status() !== 'ready' && HC.status() !== 'loading') e2eeHint(); } }
-  render();
+    if (v.dm) { const dm = sdmById(v.dm); if (dm?.unread || dm?.mention) { dm.unread = 0; dm.mention = false; nk(`/api/v2/social/dms/${encodeURIComponent(v.dm)}/read`, { method: 'POST' }).catch(() => {}); } if (HC.status() !== 'ready' && HC.status() !== 'loading') e2eeHint(); }
+  } else if (v.kind === 'forum') loadPosts(v); else if (v.kind === 'dm') { loadMessages(v); if (!S.demo) { markDmRead(v.user); if (HC.status() !== 'ready' && HC.status() !== 'loading') e2eeHint(); } }
+  render(); renderReq();
   $('input').focus({ preventScroll: true });
 }
+async function openSdm(id) {
+  const dm = sdmById(id);
+  if (!dm?.host_origin || !dm.channel) { sys("can't open that conversation: its homeserver didn't say where it is", 'err'); return; }
+  const v = { kind: 'channel', origin: dm.host_origin, sid: dm.sid, cid: dm.channel, dm: dm.id };
+  if (!S.insts.get(dm.host_origin)?.session) sys(`connecting to ${hostOf(dm.host_origin)}, where this DM lives…`);
+  const c = S.demo ? S.insts.get(dm.host_origin) : await ensureHost(dm.host_origin);
+  if (!c) { sys(`couldn't sign in to ${hostOf(dm.host_origin)}: ${S.insts.get(dm.host_origin)?.error || 'no answer'}`, 'err'); return; }
+  S.msgs[vkeyOf(v)] = S.msgs[vkeyOf(v)]?.loaded ? S.msgs[vkeyOf(v)] : null;
+  go(v);
+}
+// ───────────────────────── forums: a channel of posts, each post a text channel of its own ─────────────────────────
+const postsOf = (origin, sid, cid) => (S.detail[skey(origin, sid)]?.channels || []).filter(ch => ch.forum === cid).sort((a, b) => (b.post?.pinned ? 1 : 0) - (a.post?.pinned ? 1 : 0) || toMs(b.post?.active_at || 0) - toMs(a.post?.active_at || 0));
+async function loadPosts(v, older = false) {
+  const c = S.insts.get(v.origin), k = skey(v.origin, v.sid), d = S.detail[k];
+  if (!c || !d) return;
+  const have = postsOf(v.origin, v.sid, v.cid), last = older ? have[have.length - 1] : null;
+  try {
+    const r = await api(c, `/channels/${encodeURIComponent(v.cid)}/posts${last ? `?before=${encodeURIComponent(last.last_message_id || '')}` : ''}`);
+    const fresh = (r.posts || []).map(p => ({ ...p, forum: v.cid }));
+    S.detail[k] = { ...d, channels: [...d.channels.filter(ch => !fresh.some(p => p.cid === ch.cid)), ...fresh] };
+    (S.forumMore ||= {})[v.cid] = !!r.more;
+  } catch (e) { sys('could not load posts: ' + e.message, 'err'); }
+  if (vkeyOf(S.view) === vkeyOf(v)) renderLog(!older);
+}
+async function newPost(v) {
+  const title = await ask({ title: 'new post', tag: 'forum', text: 'Title of your post', placeholder: 'title', ok: 'next', check: x => (x.length > 100 ? 'at most 100 characters' : '') });
+  if (!title) return;
+  const msg = await ask({ title: 'new post', tag: title.slice(0, 24), text: 'The first message of the post', placeholder: 'message', ok: 'post' });
+  if (!msg) return;
+  const d = S.detail[skey(v.origin, v.sid)], f = d?.channels.find(ch => ch.cid === v.cid);
+  let tags;
+  if (f?.config?.tags?.length || f?.tags?.length) {
+    const all = f.config?.tags || f.tags;
+    const t = await ask({ title: 'tags', tag: 'optional', text: 'Tags, separated by commas (or leave it and press skip)', hint: all.map(x => x.name).join(', '), placeholder: 'tags', ok: 'post', cancel: 'skip' });
+    if (t) tags = t.split(',').map(x => all.find(y => y.name.toLowerCase() === x.trim().toLowerCase())?.id).filter(Boolean).slice(0, 5);
+  }
+  try {
+    const r = await api(S.insts.get(v.origin), `/channels/${encodeURIComponent(v.cid)}/posts`, { method: 'POST', body: JSON.stringify({ name: title, message: msg, ...(tags?.length ? { tags } : {}) }) });
+    const post = r.channel || { cid: r.cid, name: title };
+    const k = skey(v.origin, v.sid); S.detail[k] = { ...S.detail[k], channels: [...S.detail[k].channels.filter(ch => ch.cid !== post.cid), { ...post, forum: v.cid }] };
+    go({ kind: 'channel', origin: v.origin, sid: v.sid, cid: post.cid || r.cid });
+  } catch (e) { sys('could not post: ' + (POST_ERR[e.message] || e.data?.message || e.message), 'err'); }
+}
+const POST_ERR = { name_required: 'a post needs a title', empty_message: 'a post needs a first message', rate_limited: 'too many new posts, wait a few minutes', too_many_posts: 'this forum is full' };
+
 function restoreView() {
   if (S.view.kind !== 'home') return;
   const last = store.get(LS.last);
@@ -698,11 +869,11 @@ function restoreView() {
     if (ch) go({ kind: 'channel', origin: first.c.origin, sid: first.s.sid, cid: ch.cid }, { save: false });
   }
 }
-const textChannels = k => (S.detail[k]?.channels || []).filter(ch => !ch.type || ch.type === 'text' || ch.type === 'announcement' || ch.type === 'news');
+const textChannels = k => (S.detail[k]?.channels || []).filter(ch => !ch.forum && (!ch.type || ch.type === 'text' || ch.type === 'announcement' || ch.type === 'news'));
 function orderedChannels(d) {
   const cats = ['', ...(d.categories || []).map(c => (typeof c === 'string' ? c : c.name))];
   const groups = cats.map(name => ({ name, list: [] }));
-  for (const ch of [...d.channels].sort((a, b) => (a.position ?? 0) - (b.position ?? 0))) (groups.find(g => g.name === (ch.category || '')) || groups[0]).list.push(ch);
+  for (const ch of [...d.channels].filter(x => !x.forum).sort((a, b) => (a.position ?? 0) - (b.position ?? 0))) (groups.find(g => g.name === (ch.category || '')) || groups[0]).list.push(ch);
   return groups.filter(g => g.list.length);
 }
 
@@ -712,11 +883,14 @@ function render() { renderStatus(); renderLeft(); renderRight(); renderLog(true)
 function renderStatus() {
   const v = S.view;
   let server = S.me ? 'home' : 'not connected', channel = '', count = '';
-  if (v.kind === 'channel') {
+  if (v.dm) { const dm = sdmById(v.dm); channel = '@ ' + dmTitle(dm); server = `direct message on ${dm?.host || hostOf(v.origin)}`; count = dm?.group ? `${dm.members.length} people` : ''; }
+  else if (v.kind === 'forum') { const d = S.detail[skey(v.origin, v.sid)]; channel = '▤ ' + chanName(v.origin, v.cid); server = 'forum · ' + (d?.server?.name || hostOf(v.origin)); }
+  else if (v.kind === 'channel') {
     const d = S.detail[skey(v.origin, v.sid)];
     const ch = d?.channels.find(c => c.cid === v.cid);
-    channel = '# ' + (ch?.name || '?');
-    server = ch?.topic || d?.server?.name || hostOf(v.origin);
+    const parent = ch?.forum ? d.channels.find(x => x.cid === ch.forum) : null;
+    channel = (parent ? '▤ ' : '# ') + (ch?.name || '?');
+    server = parent ? `post in ${parent.name}` : ch?.topic || d?.server?.name || hostOf(v.origin);
     const mem = S.members[skey(v.origin, v.sid)];
     if (mem) count = `${mem.filter(m => isOnline(m)).length || mem.length} ${mem.some(isOnline) ? 'online' : 'members'}`;
   } else if (v.kind === 'dm') { server = 'direct message'; channel = '@ ' + v.user; }
@@ -724,8 +898,11 @@ function renderStatus() {
   $('st-channel').textContent = channel;
   $('st-count').textContent = count;
   const st = S.demo ? 'ready' : HC?.status();
-  $('st-sign').textContent = v.kind === 'channel' && SET.sign && (S.demo || HC?.canSign()) ? '● signed' : '';
-  $('st-e2ee').textContent = v.kind === 'dm' && st === 'ready' ? 'e2ee' : '';
+  $('st-sign').textContent = v.kind === 'channel' && !v.dm && SET.sign && (S.demo || HC?.canSign()) ? '● signed' : '';
+  $('st-e2ee').textContent = (v.kind === 'dm' || v.dm) && st === 'ready' ? 'e2ee' : '';
+  const reqs = S.nkf.incoming.length + S.far.incoming.length;
+  $('fr-state').textContent = reqs ? `${reqs} new` : String(S.nkf.friends.length + S.far.friends.length || '·');
+  $('btn-friends').classList.toggle('on', !!reqs); $('fr-led').classList.toggle('on', !!reqs);
   $('dm-state').textContent = { ready: 'open', locked: 'locked', none: 'set up' }[st] || '…';
   $('btn-dms').classList.toggle('on', st === 'ready'); $('dm-led').classList.toggle('on', st === 'ready');
   const anyOpen = [...S.insts.values()].some(c => c.status === 'open') || S.home.status === 'open' || S.demo;
@@ -750,31 +927,37 @@ function rewatchPresence() {
 
 const initials = n => { const w = String(n || '?').replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/); return (w.length > 1 ? w[0][0] + w[1][0] : (w[0] || '?').slice(0, 2)).toLowerCase(); };
 const prevLit = new Set();
+// a server's (or homeserver's) picture: absolute https only, relative paths are on the server itself
+const iconOf = (origin, ...urls) => { for (const u of urls) { if (typeof u !== 'string' || !u) continue; if (/^https:\/\//i.test(u) || /^http:\/\/localhost[:/]/.test(u)) return u; if (u.startsWith('/') && !u.startsWith('//')) return origin + u; } return ''; };
+// the key's face: the picture when there is one (initials stay underneath if it can't load)
+const keyFace = (icon, nm) => (icon ? `<img src="${esc(icon)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentElement.classList.remove('img');this.remove()"><span class="ini">${esc(initials(nm))}</span>` : esc(initials(nm)));
 function renderLeft() {
   const keys = [], out = [];
   let here = null;
   for (const c of S.insts.values()) {
+    if (c.hidden) continue; // (a homeserver that only hosts a DM)
     if (c.status !== 'open' && !c.servers.length) {
       const label = { connecting: 'connecting', closed: 'reconnecting', error: c.error || 'error', banned: 'banned', restricted: 'restricted', login: 'sign in' }[c.status] || c.status;
       const nm = c.info?.homeserver?.name || c.info?.community?.name || c.info?.name || hostOf(c.origin);
       if (c.status === 'login') {
-        keys.push(`<div class="pad"><button class="k grey" data-act="srvlogin" data-o="${esc(c.origin)}" title="${esc(nm)}: sign in">${esc(initials(nm))}</button><span class="led"></span></div>`);
+        keys.push(`<div class="pad"><button class="k grey${iconOf(c.origin, c.info?.icon_url) ? ' img' : ''}" data-act="srvlogin" data-o="${esc(c.origin)}" title="${esc(nm)}: sign in">${keyFace(iconOf(c.origin, c.info?.icon_url), nm)}</button><span class="led"></span></div>`);
         out.push(`<button class="row" data-act="srvlogin" data-o="${esc(c.origin)}"><span class="led"></span><span class="nm">${esc(nm)}</span><small>sign in</small></button>`);
         continue;
       }
-      keys.push(`<div class="pad"><button class="k grey" title="${esc(nm)}: ${esc(label)}">${esc(initials(nm))}</button><span class="led"></span></div>`);
+      keys.push(`<div class="pad"><button class="k grey${iconOf(c.origin, c.info?.icon_url) ? ' img' : ''}" title="${esc(nm)}: ${esc(label)}">${keyFace(iconOf(c.origin, c.info?.icon_url), nm)}</button><span class="led"></span></div>`);
       out.push(`<div class="row static ${c.status === 'error' || c.status === 'banned' ? 'warn' : ''}" title="${esc(c.error || '')}"><span class="led"></span><span class="nm">${esc(nm)}</span><small>${esc(label)}</small></div>`);
       continue;
     }
     for (const s of c.servers) {
       const k = skey(c.origin, s.sid), d = S.detail[k];
-      const on = S.view.kind === 'channel' && S.view.origin === c.origin && S.view.sid === s.sid;
+      const on = (S.view.kind === 'channel' || S.view.kind === 'forum') && !S.view.dm && S.view.origin === c.origin && S.view.sid === s.sid;
       const un = (d?.channels || []).filter(ch => S.unread[`c|${c.origin}|${ch.cid}`]).length;
       const men = (d?.channels || []).reduce((a, ch) => a + (S.mentions[`c|${c.origin}|${ch.cid}`] || 0), 0);
       const nm = d?.server?.name || s.name || s.sid;
       const lit = !on && (un || men), lk = 's|' + k, fresh = lit && !prevLit.has(lk);
       if (lit) prevLit.add(lk); else prevLit.delete(lk);
-      keys.push(`<div class="pad"><button class="k ${on ? 'orange' : 'black'}" data-act="server" data-o="${esc(c.origin)}" data-s="${esc(s.sid)}" title="${esc(nm)}${c.status !== 'open' ? ' (reconnecting)' : ''}">${esc(initials(nm))}${men ? `<span class="men">@${men}</span>` : ''}</button><span class="led${lit ? ' on' : ''}${fresh ? ' new' : ''}"></span></div>`);
+      const icon = iconOf(c.origin, d?.server?.icon_url, d?.server?.icon, s.icon_url, s.icon);
+      keys.push(`<div class="pad"><button class="k ${on ? 'orange' : 'black'}${icon ? ' img' : ''}${on && icon ? ' sel' : ''}" data-act="server" data-o="${esc(c.origin)}" data-s="${esc(s.sid)}" title="${esc(nm)}${c.status !== 'open' ? ' (reconnecting)' : ''}">${keyFace(icon, nm)}${men ? `<span class="men">@${men}</span>` : ''}</button><span class="led${lit ? ' on' : ''}${fresh ? ' new' : ''}"></span></div>`);
       if (on) here = { c, s, d, nm };
     }
   }
@@ -787,15 +970,35 @@ function renderLeft() {
       for (const ch of g.list) {
         const vk = `c|${c.origin}|${ch.cid}`, on = vkeyOf(S.view) === vk;
         const voice = ch.type === 'voice', link = ch.type === 'link';
-        if (voice || link) { out.push(`<div class="row static" title="${voice ? 'Voice channels need the full Ember app' : esc(ch.config?.url || '')}"><span class="led"></span><span class="nm">${voice ? '◖ ' : '↗ '}${esc(ch.name)}</span></div>`); continue; }
+        if (link && /^https?:\/\//i.test(ch.config?.url || '')) { out.push(`<a class="row" href="${esc(ch.config.url)}" target="_blank" rel="noopener noreferrer" title="${esc(ch.config.url)}"><span class="led"></span><span class="nm">↗ ${esc(ch.name)}</span></a>`); continue; }
+        if (voice || link || ch.type === 'roles' || ch.type === 'dynamic') { out.push(`<div class="row static" title="${voice ? 'Voice channels need the full Ember app' : 'This kind of channel needs the full Ember app'}"><span class="led"></span><span class="nm">${voice ? '◖ ' : '◇ '}${esc(ch.name)}</span></div>`); continue; }
+        if (ch.type === 'forum') {
+          const fk = `f|${c.origin}|${ch.cid}`, fon = vkeyOf(S.view) === fk || (S.view.kind === 'channel' && d.channels.find(x => x.cid === S.view.cid)?.forum === ch.cid);
+          const hot = postsOf(c.origin, s.sid, ch.cid).some(p => S.unread[`c|${c.origin}|${p.cid}`] || p.unread);
+          out.push(`<button class="row ${fon ? 'on' : hot ? 'hot' : ''}" data-act="forum" data-o="${esc(c.origin)}" data-s="${esc(s.sid)}" data-c="${esc(ch.cid)}" title="Forum: posts"><span class="led${fon || hot ? ' on' : ''}"></span><span class="nm">▤ ${esc(ch.name)}</span></button>`);
+          continue;
+        }
         out.push(`<button class="row ${on ? 'on' : S.unread[vk] ? 'hot' : ''}" data-act="channel" data-o="${esc(c.origin)}" data-s="${esc(s.sid)}" data-c="${esc(ch.cid)}"><span class="led${on || S.unread[vk] ? ' on' : ''}"></span><span class="nm">${esc(ch.name)}</span>${S.mentions[vk] ? `<span class="men">@${S.mentions[vk]}</span>` : ''}</button>`);
       }
     }
     out.push('<div class="gap"></div>');
   } else if (!S.insts.size) out.push(`<h3 class="legend"><span class="ttl">servers</span><span class="line"></span></h3><div class="empty">None yet. Press + or type /add &lt;address&gt;.</div><div class="gap"></div>`);
+  const reqN = S.nkf.incoming.length + S.far.incoming.length + (S.dmRequests || []).length;
+  if (!S.demo || reqN) out.push(`<button class="row" data-act="friends" title="Friends and requests, on Nookara and other homeservers"><span class="led${reqN ? ' on' : ''}"></span><span class="nm">friends</span>${reqN ? `<span class="men">${reqN} new</span>` : ''}</button><div class="gap"></div>`);
   out.push(`<h3 class="legend"><span class="ttl">direct</span><span class="line"></span><button class="add" data-act="newdm" title="Message someone">+</button></h3>`);
-  if (!S.dms.length) out.push(`<div class="empty">No DMs yet. Type /dm &lt;name&gt;.</div>`);
-  for (const d of S.dms.slice(0, 40)) {
+  if (!S.dms.length && !S.sdms.length) out.push(`<div class="empty">No DMs yet. Type /dm &lt;name&gt;, or name@their.homeserver for someone on another one.</div>`);
+  // Nookara DMs and DMs on other homeservers, newest first
+  const at = x => toMs(x.updated_at || x.last_message?.sent_at || x.last_message?.created_at || 0);
+  const rows = [...S.dms.map(d => ({ d, t: at(d) })), ...S.sdms.map(d => ({ sdm: d, t: at(d) }))].sort((a, b) => b.t - a.t).slice(0, 50);
+  for (const { d, sdm } of rows) {
+    if (sdm) {
+      const vk = `c|${sdm.host_origin}|${sdm.channel}`, on = vkeyOf(S.view) === vk, un = !on && (sdm.unread || S.unread[vk]);
+      const other = sdm.group ? null : (sdm.members || []).find(m => HC.normId(m.id) !== HC.myStable());
+      const lit = other && ['online', 'idle', 'dnd', 'blue'].includes(S.farPresence[HC.normId(other.id)]);
+      const flag = (sdm.members || []).some(m => m.flag && HC.normId(m.id) !== HC.myStable());
+      out.push(`<button class="row ${on ? 'on' : un ? 'hot' : ''}" data-act="sdm" data-id="${esc(sdm.id)}" title="${esc((sdm.members || []).map(m => m.handle || m.id).join(', '))} · on ${esc(sdm.host)}"><span class="led${lit ? ' on blue' : ''}"></span><span class="nm">${esc(dmTitle(sdm))}</span>${flag ? '<span class="flag">!</span>' : ''}<small class="hs">${esc(sdm.host)}</small>${un ? `<span class="men">${sdm.mention ? '@' : '●'}</span>` : ''}</button>`);
+      continue;
+    }
     const vk = `d|${d.username.toLowerCase()}`, on = vkeyOf(S.view) === vk;
     out.push(`<button class="row ${on ? 'on' : S.unread[vk] ? 'hot' : ''}" data-act="dm" data-u="${esc(d.username)}" title="${esc(d.username)} is ${isOnline(d) ? 'online' : 'offline'}"><span class="led${isOnline(d) ? ' on blue' : ''}"></span><span class="nm">${esc(d.username)}</span>${S.unread[vk] && !on ? '<span class="men">●</span>' : ''}</button>`);
   }
@@ -804,9 +1007,28 @@ function renderLeft() {
   renderStatus();
 }
 
+// a server tag (the server's icon + up to 6 letters a Nookara member chose to show) and a warning flag, next to a name
+const okTag = t => t && typeof t === 'object' && /^[A-Z0-9]{1,6}$/.test(String(t.tag || ''));
+const tagOf = u => (u && !u.bot && !u.webhook ? [u.server_tag, presenceOf(u.username)?.server_tag].find(okTag) || null : null);
+const tagChip = u => { const t = tagOf(u); if (!t) return ''; const ic = /^https:\/\//.test(t.icon_url || '') ? `<img src="${esc(t.icon_url)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''; return `<span class="stag" title="Server tag: ${esc(t.tag)}">${ic}${esc(t.tag)}</span>`; };
+const FLAGS = { spam: 'Spam', scam: 'Potential scammer', impersonation: 'Impersonating someone' };
+const flagChip = f => (f && typeof f === 'object' ? `<span class="flag" title="${esc((f.label || FLAGS[f.type] || 'Flagged') + (f.domain ? ` (flagged by ${f.domain})` : '') + (f.reason ? ': ' + f.reason : ''))}">! ${esc(f.label || FLAGS[f.type] || 'flagged')}</span>` : '');
 function renderRight() {
   const v = S.view, out = [];
-  if (v.kind === 'channel') {
+  if (v.dm) {
+    const dm = sdmById(v.dm), mine = HC.myStable();
+    out.push(`<h3 class="legend"><span class="ttl">${dm?.group ? 'people' : 'talking to'}</span><span class="line"></span></h3>`);
+    for (const m of dm?.members || []) {
+      const me = HC.normId(m.id) === mine, st = me ? 'online' : S.farPresence[HC.normId(m.id)];
+      out.push(`<div class="row static mrow" title="${esc(m.handle || m.id)}"><span class="led${['online', 'idle', 'dnd', 'blue'].includes(st) ? ' on blue' : ''}"></span><span class="who2"><span>${esc(farName(m))}${me ? ' <small class="role">you</small>' : ''}</span><small>${esc(String(m.handle || m.id).replace('@', '~'))}</small>${me ? '' : flagChip(m.flag)}</span></div>`);
+    }
+    if ((dm?.members || []).some(m => m.flag && HC.normId(m.id) !== mine)) out.push('<div class="empty warnbox">Someone here has a warning flag. Check everything they tell you, or don\'t talk to them.</div>');
+    const st = HC?.status();
+    out.push(`<div class="gap"></div><h3 class="legend"><span class="ttl">encryption</span><span class="line"></span></h3><div class="empty">${st === 'ready' ? `End-to-end encrypted. ${esc(dm?.host || 'The host')} only keeps sealed messages.` : st === 'locked' ? 'Locked here. Type /unlock to read this DM.' : st === 'none' ? 'Not set up yet. Type /unlock.' : 'checking…'}</div>`);
+    out.push(`<div class="gap"></div><button class="row" data-act="sdm-leave" data-id="${esc(v.dm)}"><span class="led"></span><span class="nm">leave this DM</span></button>`);
+  } else if (v.kind === 'forum') {
+    out.push(`<h3 class="legend"><span class="ttl">forum</span><span class="line"></span></h3><div class="empty">Each post is its own conversation. Pick one, or start a new post.</div><div class="gap"></div><button class="row" data-act="newpost"><span class="led on"></span><span class="nm">+ new post</span></button>`);
+  } else if (v.kind === 'channel') {
     const mem = S.members[skey(v.origin, v.sid)];
     if (!mem) out.push('<h3 class="legend"><span class="ttl">members</span><span class="line"></span></h3><div class="empty">loading…</div>');
     else {
@@ -814,7 +1036,7 @@ function renderRight() {
       const role = m => (m.owner || m.is_owner ? 'owner' : m.admin || m.is_admin ? 'admin' : m.moderator || m.is_mod ? 'mod' : m.bot ? 'bot' : '');
       const hasPresence = mem.some(m => 'online' in m || m.presence || m.status);
       const on = hasPresence ? mem.filter(isOnline) : mem, off = hasPresence ? mem.filter(m => !isOnline(m)) : [];
-      const row = (m, lit) => { const act = presenceOf(m.username)?.activity?.name || presenceOf(m.username)?.custom_status || ''; return `<button class="row mrow" data-act="dm" data-u="${esc(m.username)}" title="Message ${esc(m.username)}"><span class="led${lit ? ' on' : ''}"></span><span class="who2"><span>${esc(name(m))} ${role(m) ? `<small class="role">${role(m)}</small>` : ''}</span>${act && lit ? `<small>${esc(String(act).slice(0, 40))}</small>` : ''}</span></button>`; };
+      const row = (m, lit) => { const act = presenceOf(m.username)?.activity?.name || presenceOf(m.username)?.custom_status || ''; return `<button class="row mrow" data-act="dm" data-u="${esc(m.remote || String(m.username).includes('@') ? m.handle || m.username : m.username)}" title="Message ${esc(m.username)}"><span class="led${lit ? ' on' : ''}"></span><span class="who2"><span>${esc(name(m))} ${tagChip(m)}${role(m) ? `<small class="role">${role(m)}</small>` : ''}</span>${flagChip(m.flag)}${act && lit ? `<small>${esc(String(act).slice(0, 40))}</small>` : ''}</span></button>`; };
       out.push(`<h3 class="legend"><span class="ttl">${hasPresence ? 'online' : 'members'}</span><span class="line"></span><span class="n">${String(on.length).padStart(2, '0')}</span></h3>`);
       for (const m of on.slice(0, 300)) out.push(row(m, hasPresence));
       if (off.length) { out.push(`<div class="gap"></div><h3 class="legend"><span class="ttl">offline</span><span class="line"></span><span class="n">${String(off.length).padStart(2, '0')}</span></h3>`); for (const m of off.slice(0, 300)) out.push(row(m, false)); }
@@ -882,6 +1104,69 @@ const size = n => (n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n > 1024 ? M
 let sysLines = [];
 function sys(text, cls = 'sys') { sysLines.push({ id: 'sys' + nonce(), created_at: Date.now(), sysText: text, cls, view: vkeyOf(S.view) }); sysLines = sysLines.slice(-30); renderLog(true); }
 
+// video and sound links play in the log, through Nookara's media proxy (so the site doesn't see who watched)
+const PROXY = `${NOOKARA}/media-proxy/stream?u=`;
+const GIF_VID = /^https:\/\/(?:rpc\.gifbox\.me\/media\/post\/[\w-]{1,40}\/(?:mp4|webm)|media\d?\.tenor\.com\/(?:m\/)?[\w-]{1,40}\/[\w.-]{1,200}\.(?:mp4|webm))$/i;
+function inlineMedia(body) {
+  const out = [];
+  for (const raw of String(body).match(/https:\/\/[^\s<>"']+/g) || []) {
+    const u = raw.replace(/[.,:;!?)\]]+$/, '');
+    if (/#nke=/.test(u) || out.some(x => x.url === u)) continue;
+    let path; try { path = new URL(u).pathname; } catch { continue; }
+    if (GIF_VID.test(u)) out.push({ url: u, kind: 'video', gif: true, src: PROXY + encodeURIComponent(u) });
+    else if (/\.(mp4|m4v|webm|mov)$/i.test(path)) out.push({ url: u, kind: 'video', src: PROXY + encodeURIComponent(u) });
+    else if (/\.(mp3|ogg|oga|opus|wav|m4a|flac|aac)$/i.test(path)) out.push({ url: u, kind: 'audio', src: PROXY + encodeURIComponent(u) });
+    if (out.length === 2) break;
+  }
+  return out;
+}
+// Nookara Pro gift links: a card with what it is and a claim key
+const giftCodes = body => [...new Set([...String(body).matchAll(/https:\/\/nookara\.cc\/gift\/([A-Za-z0-9_-]{4,64})/g)].map(x => x[1]))].slice(0, 2);
+const gifts = {};
+function giftCard(code) {
+  const g = gifts[code];
+  if (g === undefined && !S.demo) { gifts[code] = null; nk(`/gifts/${encodeURIComponent(code)}`).then(d => { gifts[code] = d || false; renderLog(); }, () => { gifts[code] = false; renderLog(); }); }
+  const weeks = Number(g?.weeks) || 0, len = !weeks ? '' : weeks % 52 === 0 ? `${weeks / 52} year${weeks === 52 ? '' : 's'}` : `${weeks} week${weeks === 1 ? '' : 's'}`;
+  const state = g === false ? "this gift link doesn't work" : !g ? 'loading…' : g.redeemed_by_you ? 'you claimed it' : g.status && g.status !== 'active' && g.status !== 'unclaimed' ? String(g.status).replace(/_/g, ' ') : '';
+  return `<div class="card"><span class="ch">nookara pro gift</span><span>${len ? `Nookara Pro for ${esc(len)}` : 'Nookara Pro'}${g?.from ? ` from ${esc(g.from.username || g.from)}` : ''}</span>${state ? `<small>${esc(state)}</small>` : `<button class="cbtn" data-act="gift" data-code="${esc(code)}">claim</button>`}</div>`;
+}
+// polls (the message's text is the question)
+function pollHtml(m) {
+  const p = m.poll, n = p.voters || 0, mine = p.mine || [];
+  const over = !!p.closed_at || (!!p.ends_at && toMs(p.ends_at) <= Date.now());
+  const ctx = S.view.kind === 'channel' ? { origin: S.view.origin, sid: S.view.sid } : null;
+  const rows = (p.answers || []).map(a => {
+    const pct = n ? Math.round((a.votes || 0) / n * 100) : 0;
+    return `<button class="pa${mine.includes(a.id) ? ' mine' : ''}" data-act="vote" data-id="${esc(m.id)}" data-a="${esc(a.id)}"${over ? ' disabled' : ''}><span class="bar" style="width:${pct}%"></span><span class="at">${mine.includes(a.id) ? '● ' : ''}${fmt(String(a.text || ''), [], ctx)}</span><span class="pc">${a.votes || 0} · ${pct}%</span></button>`;
+  }).join('');
+  const left = over ? 'ended' : p.ends_at ? (() => { const mm = Math.ceil((toMs(p.ends_at) - Date.now()) / 60000); return mm < 60 ? `${mm} min left` : mm < 2880 ? `${Math.round(mm / 60)} h left` : `${Math.round(mm / 1440)} days left`; })() : 'open';
+  const mineMsg = m.author && S.view.kind === 'channel' && m.author.id === S.insts.get(S.view.origin)?.user?.id;
+  return `<div class="poll">${rows}<div class="pf">${n} ${n === 1 ? 'vote' : 'votes'} · ${p.multiple ? 'pick any' : 'pick one'}${p.anonymous ? ' · anonymous' : ''} · ${left}${mineMsg && !over ? ` <button class="cbtn" data-act="pollend" data-id="${esc(m.id)}">end now</button>` : ''}</div></div>`;
+}
+// a bot's "prove you're human" box (Cap); solved in a window
+function captchaHtml(m) {
+  const k = m.captcha, over = !!k.closed_at || (!!k.ends_at && toMs(k.ends_at) <= Date.now());
+  const who = k.user ? ` for ${esc(k.user.display_name || k.user.username)}` : '';
+  const st = k.mine ? 'you solved it' : over ? (k.outcome === 'solved' ? 'solved' : 'closed') : '';
+  return `<div class="card"><span class="ch">captcha${who}</span><span>${k.solved ? `${k.solved} solved` : 'prove you are human'}</span>${st ? `<small>${esc(st)}</small>` : `<button class="cbtn" data-act="captcha" data-id="${esc(m.id)}">solve</button>`}</div>`;
+}
+// buttons a bot put under its message: Discord-style components, or Ember's own parts (app.ui)
+function partsHtml(m) {
+  const out = [];
+  for (const row of m.components || []) for (const c of row?.components || []) {
+    if (c.type !== 2) { out.push('<small class="ed">(a menu: open it in the full Ember app)</small>'); continue; }
+    const label = esc(c.label || c.emoji?.name || '·');
+    if (c.style === 5 && /^https?:\/\//i.test(c.url || '')) out.push(`<a class="pb" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${label} ↗</a>`);
+    else out.push(`<button class="pb${c.style === 1 ? ' pri' : c.style === 4 ? ' red' : ''}" data-act="comp" data-id="${esc(m.id)}" data-cid="${esc(c.custom_id || '')}"${c.disabled ? ' disabled' : ''}>${label}</button>`);
+  }
+  for (const u of m.app?.ui || []) {
+    if (u?.type === 'button') out.push(`<button class="pb${u.style === 'primary' ? ' pri' : u.style === 'danger' ? ' red' : ''}" data-act="uibtn" data-id="${esc(m.id)}" data-uid="${esc(u.id || '')}"${u.disabled ? ' disabled' : ''}>${esc(u.label || u.id || '·')}</button>`);
+    else if (u?.type === 'text' && (u.text || u.content)) out.push(`<span class="ptext">${esc(u.text || u.content)}</span>`);
+    else if (u?.type) out.push(`<small class="ed">(${esc(u.type)}: open it in the full Ember app)</small>`);
+  }
+  return out.length ? `<div class="parts">${out.join('')}</div>` : '';
+}
+
 function renderLog(stick) {
   const log = $('log');
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
@@ -890,11 +1175,12 @@ function renderLog(stick) {
   const myNames = [S.me, c?.user?.username].filter(Boolean).map(n => n.toLowerCase());
   const meIds = [c?.user?.id, S.me].filter(Boolean);
   const out = [];
+  if (S.view.kind === 'forum') { renderForum(log); return; }
   if (S.view.kind === 'home') {
     out.push(line('sys', `Welcome to Hammi Chat${S.me ? ', ' + esc(S.me) : ''}. Pick a channel on the left, or press Ctrl+K.`));
-    out.push(line('sys', '/help lists the commands. /add &lt;address&gt; adds an Ember server, /join &lt;invite&gt; joins one.'));
+    out.push(line('sys', '/help lists the commands. /add &lt;address&gt; adds an Ember server, /join &lt;invite&gt; joins one, /friends shows your friends on every homeserver.'));
   } else if (b?.hasMore) out.push(`<button class="more" data-act="older">load older messages</button>`);
-  else if (b?.loaded) out.push(line('sys', S.view.kind === 'dm' ? `Start of your messages with ${esc(S.view.user)}` : `Start of #${esc(chanName(S.view.origin, S.view.cid))}`));
+  else if (b?.loaded) out.push(line('sys', S.view.dm ? `Start of your messages with ${esc(dmTitle(sdmById(S.view.dm)))}` : S.view.kind === 'dm' ? `Start of your messages with ${esc(S.view.user)}` : `Start of #${esc(chanName(S.view.origin, S.view.cid))}`));
   if (b?.loading && !b.list.length) out.push(line('sys', 'Loading…'));
   const all = [...(b?.list || []), ...sysLines.filter(x => x.view === vk)].sort((x, y) => (x.pending || x.failed ? 1 : 0) - (y.pending || y.failed ? 1 : 0) || toMs(x.created_at) - toMs(y.created_at));
   let lastDay = null;
@@ -909,8 +1195,9 @@ function renderLog(stick) {
     const mention = !mine && m.body && myNames.some(n => String(m.body).toLowerCase().includes('@' + n));
     let tx = '';
     const rp = m.reply || (m.reply_to && typeof m.reply_to === 'object' ? m.reply_to : null);
-    if (rp) tx += `<span class="rp">↱ ${esc(rp.author?.username || rp.username || '?')}: ${esc(String(rp.body || rp.message || '').slice(0, 140))}</span>`;
+    if (rp) { const rb = rp.gone ? 'Deleted message' : String(rp.body || rp.message || '') || (rp.attachments?.length || rp.has_attachments ? 'Attachment' : ''); tx += `<span class="rp${rp.gone ? ' gone' : ''}">↱ ${esc(rp.author?.display_name || rp.author?.username || rp.username || '?')}: ${esc(rb.slice(0, 140))}</span>`; }
     const ctx = S.view.kind === 'channel' ? { origin: S.view.origin, sid: S.view.sid } : null;
+    if (m.interaction?.name) tx += `<span class="rp">${esc(m.interaction.user?.username || '?')} used /${esc(m.interaction.name)}</span>`;
     if (m.sealed === 'locked') tx += '<span class="rx">[locked: an encrypted DM. Type /unlock to read your DMs here]</span>';
     else if (m.sealed === 'failed') tx += '<span class="rx">[encrypted for a key this device doesn\'t have]</span>';
     else {
@@ -918,7 +1205,13 @@ function renderLog(stick) {
       // a message that is only a GIF/image link shows just the picture
       if (!(pics.length === 1 && body.trim() === pics[0])) tx += fmt(body, myNames, ctx);
       for (const u of pics) tx += `<a class="att pic" href="${esc(u)}" target="_blank" rel="noopener noreferrer"><img src="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer"></a>`;
+      for (const x of inlineMedia(body)) tx += x.kind === 'audio' ? `<audio class="att media" controls preload="none" src="${esc(x.src)}"></audio>` : `<video class="att media" ${x.gif ? 'autoplay loop muted playsinline' : 'controls preload="metadata"'} src="${esc(x.src)}"></video>`;
+      for (const code of giftCodes(body)) tx += giftCard(code);
     }
+    if (m.thinking || m.interaction?.thinking) tx += '<span class="ed">thinking…</span>';
+    if (m.poll) tx += pollHtml(m);
+    if (m.captcha) tx += captchaHtml(m);
+    tx += partsHtml(m);
     for (const link of m.encFiles || []) {
       const f = HC.parseFileLink(link); if (!f) continue;
       const img = /^image\//.test(f.mime || '');
@@ -926,9 +1219,9 @@ function renderLog(stick) {
     }
     // encrypted DMs are the normal case (the header says e2ee), so only the exceptions get a label
     if (m.dmSig === 'invalid') tx += ' <span class="sig bad" title="The signature on this encrypted message does not match the sender\'s key">[signature mismatch]</span>';
-    else if (S.view.kind === 'dm' && !S.demo && !m.sealed && m.body && !m.sysText) tx += ' <span class="sig" title="This message was sent without encryption">not encrypted</span>';
+    else if ((S.view.kind === 'dm' || S.view.dm) && !S.demo && !m.sealed && m.body && !m.sysText && !m.pending) tx += ' <span class="sig" title="This message was sent without encryption">not encrypted</span>';
     // a Nookara account's message on a server that supports signing, sent without a signature (not bots, hooks or local accounts)
-    if (!m.signature && S.view.kind === 'channel' && !S.demo && !m.pending && !m.sysText && !m.system && !m.author?.bot && !m.author?.webhook && (m.author?.nookara_id || m.author?.velora_id) && (S.insts.get(S.view.origin)?.info?.features?.signing ?? isNookaraMode(S.insts.get(S.view.origin)?.info?.accounts_mode))) tx += ' <span class="sig" title="This message has no signature, so it can\'t be proven it came from this account">unsigned</span>';
+    if (!m.signature && S.view.kind === 'channel' && !S.view.dm && !S.demo && !m.pending && !m.sysText && !m.system && !m.author?.bot && !m.author?.webhook && (m.author?.nookara_id || m.author?.velora_id) && (S.insts.get(S.view.origin)?.info?.features?.signing ?? isNookaraMode(S.insts.get(S.view.origin)?.info?.accounts_mode))) tx += ' <span class="sig" title="This message has no signature, so it can\'t be proven it came from this account">unsigned</span>';
     if (m.signature && S.view.kind === 'channel') {
       const sk = `${S.view.origin}|${m.id}|${m.signature.sig}`, vd = S.sigs[sk];
       // a good signature is the normal case: only the exceptions get a label
@@ -946,12 +1239,39 @@ function renderLog(stick) {
     if (m.reactions?.length) tx += ' <span class="rx">' + m.reactions.map(r => `${r.me ? '<b>' : ''}${esc(r.emoji?.name || r.emoji)} ${r.count ?? (r.users || []).length}${r.me ? '</b>' : ''}`).join('  ') + '</span>';
     if (m.ephemeral) tx += ' <span class="ed">(only you can see this)</span>';
     if (m.failed) tx += ` <span class="ed">[not sent: ${esc(m.failed)}]</span>`;
-    const tag = m.author?.bot ? '<span class="tag">bot</span>' : m.author?.webhook ? '<span class="tag">hook</span>' : '';
+    const tag = (m.author?.bot ? '<span class="tag">bot</span>' : m.author?.webhook ? '<span class="tag">hook</span>' : m.author?.system ? '<span class="tag">server</span>' : '') + tagChip(m.author);
     const acts = m.pending || m.failed || m.ephemeral ? '' : `<span class="acts"><button data-act="reply" data-id="${esc(m.id)}" title="Reply">reply</button>${S.view.kind === 'channel' ? `<button data-act="react" data-id="${esc(m.id)}" title="React">+:)</button>` : ''}${mine ? `<button data-act="edit" data-id="${esc(m.id)}">edit</button><button data-act="del" data-id="${esc(m.id)}">del</button>` : ''}</span>`;
-    out.push(`<div class="l${mine ? ' self' : ''}${m.pending ? ' pending' : ''}${m.failed ? ' failed' : ''}${mention ? ' mention' : ''}" data-id="${esc(m.id)}"><span class="ts">${hhmm(m.created_at)}</span><button class="nk" data-act="dm" data-u="${esc(m.author?.username || '')}" title="${esc(m.author?.username || '')}">${esc(who)}</button><span class="tx">${tag}${tx}</span>${acts}</div>`);
+    out.push(`<div class="l${mine ? ' self' : ''}${m.pending ? ' pending' : ''}${m.failed ? ' failed' : ''}${mention ? ' mention' : ''}" data-id="${esc(m.id)}"><span class="ts">${hhmm(m.created_at)}</span><button class="nk" data-act="dm" data-u="${esc(m.author?.remote ? m.author.handle || m.author.username || '' : m.author?.username || '')}" title="${esc(String(m.author?.handle || m.author?.username || '').replace('@', '~'))}">${esc(who)}</button><span class="tx">${tag}${tx}</span>${acts}</div>`);
   }
   log.innerHTML = out.join('');
-  if (stick || atBottom) log.scrollTop = log.scrollHeight;
+  if (stick || atBottom) { log.scrollTop = log.scrollHeight; S.below = 0; }
+  else if (!stick && b?.list.length > (S.lastCount || 0) && S.lastView === vk) S.below = (S.below || 0) + (b.list.length - S.lastCount);
+  S.lastCount = b?.list.length || 0; S.lastView = vk;
+  drawJumpDown();
+}
+// a "jump to the newest" key when scrolled up, with how many came in meanwhile
+function drawJumpDown() {
+  const log = $('log'), el = $('jumpdown');
+  const up = log.scrollHeight - log.scrollTop - log.clientHeight > 300;
+  if (!up) S.below = 0;
+  el.hidden = !up;
+  el.textContent = S.below ? `${S.below} new ↓` : 'newest ↓';
+}
+// a forum: its posts, newest activity first
+function renderForum(log) {
+  const v = S.view, posts = postsOf(v.origin, v.sid, v.cid);
+  const f = S.detail[skey(v.origin, v.sid)]?.channels.find(ch => ch.cid === v.cid);
+  const tags = f?.config?.tags || f?.tags || [];
+  const out = [`<div class="forumhead"><span>${esc(f?.name || 'forum')}</span><button class="more" data-act="newpost">+ new post</button></div>`];
+  if (!posts.length) out.push(line('sys', 'No posts yet. Start the first one.'));
+  for (const p of posts) {
+    const meta = p.post || {}, un = S.unread[`c|${v.origin}|${p.cid}`] || p.unread;
+    const tg = (meta.tags || []).map(t => (typeof t === 'string' ? tags.find(x => x.id === t) : t)).filter(Boolean).map(t => `<span class="ptag">${esc(t.name)}</span>`).join('');
+    out.push(`<button class="post${un ? ' hot' : ''}" data-act="channel" data-o="${esc(v.origin)}" data-s="${esc(v.sid)}" data-c="${esc(p.cid)}"><span class="pt">${meta.pinned ? '<b>pinned</b> ' : ''}${meta.locked ? '<b>locked</b> ' : ''}${esc(p.name)}</span><span class="pm">${tg}<span>${esc(meta.by?.display_name || meta.by?.username || '')}</span><span>${meta.count ? `${meta.count} ${meta.count === 1 ? 'message' : 'messages'}` : ''}</span><span>${meta.active_at ? esc(new Date(toMs(meta.active_at)).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) : ''}</span></span></button>`);
+  }
+  if (S.forumMore?.[v.cid]) out.push('<button class="more" data-act="olderposts">older posts</button>');
+  log.innerHTML = out.join('');
+  $('jumpdown').hidden = true;
 }
 const line = (cls, html, t = Date.now()) => `<div class="l ${cls}"><span class="ts">${hhmm(t)}</span><span class="tx">${html}</span></div>`;
 
@@ -962,7 +1282,7 @@ function renderTyping() {
 }
 function setPromptLabel() {
   const v = S.view;
-  const l = S.editing ? 'editing' : v.kind === 'channel' ? `#${chanName(v.origin, v.cid)}` : v.kind === 'dm' ? `@${v.user}` : 'hammi';
+  const l = S.editing ? 'editing' : v.dm ? `@${dmTitle(sdmById(v.dm))}` : v.kind === 'forum' ? `▤${chanName(v.origin, v.cid)}` : v.kind === 'channel' ? `#${chanName(v.origin, v.cid)}` : v.kind === 'dm' ? `@${v.user}` : 'hammi';
   $('prompt-label').textContent = l;
 }
 function setReply(r) {
@@ -979,7 +1299,12 @@ const HELP = [
   '/add <address> ....... add an Ember server (e.g. /add e-myserver.nookara.cc)',
   '/join <invite link> .. join a server from an invite',
   '/remove <address> .... remove a server from your list',
-  '/dm <name> [text] .... message someone',
+  '/dm <name> [text] .... message someone (name@homeserver for someone on another homeserver)',
+  '/friends ............. friends and requests, on Nookara and other homeservers',
+  '/friend <name> ....... send a friend request (name or name@homeserver)',
+  '/poll Question | A | B  make a poll (add | 2h or | 3d for how long it runs)',
+  '/post ................ start a post in this forum',
+  '/tag [off] ........... wear this server\'s tag on your Nookara profile (or take it off)',
   '/me <action> ......... say something in third person',
   '/shrug [text] ........ ¯\\_(ツ)_/¯',
   '/reload .............. reload this channel',
@@ -1008,8 +1333,18 @@ async function command(raw) {
     case 'dm': case 'msg': case 'query': {
       const [u, ...m] = arg.split(' ');
       if (!u) { sys('usage: /dm <name> [message]', 'err'); return; }
-      go({ kind: 'dm', user: u.replace(/^@/, '') });
-      if (m.length) send(m.join(' '));
+      if (await openDmWith(u) && m.length) send(m.join(' '));
+      return;
+    }
+    case 'friends': openFriends(); return;
+    case 'friend': case 'addfriend': if (!arg) { openFriends(); return; } await addFriend(arg); return;
+    case 'poll': await makePoll(arg); return;
+    case 'post': if (S.view.kind === 'forum') newPost(S.view); else { const d = S.view.kind === 'channel' && S.detail[skey(S.view.origin, S.view.sid)]; const ch = d && d.channels.find(x => x.cid === S.view.cid); if (ch?.forum) newPost({ kind: 'forum', origin: S.view.origin, sid: S.view.sid, cid: ch.forum }); else sys('open a forum first', 'err'); } return;
+    case 'tag': {
+      if (/^(off|remove|none)$/i.test(arg)) { try { await nk('/account/server-tag', { method: 'DELETE' }); sys('Server tag taken off your profile.'); } catch (e) { sys('could not take it off: ' + e.message, 'err'); } return; }
+      const v = S.view; if (v.kind !== 'channel' || v.dm) { sys('open a channel of the server whose tag you want to wear', 'err'); return; }
+      try { const r = await api(S.insts.get(v.origin), `/servers/${encodeURIComponent(v.sid)}/tag/wear`, { method: 'POST', body: '{}' }); sys(`You wear the ${r.server_tag?.tag || ''} tag on your Nookara profile now.`); }
+      catch (e) { sys({ no_tag: "this server has no tag", tag_revoked: "Nookara's staff took this server's tags away", nookara_account_needed: 'only Nookara accounts can wear server tags' }[e.message] || 'could not wear the tag: ' + e.message, 'err'); }
       return;
     }
     case 'me': if (arg) send(`_${arg}_`); return;
@@ -1024,10 +1359,12 @@ async function command(raw) {
 }
 async function saveList() {
   if (S.demo || !S.token) return;
-  await nk('/bonfire/instances', { method: 'PUT', body: JSON.stringify({ instances: [...S.insts.keys()].map(url => ({ url })) }) }).catch(e => sys('could not save your server list on Nookara: ' + e.message, 'err'));
+  await nk('/bonfire/instances', { method: 'PUT', body: JSON.stringify({ instances: [...S.insts.values()].filter(c => !c.hidden).map(c => ({ url: c.origin })) }) }).catch(e => sys('could not save your server list on Nookara: ' + e.message, 'err'));
 }
 async function addServer(origin) {
-  if (S.insts.has(origin)) { sys(hostOf(origin) + ' is already in your list'); return S.insts.get(origin); }
+  const had = S.insts.get(origin);
+  if (had?.hidden) { had.hidden = false; await saveList(); loadServers(had).catch(() => {}); renderLeft(); return had; }
+  if (had) { sys(hostOf(origin) + ' is already in your list'); return had; }
   sys('connecting to ' + hostOf(origin) + '...');
   try { await discover(origin); } catch (e) { sys(`${hostOf(origin)}: ${e.message}`, 'err'); return null; }
   const c = addInstance(origin);
@@ -1057,8 +1394,258 @@ async function joinInvite(arg) {
   const c = S.insts.get(origin) || await addServer(origin);
   if (!c) return;
   for (let i = 0; i < 20 && !c.session; i++) await sleep(300);
-  try { await api(c, `/join/${encodeURIComponent(code)}`, { method: 'POST' }); sys('joined! loading channels...'); await loadServers(c); }
-  catch (e) { sys('join failed: ' + (e.data?.message || e.message), 'err'); }
+  const join = extra => api(c, `/join/${encodeURIComponent(code)}`, { method: 'POST', body: JSON.stringify(extra || {}) });
+  try {
+    try { await join(); }
+    catch (e) {
+      if (e.message !== 'captcha_required') throw e;
+      // this server asks everyone who joins to prove they are human first
+      const token = await askCaptcha(e.data?.captcha || c.info?.features?.captcha, 'This server asks everyone who joins to do this first.');
+      if (!token) { sys('join cancelled'); return; }
+      await join({ captcha_token: token });
+    }
+    sys('joined! loading channels...'); await loadServers(c);
+  } catch (e) { sys('join failed: ' + ({ captcha_failed: "the captcha didn't pass, try again", homeserver_too_new: 'this server only lets in accounts from homeservers it has known for a few days', remote_not_allowed: "this server doesn't let in accounts from your homeserver" }[e.message] || e.data?.message || e.message), 'err'); }
+}
+
+// ───────────────────────── friends and DMs across homeservers (Nookara's /api/v2/social) ─────────────────────────
+// Nookara keeps the friends, blocks and DM pointers of a Nookara account, also with people on other Ember homeservers
+// (alice@chat.example). Its own friends and DMs stay on its older routes (/friends, /im), which this client already used.
+const SOCIAL_ERR = { user_not_found: 'nobody by that name there', wrong_homeserver: "that homeserver doesn't know that name", homeserver_unreachable: "couldn't reach that homeserver", homeserver_denied: 'that homeserver is blocked', homeserver_not_allowed: "Nookara doesn't let that homeserver in", remote_accounts_off: "that homeserver doesn't talk to other homeservers", blocked: "they don't take requests from you", user_blocked: 'you blocked them (unblock them first)', dm_not_allowed: "they only take DMs from friends (send a friend request first)", too_many_friends: 'too many friends', cannot_friend_yourself: "that's you", rate_limited: 'too many tries, wait a bit', insufficient_scope: 'Hammi Chat needs the friends permission on Nookara for this (sign out and in again)', host_unreachable: "couldn't reach the server that DM is on", not_friends: 'not friends', no_request: 'that request is gone' };
+const socialErr = e => SOCIAL_ERR[e?.message] || e?.data?.message || e?.message || 'failed';
+const nkDomain = () => S.nkDomain || 'nookara.cc';
+const isNkId = id => { const t = String(id || ''), at = t.lastIndexOf('@'); return /^v:\d+$/.test(at > 0 ? t.slice(0, at) : t) && (at < 0 || t.slice(at + 1).toLowerCase() === nkDomain()); };
+function cleanDm(raw, from = null) {
+  if (!raw || typeof raw.id !== 'string') return null;
+  let host_origin = null;
+  try { host_origin = raw.host_origin ? new URL(raw.host_origin).origin : raw.hosted_here && from ? from : null; } catch { /* none */ }
+  if (host_origin && !/^https:\/\//.test(host_origin)) host_origin = null;
+  const host = String(raw.host || raw.id.split('@').pop() || '').toLowerCase();
+  const members = (Array.isArray(raw.members) ? raw.members : []).filter(m => m && m.id != null).map(m => ({ ...m, id: String(m.id).includes('@') ? String(m.id) : `${m.id}@${host}` }));
+  return { id: raw.id, host, host_origin, group: !!raw.group, name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : null, owner: raw.owner ?? null,
+    sid: raw.sid != null ? String(raw.sid) : null, channel: raw.channel != null ? String(raw.channel) : null, members,
+    updated_at: Number(raw.updated_at || raw.created_at || 0), unread: Math.max(0, Number(raw.unread) || 0), mention: !!raw.mention };
+}
+let socT = 0;
+const loadSocialSoon = () => { clearTimeout(socT); socT = setTimeout(loadSocial, 400); };
+async function loadSocial() {
+  if (S.demo || !S.token) return;
+  const soft = p => nk(p).catch(e => e);
+  const [f, d, nf, nr, dr] = await Promise.all([soft('/api/v2/social/friends'), soft('/api/v2/social/dms'), soft('/friends'), soft('/friends/requests'), soft('/account/dm-requests')]);
+  if (!(f instanceof Error)) {
+    const far = x => (Array.isArray(x) ? x : []).filter(p => p?.id != null && !isNkId(p.id));
+    S.far = { friends: far(f.friends), incoming: far(f.incoming), outgoing: far(f.outgoing), blocked: far(f.blocked) };
+    for (const p of S.far.friends) if (p.presence?.status) S.farPresence[HC.normId(p.id)] = p.presence.status;
+  } else if (!S.socialSaid && f.status !== 404) { S.socialSaid = true; console.warn('Hammi Chat: /api/v2/social/friends', f.message); }
+  if (!(d instanceof Error)) {
+    const open = S.view.dm;
+    S.sdms = (d.dms || []).filter(x => x && !x.nookara && x.hosted_here !== true).map(x => cleanDm(x)).filter(Boolean).map(x => (x.id === open ? { ...x, unread: 0, mention: false } : x));
+  }
+  if (!(nf instanceof Error)) S.nkf.friends = nf.friends || [];
+  if (!(nr instanceof Error)) { S.nkf.incoming = nr.incoming || []; S.nkf.outgoing = nr.outgoing || []; }
+  if (!(dr instanceof Error)) S.dmRequests = dr.requests || [];
+  watchPresence(S.nkf.friends.map(x => x.friend_username));
+  renderLeft(); renderStatus();
+  if (!$('friends').hidden) renderFriends();
+  if (S.view.dm) { renderRight(); renderStatus(); }
+}
+// my own stable id (v:<n>@nookara.cc), which DMs on homeservers are sealed and signed with
+async function findMyId() {
+  if (S.demo || !S.me) return;
+  try {
+    const d = await nk(`/api/v2/users/lookup?handle=${encodeURIComponent(S.me)}`);
+    const id = String(d?.id || ''), at = id.lastIndexOf('@');
+    if (/^v:\d+@/.test(id)) { HC.setMyStable(id); S.nkDomain = id.slice(at + 1).toLowerCase(); return; }
+  } catch { /* fall back below */ }
+  if (HC.myId()) HC.setMyStable(`v:${HC.myId()}@${nkDomain()}`);
+}
+// "alice", "@alice", "alice@chat.example" or "alice~chat.example" -> a Nookara DM, or a DM on another homeserver
+async function openDmWith(raw) {
+  const t = String(raw || '').trim().replace(/^@/, '').replace('~', '@');
+  const at = t.lastIndexOf('@');
+  if (at > 0) {
+    const name = t.slice(0, at), domain = t.slice(at + 1).toLowerCase();
+    if (!/^[a-z0-9.-]+(:\d+)?$/.test(domain)) { sys("that doesn't look like name@homeserver", 'err'); return false; }
+    if (domain === nkDomain()) { go({ kind: 'dm', user: name }); return true; }
+    return startFarDm(`${name}@${domain}`);
+  }
+  if (!t) return false;
+  go({ kind: 'dm', user: t });
+  return true;
+}
+async function startFarDm(handle) {
+  const h = handle.toLowerCase();
+  const have = S.sdms.find(d => !d.group && d.members.length === 2 && d.members.some(m => String(m.handle || '').toLowerCase() === h));
+  if (have) { await openSdm(have.id); return true; }
+  if (S.demo) { sys('DMs on other homeservers need a real sign-in.'); return false; }
+  sys(`starting a DM with ${handle.replace('@', '~')}…`);
+  const body = JSON.stringify({ members: [handle] });
+  try {
+    let r;
+    try { r = await nk('/api/v2/social/dms', { method: 'POST', body }); }
+    catch (e) {
+      // it has someone from another homeserver in it, so it is made on nookara.cc's homeserver, with my session there
+      if (e.status !== 409 || e.message !== 'create_on_homeserver' || typeof e.data?.url !== 'string') throw e;
+      const u = new URL(e.data.url);
+      if (u.protocol !== 'https:' || u.pathname !== '/api/v2/social/dms' || u.search) throw e;
+      const c = await ensureHost(u.origin);
+      if (!c) throw new Error('host_unreachable');
+      const res = await fetch(u.href, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${c.session}` }, body });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) throw Object.assign(new Error(d.error || 'request_failed'), { status: res.status, data: d });
+      r = { ...d, from: u.origin };
+    }
+    if (r.dm?.nookara?.kind === 'im' && r.dm.nookara.username) { go({ kind: 'dm', user: r.dm.nookara.username }); return true; }
+    const dm = cleanDm(r.dm, r.from);
+    if (!dm) throw new Error('request_failed');
+    S.sdms = [dm, ...S.sdms.filter(x => x.id !== dm.id)];
+    await openSdm(dm.id);
+    loadSocialSoon();
+    return true;
+  } catch (e) { sys(`couldn't start that DM: ${socialErr(e)}`, 'err'); return false; }
+}
+async function leaveSdm(id) {
+  const dm = sdmById(id);
+  if (!dm || !(await ask({ title: 'leave dm', tag: dm.host, text: `Leave ${dmTitle(dm)}? It goes from your list${dm.group ? ' and you stop getting its messages' : ''}.`, input: false, ok: 'leave' }))) return;
+  try { await nk(`/api/v2/social/dms/${encodeURIComponent(id)}/leave`, { method: 'POST' }); S.sdms = S.sdms.filter(x => x.id !== id); go({ kind: 'home' }); }
+  catch (e) { sys('could not leave: ' + socialErr(e), 'err'); }
+}
+
+// the friends window
+async function addFriend(raw) {
+  const t = String(raw || '').trim().replace(/^@/, '').replace('~', '@');
+  const at = t.lastIndexOf('@'), far = at > 0 && t.slice(at + 1).toLowerCase() !== nkDomain();
+  const name = at > 0 && !far ? t.slice(0, at) : t;
+  if (!name || (far && !/^[^\s@/]{1,64}@[a-z0-9.-]+(:\d+)?$/i.test(name))) { friendMsg('type a name, or name@homeserver'); return false; }
+  try {
+    if (far) { const r = await nk('/api/v2/social/friends', { method: 'POST', body: JSON.stringify({ handle: name }) }); friendMsg(r.status === 'friends' ? `you and ${name.replace('@', '~')} are friends now` : `request sent to ${name.replace('@', '~')}`, true); }
+    else { await nk('/friends/request', { method: 'POST', body: JSON.stringify({ username: name }) }); friendMsg(`request sent to ${name}`, true); }
+    loadSocialSoon();
+    return true;
+  } catch (e) { friendMsg(`couldn't send it: ${socialErr(e)}`); return false; }
+}
+function friendMsg(t, ok) { if ($('friends').hidden) { sys(t, ok ? 'sys' : 'err'); return; } const e = $('fr-msg'); e.textContent = t || ''; e.classList.toggle('pf-ok', !!ok); }
+function openFriends() { $('friends').hidden = false; renderFriends(); loadSocial(); $('fr-add')?.focus(); }
+function closeFriends() { $('friends').hidden = true; input.focus(); }
+function renderFriends() {
+  const box = $('fr-body'), keep = $('fr-add')?.value || '', msg = $('fr-msg')?.textContent || '', ok = $('fr-msg')?.classList.contains('pf-ok');
+  const rows = [], sec = (t, n) => rows.push(`<h3 class="legend"><span class="ttl">${t}</span><span class="line"></span><span class="n">${String(n).padStart(2, '0')}</span></h3>`);
+  const row = (led, who, sub, btns, flag = null) => `<div class="frow"><span class="led${led ? ' on blue' : ''}"></span><span class="who2"><span>${esc(who)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}${flagChip(flag)}</span><span class="fbtns">${btns}</span></div>`;
+  const b = (act, label, data, cls = 'black') => `<button class="k ${cls} sm" data-act="${act}" ${Object.entries(data).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ')}>${label}</button>`;
+  const handle = p => String(p.handle || p.id || '').replace('@', '~');
+  const inc = [...S.nkf.incoming.map(r => row(false, r.from_username || r.username || '?', 'nookara', b('fr-acc', 'accept', { id: r.id }, 'orange') + b('fr-dec', 'decline', { id: r.id }))), ...S.far.incoming.map(p => row(false, farName(p), handle(p) + (p.message ? ` · "${p.message}"` : ''), b('far-acc', 'accept', { id: p.id }, 'orange') + b('far-del', 'decline', { id: p.id }), p.flag))];
+  const reqs = (S.dmRequests || []).map(r => row(false, r.username, Number(r.messages) ? `wants to message you (${r.messages} ${Number(r.messages) === 1 ? 'message' : 'messages'})` : 'wants to message you', b('dm', 'read', { u: r.username }) + b('dmr-yes', 'accept', { id: r.id, u: r.username }, 'orange') + b('dmr-no', 'decline', { id: r.id, u: r.username })));
+  if (inc.length) { sec('requests', inc.length); rows.push(...inc); rows.push('<div class="gap"></div>'); }
+  if (reqs.length) { sec('message requests', reqs.length); rows.push(...reqs); rows.push('<div class="gap"></div>'); }
+  const on = st => ['online', 'idle', 'dnd', 'blue'].includes(st);
+  const fr = [...S.nkf.friends.map(f => ({ on: isOnline({ username: f.friend_username }), html: row(isOnline({ username: f.friend_username }), f.friend_username, 'nookara', b('dm', 'msg', { u: f.friend_username }) + b('fr-rm', 'remove', { u: f.friend_username })) })),
+    ...S.far.friends.map(p => ({ on: on(S.farPresence[HC.normId(p.id)]), html: row(on(S.farPresence[HC.normId(p.id)]), farName(p), handle(p), b('dm', 'msg', { u: p.handle || '' }) + b('far-del', 'remove', { id: p.id }) + b('far-block', 'block', { id: p.id }), p.flag) }))].sort((x, y) => y.on - x.on);
+  sec('friends', fr.length);
+  rows.push(...(fr.length ? fr.map(x => x.html) : ['<div class="empty">No friends yet. Add someone above: a Nookara name, or name@homeserver for someone on another Ember homeserver.</div>']));
+  const out = [...S.nkf.outgoing.map(r => row(false, r.to_username || r.username || '?', 'nookara · waiting', b('fr-cancel', 'cancel', { id: r.id }))), ...S.far.outgoing.map(p => row(false, farName(p), handle(p) + ' · waiting', b('far-del', 'cancel', { id: p.id })))];
+  if (out.length) { rows.push('<div class="gap"></div>'); sec('sent', out.length); rows.push(...out); }
+  if (S.far.blocked.length) { rows.push('<div class="gap"></div>'); sec('blocked', S.far.blocked.length); rows.push(...S.far.blocked.map(p => row(false, farName(p), handle(p), b('far-unblock', 'unblock', { id: p.id })))); }
+  box.innerHTML = `<h4 class="boxh"><span>friends</span><b>${S.nkf.friends.length + S.far.friends.length}</b></h4>
+    <form class="fradd" id="fr-form"><input id="fr-add" placeholder="name, or name@homeserver" autocomplete="off" spellcheck="false"><button type="submit" class="k orange sm">add</button></form>
+    <p class="ask-err" id="fr-msg"></p><div class="frlist">${rows.join('')}</div>
+    <div class="ask-actions"><button type="button" class="k grey" data-act="fr-close">close</button></div>`;
+  $('fr-add').value = keep; friendMsg(msg, ok);
+  $('fr-form').onsubmit = async e => { e.preventDefault(); const v = $('fr-add').value.trim(); if (v && await addFriend(v)) $('fr-add').value = ''; };
+}
+async function friendAct(a, d) {
+  const enc = encodeURIComponent;
+  try {
+    if (a === 'fr-acc' || a === 'fr-dec') await nk(`/friends/request/${enc(d.id)}/${a === 'fr-acc' ? 'accept' : 'decline'}`, { method: 'PATCH' });
+    else if (a === 'fr-cancel') await nk(`/friends/request/${enc(d.id)}`, { method: 'DELETE' });
+    else if (a === 'fr-rm') { if (!(await ask({ title: 'remove friend', tag: d.u, text: `Remove ${d.u} from your friends?`, input: false, ok: 'remove' }))) return; await nk(`/friends/${enc(d.u)}`, { method: 'DELETE' }); }
+    else if (a === 'far-acc') await nk(`/api/v2/social/friends/${enc(d.id)}/accept`, { method: 'POST' });
+    else if (a === 'far-del') await nk(`/api/v2/social/friends/${enc(d.id)}`, { method: 'DELETE' });
+    else if (a === 'far-block') { if (!(await ask({ title: 'block', tag: 'friends', text: 'Block them? Their requests and DMs stop. They are not told.', input: false, ok: 'block' }))) return; await nk(`/api/v2/social/blocks/${enc(d.id)}`, { method: 'POST' }); }
+    else if (a === 'far-unblock') await nk(`/api/v2/social/blocks/${enc(d.id)}`, { method: 'DELETE' });
+    else if (a === 'dmr-yes' || a === 'dmr-no') { await nk(`/account/dm-requests/${enc(d.id)}/${a === 'dmr-yes' ? 'accept' : 'decline'}`, { method: 'POST' }); delete S.dmReq[String(d.u).toLowerCase()]; renderReq(); }
+  } catch (e) { friendMsg(socialErr(e)); return; }
+  friendMsg('');
+  await loadSocial();
+}
+// a message request in a Nookara DM: they can send a few messages before I answer (and I see how many I have left)
+function renderReq() {
+  const v = S.view, el = $('reqbar'), r = v.kind === 'dm' ? S.dmReq[String(v.user).toLowerCase()] : null;
+  el.hidden = !r;
+  if (!r) return;
+  if (r.incoming) el.innerHTML = `<span><b>${esc(v.user)}</b> wants to message you. They can't see if you read this until you accept.</span><button type="button" data-act="dmr-no" data-id="${esc(r.id)}" data-u="${esc(v.user)}">decline</button><button type="button" class="hot" data-act="dmr-yes" data-id="${esc(r.id)}" data-u="${esc(v.user)}">accept</button>`;
+  else el.innerHTML = `<span>${Number(r.left) > 0 ? `Message request: they see your messages once they accept. You can send ${Number(r.left)} more.` : 'Message request sent. You can send more once they accept.'}</span>`;
+}
+
+// polls: /poll Question | A | B [| 2h]
+async function makePoll(arg) {
+  const v = S.view;
+  if (v.kind !== 'channel' || v.dm) { sys('polls go in a server channel', 'err'); return; }
+  const parts = String(arg || '').split('|').map(x => x.trim()).filter(Boolean);
+  let duration = 1440;
+  const last = parts[parts.length - 1];
+  const dm = /^(\d+)\s*(m|min|h|d)$/i.exec(last || '');
+  if (dm) { parts.pop(); duration = Number(dm[1]) * ({ m: 1, min: 1, h: 60, d: 1440 }[dm[2].toLowerCase()]); }
+  const multiple = parts[0]?.startsWith('+');
+  if (multiple) parts[0] = parts[0].slice(1).trim();
+  const [q, ...answers] = parts;
+  if (!q || answers.length < 2 || answers.length > 10) { sys('usage: /poll Question | answer | answer [| more answers] [| 2h]   (start with + to let people pick several)', 'err'); return; }
+  try { await api(S.insts.get(v.origin), `/channels/${encodeURIComponent(v.cid)}/messages`, { method: 'POST', body: JSON.stringify({ message: q, poll: { answers, multiple, anonymous: false, duration: Math.max(5, Math.min(44640, duration)) } }) }); }
+  catch (e) { sys('could not make the poll: ' + (e.data?.message || e.message), 'err'); }
+}
+async function vote(id, aid) {
+  const v = S.view, m = findMsg(id); if (!m?.poll) return;
+  const mine = m.poll.mine || [], had = mine.includes(aid);
+  const next = m.poll.multiple ? (had ? mine.filter(x => x !== aid) : [...mine, aid]) : had ? [] : [aid];
+  try { const r = await api(S.insts.get(v.origin), `/messages/${encodeURIComponent(id)}/poll/vote`, { method: 'PUT', body: JSON.stringify({ answers: next }) }); if (r.poll) updateMessage(vkeyOf(v), id, x => ({ ...x, poll: { ...r.poll, mine: r.poll.mine ?? next } })); }
+  catch (e) { sys({ poll_closed: 'that poll is over' }[e.message] || 'vote failed: ' + e.message, 'err'); }
+}
+// captchas: Cap's widget (https://trycap.dev), loaded from where the homeserver says (Nookara's by default)
+const CAP_DEFAULT = { endpoint: 'https://nookara.cc/ember/captcha/', assets: 'https://nookara.cc/cap/assets/' };
+let capLoad = null;
+function loadCap(assets) {
+  if (customElements.get('cap-widget')) return Promise.resolve();
+  return (capLoad ||= new Promise((ok, no) => {
+    window.CAP_CUSTOM_WASM_URL ||= assets + 'cap_wasm_bg.wasm';
+    window.CAP_CUSTOM_HASHWX_URL ||= assets + 'hashwx.wasm';
+    const el = document.createElement('script');
+    el.src = assets + 'widget.js'; el.async = true;
+    el.onload = () => customElements.whenDefined('cap-widget').then(ok);
+    el.onerror = () => { capLoad = null; no(new Error('captcha_unavailable')); };
+    document.head.appendChild(el);
+  }));
+}
+// -> the token, or null when closed
+async function askCaptcha(svc, text) {
+  const conf = { ...CAP_DEFAULT, ...(svc || {}) };
+  if (!/^https:\/\//.test(conf.endpoint) || !/^https:\/\//.test(conf.assets)) return null;
+  $('cap').hidden = false; $('cap-text').textContent = text || 'Press the box to prove you are human.'; $('cap-slot').innerHTML = '<div class="empty">loading…</div>';
+  try { await loadCap(conf.assets); } catch { $('cap-slot').innerHTML = '<div class="empty">The captcha could not load.</div>'; }
+  return new Promise(res => {
+    const done = t => { $('cap').hidden = true; capDone = null; res(t); };
+    capDone = done;
+    if (!customElements.get('cap-widget')) return;
+    const w = document.createElement('cap-widget');
+    w.setAttribute('data-cap-api-endpoint', conf.endpoint);
+    w.addEventListener('solve', e => done(e.detail?.token || null));
+    $('cap-slot').replaceChildren(w);
+  });
+}
+let capDone = null;
+async function solveCaptcha(id) {
+  const v = S.view, c = S.insts.get(v.origin), m = findMsg(id);
+  if (!c || !m) return;
+  const token = await askCaptcha(c.info?.features?.captcha, m.captcha?.user ? `This one is for ${m.captcha.user.display_name || m.captcha.user.username}.` : '');
+  if (!token) return;
+  try { const r = await api(c, `/messages/${encodeURIComponent(id)}/captcha`, { method: 'POST', body: JSON.stringify({ token }) }); if (r.captcha) updateMessage(vkeyOf(v), id, x => ({ ...x, captcha: r.captcha })); sys('Captcha solved.'); }
+  catch (e) { sys({ captcha_not_for_you: 'that captcha is for someone else', captcha_closed: 'that captcha is closed', captcha_failed: "that didn't pass, try again" }[e.message] || 'captcha failed: ' + e.message, 'err'); }
+}
+// pressing a bot's button
+async function pressPart(kind, id, key) {
+  const v = S.view, c = S.insts.get(v.origin);
+  try {
+    if (kind === 'comp') await api(c, `/servers/${encodeURIComponent(v.sid)}/interactions`, { method: 'POST', body: JSON.stringify({ type: 3, channel: v.cid, message: id, custom_id: key }) });
+    else { const r = await api(c, `/dynamic/messages/${encodeURIComponent(id)}/action`, { method: 'POST', body: JSON.stringify({ id: key }) }); const t = typeof r?.toast === 'string' ? r.toast : r?.toast?.text; if (t) sys(t); }
+  } catch (e) { sys({ bot_offline: 'that bot is offline', bot_timeout: "the bot didn't answer in time" }[e.message] || 'that did not work: ' + e.message, 'err'); }
 }
 
 // ───────────────────────── encrypted DM keys (/unlock) ─────────────────────────
@@ -1082,8 +1669,8 @@ function openKeys(note = '') {
     ${HC.hasRecovery() ? `<label>Recovery code<input id="k-rec" autocomplete="off" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XX"></label><div class="login-actions"><button class="kbtn alt" data-act="e2ee-rec">Use recovery code</button></div>` : ''}
     <div class="login-actions"><button class="kbtn alt" data-act="e2ee-link">Approve from another device</button><button class="kbtn alt" data-act="e2ee-close">Later</button></div>
     <div id="k-link"></div>`;
-  else if (st === 'none') html += `<p>Encrypted DMs are not set up for your account yet. Pick a PIN (6+ digits) or password (10+ characters). It locks a backup of your keys on Nookara, so you can read your DMs on other devices.</p>
-    <label>PIN or password<input id="k-new" type="password" autocomplete="new-password"></label><label>Type it again<input id="k-new2" type="password" autocomplete="new-password"></label>
+  else if (st === 'none') html += `<p>Encrypted DMs are not set up for your account yet. Pick a password of 10 or more characters. It locks a backup of your keys on Nookara, so you can read your DMs on other devices.</p>
+    <label>Password<input id="k-new" type="password" autocomplete="new-password"></label><label>Type it again<input id="k-new2" type="password" autocomplete="new-password"></label>
     <div class="login-actions"><button class="kbtn" data-act="e2ee-setup">Set up</button><button class="kbtn alt" data-act="e2ee-close">Later</button></div>`;
   else html += `<p>Still checking your keys with Nookara...</p><div class="login-actions"><button class="kbtn alt" data-act="e2ee-close">Close</button></div>`;
   box.innerHTML = html;
@@ -1100,12 +1687,12 @@ async function unlockWith(kind) {
     else if (kind === 'rec') { const v = val('k-rec'); if (!v) return; openKeys('Unlocking...'); await HC.unlockRecovery(v); }
     else if (kind === 'setup') {
       const a = $('k-new').value, b2 = $('k-new2').value;
-      const type = /^\d+$/.test(a) ? 'pin' : 'password';
+      const type = 'password'; // (PINs are no longer offered for new keys; old PIN accounts unlock with it as their password)
       if (a !== b2) { openKeys('Those two did not match.'); return; }
-      if (type === 'pin' ? a.length < 6 : a.length < 10) { openKeys('Use a PIN of 6+ digits or a password of 10+ characters.'); return; }
+      if (a.length < 10 || /^\d+$/.test(a)) { openKeys('Use a password of 10 or more characters (not only digits).'); return; }
       openKeys('Setting up... (this takes a few seconds)');
       const code = await HC.setup(type, a);
-      $('keys-body').innerHTML = `<div class="h">SAVE YOUR RECOVERY CODE</div><p>If you forget your ${type === 'pin' ? 'PIN' : 'password'}, this is the only other way to read your DMs. Write it down somewhere safe. It is shown only once.</p><pre class="code big">${esc(code)}</pre><div class="login-actions"><button class="kbtn" data-act="e2ee-close">I saved it</button></div>`;
+      $('keys-body').innerHTML = `<div class="h">SAVE YOUR RECOVERY CODE</div><p>If you forget your password, this is the only other way to read your DMs. Write it down somewhere safe. It is shown only once.</p><pre class="code big">${esc(code)}</pre><div class="login-actions"><button class="kbtn" data-act="e2ee-close">I saved it</button></div>`;
       afterUnlock(); return;
     } else if (kind === 'link') {
       linkReq?.cancel();
@@ -1117,8 +1704,8 @@ async function unlockWith(kind) {
   } catch (e) { openKeys(E2EE_ERR[e.message] || E2EE_ERR[e.data?.error] || 'That did not work: ' + e.message); }
 }
 function afterUnlock() {
-  for (const k of Object.keys(S.msgs)) if (k.startsWith('d|')) S.msgs[k] = null;
-  if (S.view.kind === 'dm') loadMessages(S.view);
+  for (const k of Object.keys(S.msgs)) if (k.startsWith('d|') || S.sdms.some(d => k === `c|${d.host_origin}|${d.channel}`)) S.msgs[k] = null;
+  if (S.view.kind === 'dm' || S.view.dm) loadMessages(S.view);
   loadDMs();
 }
 $('keydlg').addEventListener('keydown', e => {
@@ -1141,6 +1728,7 @@ function jumpItems() {
     for (const ch of textChannels(skey(c.origin, s.sid))) items.push({ label: `#${ch.name}`, sub: d?.server?.name || s.name || '', v: { kind: 'channel', origin: c.origin, sid: s.sid, cid: ch.cid } });
   }
   for (const d of S.dms) items.push({ label: `@${d.username}`, sub: 'direct', v: { kind: 'dm', user: d.username } });
+  for (const d of S.sdms) if (d.host_origin && d.channel) items.push({ label: `@${dmTitle(d)}`, sub: `direct · ${d.host}`, v: { kind: 'channel', origin: d.host_origin, sid: d.sid, cid: d.channel, dm: d.id } });
   return items;
 }
 let jumpSel = 0;
@@ -1162,10 +1750,10 @@ $('jump-input').addEventListener('keydown', e => {
   const list = jumpMatches();
   if (e.key === 'ArrowDown') { jumpSel++; renderJump(); e.preventDefault(); }
   else if (e.key === 'ArrowUp') { jumpSel--; renderJump(); e.preventDefault(); }
-  else if (e.key === 'Enter') { e.preventDefault(); const x = list[jumpSel]; const q = $('jump-input').value.trim(); closeJump(); if (x) go(x.v); else if (q) go({ kind: 'dm', user: q.replace(/^@/, '') }); }
+  else if (e.key === 'Enter') { e.preventDefault(); const x = list[jumpSel]; const q = $('jump-input').value.trim(); closeJump(); if (x) (x.v.dm ? openSdm(x.v.dm) : go(x.v)); else if (q) openDmWith(q); }
   else if (e.key === 'Escape') closeJump();
 });
-$('jump-list').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (!b) return; const x = jumpMatches()[+b.dataset.i]; closeJump(); if (x) go(x.v); });
+$('jump-list').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (!b) return; const x = jumpMatches()[+b.dataset.i]; closeJump(); if (x) (x.v.dm ? openSdm(x.v.dm) : go(x.v)); });
 $('jump').addEventListener('click', e => { if (e.target === $('jump')) closeJump(); });
 
 // ───────────────────────── input + clicks ─────────────────────────
@@ -1311,6 +1899,14 @@ const fileKind = f => (/^image\/gif$/.test(f.type) ? 'gif' : /^image\//.test(f.t
 // one file -> where it lives now: the Ember server for a channel, Nookara's temporary storage for a DM (encrypted first when they have keys)
 async function uploadOne(v, file) {
   const fd = new FormData();
+  if (v.dm && HC.status() === 'ready') { // a homeserver DM: encrypted here, the host keeps bytes it can't open
+    const c = S.insts.get(v.origin), { upload, key, iv } = await HC.sealFile(file);
+    fd.append('file', upload);
+    const d = await api(c, `/media/upload?sid=${encodeURIComponent(v.sid)}&cid=${encodeURIComponent(v.cid)}&sealed=1`, { method: 'POST', body: fd });
+    const url = iconOf(c.origin, d.url);
+    if (!url) throw new Error('upload_failed');
+    return { url: HC.fileLink(url, { key, iv, name: file.name, mime: file.type }), enc: true, type: fileKind(file), name: file.name, size: file.size };
+  }
   if (v.kind === 'channel') {
     fd.append('file', file);
     const d = await api(S.insts.get(v.origin), `/media/upload?sid=${encodeURIComponent(v.sid)}&cid=${encodeURIComponent(v.cid)}`, { method: 'POST', body: fd });
@@ -1399,6 +1995,7 @@ $('prompt').addEventListener('submit', e => {
   if (!text && !staged.length) return;
   if (text.startsWith('/') && !text.startsWith('//') && !staged.length) { input.value = ''; autosize(); command(text); return; }
   if (S.view.kind === 'home') { sys('pick a channel or DM first (Ctrl+K)', 'err'); return; }
+  if (S.view.kind === 'forum') { sys('open a post to write in it, or start one with /post', 'err'); return; }
   if (text.length > 4000) { sys('messages can be at most 4000 characters', 'err'); return; }
   input.value = ''; autosize();
   const body = text.startsWith('//') ? text.slice(1) : text;
@@ -1412,16 +2009,32 @@ document.addEventListener('click', e => {
   else if (a === 'server') {
     const k = skey(b.dataset.o, b.dataset.s);
     const last = store.get('hammichat_lastch:' + k);
-    const ch = textChannels(k).find(x => x.cid === last) || textChannels(k)[0];
+    const ch = (S.detail[k]?.channels || []).find(x => x.cid === last && !x.forum) || textChannels(k)[0];
+    const forum = !ch && (S.detail[k]?.channels || []).find(x => x.type === 'forum');
     if (ch) go({ kind: 'channel', origin: b.dataset.o, sid: b.dataset.s, cid: ch.cid });
+    else if (forum) go({ kind: 'forum', origin: b.dataset.o, sid: b.dataset.s, cid: forum.cid });
   }
-  else if (a === 'dm' && b.dataset.u && b.dataset.u !== S.me) go({ kind: 'dm', user: b.dataset.u });
+  else if (a === 'dm' && b.dataset.u && b.dataset.u !== S.me) { if (!$('friends').hidden) closeFriends(); openDmWith(b.dataset.u); }
+  else if (a === 'sdm') openSdm(b.dataset.id);
+  else if (a === 'friends') { closeDrawers(); openFriends(); }
+  else if (a === 'sdm-leave') leaveSdm(b.dataset.id);
+  else if (a === 'forum') go({ kind: 'forum', origin: b.dataset.o, sid: b.dataset.s, cid: b.dataset.c });
+  else if (a === 'newpost') { const v = S.view; if (v.kind === 'forum') newPost(v); }
+  else if (a === 'olderposts') loadPosts(S.view, true);
+  else if (/^(fr|far|dmr)-/.test(a) && a !== 'fr-close') friendAct(a, b.dataset);
+  else if (a === 'fr-close') closeFriends();
+  else if (a === 'vote') vote(b.dataset.id, Number(b.dataset.a));
+  else if (a === 'pollend') { const v = S.view; api(S.insts.get(v.origin), `/messages/${encodeURIComponent(b.dataset.id)}/poll/end`, { method: 'POST', body: '{}' }).catch(e => sys('could not end it: ' + e.message, 'err')); }
+  else if (a === 'captcha') solveCaptcha(b.dataset.id);
+  else if (a === 'comp' || a === 'uibtn') { b.disabled = true; pressPart(a, b.dataset.id, a === 'comp' ? b.dataset.cid : b.dataset.uid).finally(() => { b.disabled = false; }); }
+  else if (a === 'gift') { const code = b.dataset.code; ask({ title: 'nookara pro gift', tag: 'gift', text: 'Claim this gift for your Nookara account?', input: false, ok: 'claim' }).then(async y => { if (!y) return; try { await nk(`/gifts/${encodeURIComponent(code)}/redeem`, { method: 'POST', body: '{}' }); gifts[code] = undefined; sys('Claimed! Nookara Pro is on your account.'); renderLog(); } catch (e) { sys({ already_redeemed: 'someone already claimed it', already_redeemed_by_you: 'you already claimed it', gift_revoked: 'this gift no longer works', not_found: "that gift link doesn't work" }[e.message] || 'could not claim it: ' + e.message, 'err'); } }); }
+  else if (a === 'jumpdown') { const l = $('log'); l.scrollTop = l.scrollHeight; S.below = 0; drawJumpDown(); }
   else if (a === 'add') ask({ title: 'add server', tag: 'ember', text: 'Ember server address', hint: 'a homeserver like chat.example.com, a server address like camp@chat.example.com, or an invite link', placeholder: 'server address', ok: 'add', check: v => (normOrigin(v.replace(/^[^@/]*@/, '')) ? '' : "that doesn't look like a server address") }).then(async v => { if (!v) return; if (/^https:\/\/[^/]+\/i\//.test(v)) { joinInvite(v); return; } const o = normOrigin(v.replace(/^[^@/]*@/, '')); if (o) addServer(await homeOf(o)); });
   else if (a === 'srvlogin') { const c = S.insts.get(b.dataset.o); if (c) localLogin(c); }
-  else if (a === 'newdm') ask({ title: 'new message', tag: 'dm', text: 'Who do you want to message?', hint: 'their Nookara username', placeholder: 'username', ok: 'open', check: v => (/^@?[A-Za-z0-9_.-]{1,32}$/.test(v) ? '' : 'usernames are letters, numbers, dots, dashes and underscores') }).then(v => { if (v) go({ kind: 'dm', user: v.replace(/^@/, '') }); });
+  else if (a === 'newdm') ask({ title: 'new message', tag: 'dm', text: 'Who do you want to message?', hint: 'a Nookara username, or name@homeserver for someone on another Ember homeserver', placeholder: 'username', ok: 'open', check: v => (/^@?[A-Za-z0-9_.-]{1,32}([@~][a-z0-9.-]+(:\d+)?)?$/i.test(v) ? '' : 'that is not a username (name, or name@homeserver)') }).then(v => { if (v) openDmWith(v); });
   else if (a === 'older') loadMessages(S.view, true);
   else if (a === 'noreply') setReply(null);
-  else if (a === 'reply') { const m = findMsg(b.dataset.id); if (m) setReply({ id: m.id, who: m.author?.username || '?', text: m.body || '' }); }
+  else if (a === 'reply') { const m = findMsg(b.dataset.id); if (m) setReply({ id: m.id, who: m.author?.display_name || m.author?.username || '?', text: m.body || (m.attachments?.length || m.encFiles?.length ? 'Attachment' : '') }); }
   else if (a === 'edit') { const m = findMsg(b.dataset.id); if (m) { S.editing = { id: m.id, vkey: vkeyOf(S.view) }; input.value = m.body || ''; setPromptLabel(); autosize(); input.focus(); } }
   else if (a === 'del') deleteMsg(b.dataset.id);
   else if (a === 'efile') {
@@ -1448,9 +2061,17 @@ document.addEventListener('keydown', e => {
     const list = jumpItems().map(x => x.v);
     const i = list.findIndex(v => vkeyOf(v) === vkeyOf(S.view));
     const next = list[(i + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length];
-    if (next) go(next);
+    if (next) (next.dm ? openSdm(next.dm) : go(next));
   }
+  // typing a letter while nothing has focus puts it in the message box (not shortcuts, not while a window is open)
+  else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest?.('input, textarea, select, [contenteditable]') && [...document.querySelectorAll('.overlay, .sheet')].every(o => o.hidden)) input.focus();
 });
+$('log').addEventListener('scroll', drawJumpDown);
+$('btn-friends').addEventListener('click', openFriends);
+$('friends').addEventListener('click', e => { if (e.target.id === 'friends') closeFriends(); });
+$('friends').addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); closeFriends(); } });
+$('cap-close').addEventListener('click', () => capDone?.(null));
+$('cap').addEventListener('keydown', e => { if (e.key === 'Escape') capDone?.(null); });
 $('log').addEventListener('scroll', () => { if ($('log').scrollTop < 40 && S.msgs[vkeyOf(S.view)]?.hasMore) loadMessages(S.view, true); });
 
 // phone drawers
@@ -1549,11 +2170,12 @@ async function start() {
   store.set(LS.user, S.me);
   HC.use(nk);
   HC.onChange(st => { renderStatus(); if (st === 'locked' || st === 'none') { if (S.view.kind === 'dm') e2eeHint(); } });
-  HC.init().then(st => { if (st === 'ready') afterUnlock(); });
+  HC.init().then(st => { if (st === 'ready') afterUnlock(); if (!HC.myStable()) findMyId(); });
   HC.setupSigning(S.session).then(st => { if (st === 'no_scope' && S.session) sys('Message signing is off: sign out and back in to give Hammi Chat the new "Sign Messages" permission.'); else if (st === 'unsupported') sys('This browser cannot sign messages (no Ed25519). Messages go out unsigned.'); });
   render();
   openHome();
   loadDMs();
+  findMyId().then(loadSocial);
   const d = await nk('/bonfire/instances').catch(e => { sys('could not load your server list: ' + e.message, 'err'); return null; });
   const urls = (d?.instances || []).map(x => normOrigin(typeof x === 'string' ? x : x.url)).filter(Boolean);
   for (const o of urls) addInstance(o);
@@ -1569,9 +2191,12 @@ function demoData() {
   const t0 = Date.now() - 14 * 60000;
   const mk = (i, who, body, extra = {}) => ({ id: 'd' + i, channel: 'general', created_at: t0 + i * 120000, author: { id: who, username: who }, body, ...extra });
   return {
-    servers: [{ sid: 'hc', name: 'hammi.ca hangout' }, { sid: 'px', name: 'Pixel Wall' }, { sid: 'ls', name: 'Loopsprout jams' }],
+    servers: [{ sid: 'hc', name: 'hammi.ca hangout', icon_url: location.origin + '/img/logo/hammi-icon.svg' }, { sid: 'px', name: 'Pixel Wall' }, { sid: 'ls', name: 'Loopsprout jams' }],
     channels: {
-      hc: [{ cid: 'general', name: 'general' }, { cid: 'whats-new', name: 'whats-new', unread: true }, { cid: 'game-ideas', name: 'game-ideas' }, { cid: 'art', name: 'art-and-sprites', unread: true }, { cid: 'bugs', name: 'bug-reports' }, { cid: 'lounge', name: 'Lounge', type: 'voice', category: 'Voice' }],
+      hc: [{ cid: 'general', name: 'general' }, { cid: 'whats-new', name: 'whats-new', unread: true }, { cid: 'game-ideas', name: 'game-ideas', type: 'forum', config: { tags: [{ id: 't1', name: 'game' }, { id: 't2', name: 'tool' }] } },
+        { cid: 'p1', name: 'A rhythm game in Loopsprout?', type: 'text', forum: 'game-ideas', post: { by: { username: 'nova' }, count: 12, pinned: true, tags: [{ id: 't1', name: 'game' }], active_at: t0 + 600000 } },
+        { cid: 'p2', name: 'Pixel Wall timelapse export', type: 'text', forum: 'game-ideas', unread: true, post: { by: { username: 'mothwing' }, count: 4, tags: [{ id: 't2', name: 'tool' }], active_at: t0 + 300000 } },
+        { cid: 'p3', name: 'Orbit Climb level editor', type: 'text', forum: 'game-ideas', post: { by: { username: 'starbyte' }, count: 1, active_at: t0 - 86400000 } }, { cid: 'art', name: 'art-and-sprites', unread: true }, { cid: 'bugs', name: 'bug-reports' }, { cid: 'lounge', name: 'Lounge', type: 'voice', category: 'Voice' }],
       px: [{ cid: 'px-general', name: 'general' }, { cid: 'px-art', name: 'pixel-art' }],
       ls: [{ cid: 'ls-general', name: 'general' }, { cid: 'ls-share', name: 'share-your-loops', unread: true }],
     },
@@ -1583,7 +2208,10 @@ function demoData() {
       mk(4, 'pixelfox', 'made new sprites for Loose Thread, tell me what you think', { attachments: [{ url: 'https://hammi.ca/img/', name: 'sprites.png', size: 43008 }], reactions: [{ emoji: '✨', count: 4 }, { emoji: '🧵', count: 2, me: true }] }),
       mk(5, 'mothwing', 'the moth one is my favourite obviously'),
       mk(6, 'Dipish', 'these are great, I will put them in tonight. also working on a new chat client for this server :)', { reactions: [{ emoji: '👀', count: 3 }] }),
-      mk(7, 'starbyte', '@Dipish is this the new look? try `/help` in it'),
+      mk(7, 'starbyte', '@Dipish is this the new look? try `/help` in it', { author: { id: 'starbyte', username: 'starbyte', server_tag: { id: 'hc', tag: 'HAMMI', icon_url: location.origin + '/img/logo/hammi-icon.svg' } } }),
+      mk(8, 'nova', 'What should the next hammi.ca thing be?', { poll: { answers: [{ id: 1, text: 'A rhythm game', votes: 5 }, { id: 2, text: 'More Pixel Wall tools', votes: 3 }, { id: 3, text: 'Orbit Climb levels', votes: 2 }], voters: 10, multiple: false, anonymous: false, ends_at: Date.now() + 5 * 3600000, closed_at: null, mine: [1] } }),
+      mk(9, 'helperbot', 'Welcome! Press the box to get in, then pick a role.', { author: { id: 'b:1', username: 'helperbot', bot: true }, captcha: { user: null, ends_at: null, closed_at: null, outcome: null, solved: 14, mine: false }, components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Games', custom_id: 'r1' }, { type: 2, style: 2, label: 'Art', custom_id: 'r2' }, { type: 2, style: 5, label: 'Rules', url: 'https://hammi.ca/' }] }] }),
+      mk(10, 'pixelfox', 'that shortcut is wild', { reply_to: { id: 'gone', author: { username: 'nova' }, body: '', gone: true } }),
     ],
   };
 }
@@ -1594,7 +2222,12 @@ function demoApi(c, path) {
   if (m) return { server: D.servers.find(s => s.sid === m[1]), categories: ['Voice'], channels: D.channels[m[1]] || [] };
   m = /^\/servers\/([^/]+)\/members$/.exec(path);
   if (m) return { members: [{ username: 'Dipish', owner: true, online: true }, { username: 'nova', moderator: true, online: true }, { username: 'pixelfox', online: true }, { username: 'starbyte', online: true }, { username: 'helperbot', bot: true, online: true }, { username: 'mothwing', online: false }, { username: 'quietcomet', online: false }, { username: 'lumen', online: false }] };
+  if (/\/posts/.test(path)) return { posts: [], more: false };
   m = /^\/channels\/([^/?]+)\/messages/.exec(path);
+  if (m && m[1] === 'farchan') return { messages: [
+    { id: 'f1', channel: 'farchan', created_at: Date.now() - 50 * 60000, author: { id: 'l:4@chat.camp.example', username: 'robin@chat.camp.example', display_name: 'Robin', remote: true }, body: 'hi from my own homeserver! this DM lives on chat.camp.example, end-to-end encrypted' },
+    { id: 'f2', channel: 'farchan', created_at: Date.now() - 48 * 60000, author: { id: 'Dipish', username: 'Dipish' }, body: 'it works from Hammi Chat too :)' },
+  ], has_more: false };
   if (m) return { messages: m[1] === 'general' ? D.messages : [{ id: 'x' + m[1], channel: m[1], created_at: Date.now() - 3600000, author: { username: 'nova' }, body: 'this is a demo channel. sign in with Nookara to see real servers.' }], has_more: false };
   return {};
 }
@@ -1611,6 +2244,11 @@ function startDemo() {
   const c = { origin: DEMO_ORIGIN, info: { name: 'demo' }, session: 'demo', user: { id: 'Dipish', username: 'Dipish' }, ws: null, status: 'open', servers: [], retry: 0, acks: new Map() };
   S.insts.set(DEMO_ORIGIN, c);
   S.dms = [{ username: 'nova', online: true }, { username: 'pixelfox', online: true, unread: 1 }, { username: 'mothwing' }];
+  HC.setMyStable('v:1@nookara.cc');
+  S.sdms = [{ id: 'dfar@chat.camp.example', host: 'chat.camp.example', host_origin: DEMO_ORIGIN, group: false, name: null, sid: 'fardm', channel: 'farchan', updated_at: Date.now(), unread: 1, mention: false, members: [{ id: 'v:1@nookara.cc', handle: 'Dipish@nookara.cc', display_name: 'Dipish' }, { id: 'l:4@chat.camp.example', handle: 'robin@chat.camp.example', display_name: 'Robin' }] }];
+  S.farPresence['l:4@chat.camp.example'] = 'online';
+  S.nkf = { friends: [{ friend_username: 'nova' }, { friend_username: 'mothwing' }], incoming: [{ id: 1, from_username: 'lumen' }], outgoing: [] };
+  S.far = { friends: [{ id: 'l:4@chat.camp.example', handle: 'robin@chat.camp.example', display_name: 'Robin' }], incoming: [{ id: 'l:9@sketchy.example', handle: 'freegems@sketchy.example', display_name: 'FREE GEMS', message: 'click my link', flag: { type: 'scam', label: 'Potential scammer', domain: 'nookara.cc' } }], outgoing: [], blocked: [] };
   S.unread['d|pixelfox'] = true;
   loadServers(c).then(() => {
     go({ kind: 'channel', origin: DEMO_ORIGIN, sid: 'hc', cid: 'general' }, { save: false });

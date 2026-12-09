@@ -225,16 +225,20 @@ const forgetBundle = u => { bundles.delete(String(u).toLowerCase()); };
 const readers = b => [{ kid: b.kid, enc_pub: b.enc_pub }, ...(b.clients?.list || []).filter(c => !c.revoked_at).map(c => ({ kid: c.kid, enc_pub: c.enc_pub }))];
 
 // ───────── sealing and opening DMs ─────────
-async function encryptFor(fromId, toId, recipients, payload, editOf = 0) {
+// ctx: { v: 1, from, to } (a Nookara DM, user ids) or { v: 2, dm, from } (a DM a homeserver hosts: its id and the sender's stable id)
+const aadOf = c => te.encode(c.v === 2 ? `nke1|2|${c.dm}|${c.from}` : `nke1|${c.from}|${c.to}`);
+const sigOf = (c, editOf, iv, ct, commit) => (c.v === 2 ? te.encode(`nke1 sig|2|${c.dm}|${c.from}|${editOf || 0}|${iv}|${ct}|${commit}`) : sigText(c.from, c.to, editOf, iv, ct, commit));
+async function encryptWith(ctx, recipients, payload, editOf = 0) {
   const k = rnd(32), iv = rnd(12);
   const key = await subtle.importKey('raw', k, 'AES-GCM', false, ['encrypt']);
-  const ct = b64(await subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aad(fromId, toId) }, key, te.encode(JSON.stringify({ ...payload, n: b64(rnd(8)) }))));
+  const ct = b64(await subtle.encrypt({ name: 'AES-GCM', iv, additionalData: aadOf(ctx) }, key, te.encode(JSON.stringify({ ...payload, n: b64(rnd(8)), ...(ctx.v === 2 ? { ts: Date.now() } : {}) }))));
   const ivS = b64(iv), commit = await commitOf(k);
   const wraps = {};
   for (const r of recipients) wraps[r.kid] = await seal(k, r.enc_pub, r.kid);
-  const sig = b64(await subtle.sign(SIGALG, keys.sigPriv, sigText(fromId, toId, editOf, ivS, ct, commit)));
-  return { v: 1, ct, iv: ivS, commit, sig, signer: keys.kid, wraps };
+  const sig = b64(await subtle.sign(SIGALG, keys.sigPriv, sigOf(ctx, editOf, ivS, ct, commit)));
+  return { v: ctx.v, ct, iv: ivS, commit, sig, signer: keys.kid, wraps };
 }
+const encryptFor = (fromId, toId, recipients, payload, editOf = 0) => encryptWith({ v: 1, from: fromId, to: toId }, recipients, payload, editOf);
 // -> enc, or throws no_keys (they haven't set up encrypted DMs) / e2ee_locked
 async function sealDm(username, text, quote = null) {
   if (!keys) throw new Error('e2ee_locked');
@@ -291,6 +295,100 @@ async function dmSignature(m) {
   if (r !== 'valid') r = await check(await bundleFor(sender, true).catch(() => null)); // they may have linked something since
   return r;
 }
+// ───────── DMs hosted by a homeserver (Ember protocol v2, §4d): envelope v: 2, sealed to every member's keys ─────────
+// People are named by stable ids ('l:5@a.example', 'v:5@nookara.cc'); their key documents come through Nookara's
+// /api/v2/social/keys/<id>. What counts is what the account key itself signed, so a homeserver can't slip a reader in.
+const normId = id => { const s = String(id ?? ''), at = s.lastIndexOf('@'); return at > 0 && at < s.length - 1 ? `${s.slice(0, at)}@${s.slice(at + 1).toLowerCase()}` : s; };
+const ownerOk = (id, owner) => { const at = id.lastIndexOf('@'), name = at > 0 ? id.slice(0, at) : id; return typeof owner === 'string' && !!owner && (owner === id || normId(owner) === id || (/^\d+$/.test(owner) && name === `v:${owner}`)); };
+let myStable = null; // my own stable id, as Nookara names it (set by the app)
+const docs = new Map(), docsInflight = new Map();
+function docBundle(rawId, fresh = false) {
+  const id = normId(rawId), hit = docs.get(id);
+  const ttl = hit?.b ? 600e3 : hit?.none ? 120e3 : 30e3;
+  if (hit && Date.now() - hit.at < (fresh ? 5000 : ttl)) return hit.err ? Promise.reject(hit.err) : Promise.resolve(hit);
+  if (!docsInflight.has(id)) docsInflight.set(id, fetchDoc(id, fresh).finally(() => docsInflight.delete(id)));
+  return docsInflight.get(id);
+}
+async function fetchDoc(id, fresh) {
+  const fail = e => { docs.set(id, { at: Date.now(), err: e }); return e; };
+  let doc;
+  try { doc = await nk(`/api/v2/social/keys/${encodeURIComponent(id)}${fresh ? '?fresh=1' : ''}`); } catch (e) {
+    if (e && e.status === 404) { const v = { at: Date.now(), none: true }; docs.set(id, v); return v; }
+    throw fail(e);
+  }
+  if (!doc || normId(doc.id) !== id) throw fail(new Error('bad_key_list'));
+  if (doc.format !== 'nke1' || !Array.isArray(doc.keys) || !doc.keys.length) { const v = { at: Date.now(), none: true }; docs.set(id, v); return v; }
+  const acc = doc.keys.filter(k => k?.kind === 'account');
+  const a = acc[0];
+  if (acc.length !== 1 || a.alg !== 'p256' || !ownerOk(id, doc.owner) || (await kidOf(a.enc_public_key).catch(() => '')) !== a.kid) throw fail(new Error('bad_key_list'));
+  const clients = doc.clients && Array.isArray(doc.clients.list) ? { seq: Number(doc.clients.seq || 0), list: doc.clients.list } : { seq: 0, list: [] };
+  if (clients.list.length && !(await verifyClients(doc.owner, a.kid, clients, doc.clients_sig, a.public_key))) throw fail(new Error('bad_key_list'));
+  for (const c of clients.list) if (!c.revoked_at && (await kidOf(c.enc_pub).catch(() => '')) !== c.kid) throw fail(new Error('bad_key_list'));
+  const fp = await fingerprint(a.enc_public_key, a.public_key);
+  let changedKey = false;
+  if (me && id !== myStable) { // trust on first use, per account: a new key is said, an older client list is refused
+    const pid = `${me.id}:${id}`, pin = await idb('pins', 'readonly', s => s.get(pid)).catch(() => null);
+    if (pin && pin.fp === fp && pin.seq > clients.seq) throw fail(new Error('bad_key_list'));
+    changedKey = !!pin && pin.fp !== fp;
+    await idb('pins', 'readwrite', s => s.put({ id: pid, fp, seq: clients.seq })).catch(() => {});
+  }
+  const v = { at: Date.now(), b: { id, owner: doc.owner, kid: a.kid, enc_pub: a.enc_public_key, sig_pub: a.public_key, clients, past: Array.isArray(doc.past) ? doc.past.slice(0, 20) : [], fp }, changedKey };
+  docs.set(id, v);
+  return v;
+}
+const memberIds = dm => [...new Set((dm?.members || []).map(m => normId(m.id)).filter(Boolean))];
+const bundleOfMember = (id, fresh) => (id === myStable ? bundleFor(me.username, fresh) : docBundle(id, fresh));
+// -> the envelope; throws e2ee_locked, not_a_member, dm_members_changed, or no_keys with .missing = the members who have none
+async function sealHs(dm, text, quote = null, editOf = 0, fresh = false) {
+  if (!keys || !myStable) throw new Error('e2ee_locked');
+  const ids = memberIds(dm);
+  if (!ids.includes(myStable)) throw new Error('not_a_member');
+  if (!dm.group && ids.length > 2) throw new Error('dm_members_changed'); // a two-person DM is sealed to exactly two people
+  const missing = [], recipients = [];
+  for (const id of ids) {
+    const v = await bundleOfMember(id, fresh);
+    if (v.none) { if (id === myStable) throw new Error('e2ee_locked'); missing.push(id); } else recipients.push(...readers(v.b));
+  }
+  if (missing.length) throw Object.assign(new Error('no_keys'), { missing });
+  return encryptWith({ v: 2, dm: normId(dm.id), from: myStable }, recipients, { t: text, ...(quote ? { r: quote } : {}) }, editOf);
+}
+// a message from a DM's host -> { state: 'plain' | 'open' | 'locked' | 'failed', text, files, quote, signature }
+async function openHs(m, dm, from) {
+  const e = m?.enc;
+  if (!e) return { state: 'plain' };
+  if (!keys) return { state: 'locked' };
+  const ck = `2:${dm.id}:${m.id}:${String(e.ct).slice(0, 44)}`;
+  if (openedCache.has(ck)) return openedCache.get(ck);
+  const ctx = { v: 2, dm: normId(dm.id), from: normId(from) };
+  let out;
+  try {
+    const w = Number(e.v) === 2 && from ? e.wraps?.[keys.kid] : null;
+    const k = w ? await unseal(w, keys.encPriv, keys.kid).catch(() => null) : null;
+    if (!k || (await commitOf(k)) !== e.commit) out = { state: 'failed' };
+    else {
+      const key = await subtle.importKey('raw', k, 'AES-GCM', false, ['decrypt']);
+      const p = JSON.parse(td.decode(await subtle.decrypt({ name: 'AES-GCM', iv: unb64(e.iv), additionalData: aadOf(ctx) }, key, unb64(e.ct))));
+      const lines = String(p.t ?? '').split('\n');
+      out = { state: 'open', text: lines.filter(l => !LINK.test(l.trim())).join('\n').trimEnd(), files: lines.filter(l => LINK.test(l.trim())).map(l => l.trim()), quote: p.r || null, signature: await hsSignature(m, ctx) };
+    }
+  } catch { out = { state: 'failed' }; }
+  if (out.state === 'open') { openedCache.set(ck, out); if (openedCache.size > 4000) openedCache.delete(openedCache.keys().next().value); }
+  return out;
+}
+async function hsSignature(m, ctx) {
+  const e = m.enc;
+  if (!e.sig) return 'none';
+  const check = async v => {
+    const b = v?.b; if (!b) return 'unknown';
+    const pub = b.kid === e.signer ? b.sig_pub : (b.clients?.list || []).find(c => c.kid === e.signer)?.sig_pub || (b.past || []).find(p => p.kid === e.signer)?.sig_pub;
+    if (!pub) return 'unknown';
+    try { return (await subtle.verify(SIGALG, await subtle.importKey('raw', unb64(pub), P256.ECDSA, false, ['verify']), unb64(e.sig), sigOf(ctx, m.edited_at ? m.id : 0, e.iv, e.ct, e.commit))) ? 'valid' : 'invalid'; } catch { return 'invalid'; }
+  };
+  let r = await check(await bundleOfMember(ctx.from, false).catch(() => null));
+  if (r !== 'valid') r = await check(await bundleOfMember(ctx.from, true).catch(() => null));
+  return r;
+}
+
 // a file -> its encrypted copy to upload, plus the key that travels inside the encrypted message (same format as the reference client)
 async function sealFile(file) {
   const k = rnd(32), iv = rnd(12);
@@ -409,7 +507,7 @@ window.HammiCrypto = {
   use: fn => { nk = fn; },
   onChange: fn => { subs.add(fn); return () => subs.delete(fn); },
   status, init, forget, setup, unlockPasscode, unlockRecovery, startLink, passcodeType: () => info?.passcode?.type || null, hasRecovery: () => !!info?.recovery,
-  bundleFor, forgetBundle, sealDm, sealEdit, openDm, openFile, parseFileLink, sealFile, fileLink, myId: () => me?.id,
+  bundleFor, forgetBundle, sealDm, sealEdit, openDm, sealHs, openHs, docBundle, normId, myKid: () => keys?.kid || null, setMyStable: id => { myStable = id ? normId(id) : null; }, myStable: () => myStable, forgetDoc: id => docs.delete(normId(id)), openFile, parseFileLink, sealFile, fileLink, myId: () => me?.id,
   setupSigning, signMessage, canSign: () => !!signer, signState: () => signState, checkMessage, noteClock,
   _test: { setKeys: (k, m) => { keys = k; me = m; }, canonical, payloadOf, signedBytes, encryptFor, seal, unseal, commitOf, linkCodeOf, stretchRecovery, lockBlob, openBlob, b64, unb64, kidOf },
 };
