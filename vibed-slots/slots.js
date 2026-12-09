@@ -13,23 +13,27 @@
 
   // One reel per category. The strip holds the shuffled list three times so it can wrap forever.
   const reels = CATS.map((c) => {
-    const words = shuffle(c.words.slice()), L = words.length;
+    const words = shuffle([...new Set(c.words)]), L = words.length;
     const el = document.createElement('section');
     el.className = 'reel';
     el.innerHTML = `<div class="cap"><span>${c.label}</span><button class="hold" aria-pressed="false" title="Keep this word when spinning"><span class="led"></span>hold</button></div>` +
-      `<div class="window" aria-hidden="true"><ul class="strip">${[0, 1, 2].map(() => words.map((w) => `<li>${w}</li>`).join('')).join('')}</ul></div>`;
+      `<div class="window" aria-hidden="true"><ul class="strip">${'<li></li>'.repeat(6)}</ul></div>`;
     reelsEl.append(el);
-    const r = { words, L, el, strip: el.querySelector('.strip'), pos: rand(L), lock: false, a: null };
+    const strip = el.querySelector('.strip');
+    const r = { words, L, el, strip, lis: [...strip.children], base: null, pos: rand(L), lock: false, a: null };
     const hold = el.querySelector('.hold');
     hold.onclick = () => { if (busy) return; r.lock = !r.lock; el.classList.toggle('locked', r.lock); hold.setAttribute('aria-pressed', r.lock); };
     draw(r);
     return r;
   });
 
-  // Position is in word rows. Row `m` centred means the strip sits (L+m-1) rows up (window shows 3 rows).
+  // Position is in word rows. Only 6 rows exist in the DOM: they are re-labelled as the reel turns, so list size does not matter.
+  // Row i shows word (base-2+i); sliding the strip by the fractional part keeps the centre row exactly on `pos`.
   function draw(r, blur = 0) {
-    r.strip.style.transform = `translate3d(0,calc(var(--h) * ${1 - r.L - mod(r.pos, r.L)}),0)`;
-    r.strip.style.filter = blur > 0.4 ? `blur(${blur.toFixed(1)}px)` : '';
+    const base = Math.floor(r.pos), frac = r.pos - base;
+    if (base !== r.base) { r.base = base; r.lis.forEach((li, i) => (li.textContent = r.words[mod(base - 2 + i, r.L)])); }
+    r.strip.style.transform = `translate3d(0,calc(var(--h) * ${-1 - frac}),0)`;
+    r.strip.style.filter = blur > 0.4 ? `blur(${Math.min(blur, 5).toFixed(1)}px)` : '';
   }
   const word = (r) => r.words[mod(Math.round(r.pos), r.L)];
 
