@@ -93,6 +93,14 @@
       <label class="fld"><span>pronouns</span><input id="pf-pronouns" maxlength="40"></label>
       <label class="fld"><span>accent colour</span><span class="colrow"><input type="color" id="pf-color" value="#ff5a1f"><button type="button" class="clr" id="pf-color-clear">none</button></span></label>
     </div>
+    <div class="fld look"><span>name style <small>hover the preview to play the animation</small></span>
+      <div class="lookprev nk-play" id="pf-look-prev"></div>
+      <small class="sub">font</small><div class="fonts" id="pf-fonts"></div>
+      <small class="sub">hover animation</small><div class="chips" id="pf-fx"></div>
+      <small class="sub">gradient</small><div class="chips" id="pf-grad-on"></div>
+      <div class="grad" id="pf-grad" hidden><div class="gbar" id="pf-grad-bar"></div><div class="chips" id="pf-stops"></div><label class="angle"><span>angle</span><input type="range" id="pf-angle" min="0" max="359"><b id="pf-angle-v"></b></label><div class="chips" id="pf-presets"></div><small class="sub">older apps show the first colour</small></div>
+      <small class="sub">video background</small><div class="vidrow"><span id="pf-video-st"></span><button type="button" class="k black sm" id="pf-video-up">upload</button><button type="button" class="k black sm" id="pf-video-rm">remove</button><input type="file" id="pf-video-file" accept="video/mp4,video/webm,video/quicktime,video/x-matroska,image/gif" hidden></div>
+    </div>
     <label class="fld"><span>bio <small id="pf-bio-n"></small></span><textarea id="pf-bio" rows="3"></textarea></label>
     <label class="fld"><span>website</span><input id="pf-web" placeholder="https://"></label>
     <div class="fld"><span>status</span><div class="opts" id="pf-status"><div class="sk"><span class="led"></span><button type="button" class="k black" data-st="online">on</button></div><div class="sk"><span class="led"></span><button type="button" class="k black" data-st="idle">idle</button></div><div class="sk"><span class="led"></span><button type="button" class="k black" data-st="dnd">dnd</button></div><div class="sk"><span class="led"></span><button type="button" class="k black" data-st="invisible">hide</button></div></div></div>

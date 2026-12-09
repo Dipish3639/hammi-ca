@@ -58,6 +58,7 @@ const S = {
   nkf: { friends: [], incoming: [], outgoing: [] },              // Nookara friends (/friends, /friends/requests)
   farPresence: {},           // stable id -> status, for friends on other homeservers
   dmReq: {},
+  faces: {},                 // Nookara id -> their public face with name look (null: none)
   dyn: {},                   // origin|cid -> a dynamic channel's view, plugin, logs
   cmds: {},                  // origin|sid -> the bots' slash commands                 // lower-case username -> a message request between us: { incoming, id } | { outgoing, left }
 };
@@ -1043,7 +1044,7 @@ function renderRight() {
       const role = m => (m.owner || m.is_owner ? 'owner' : m.admin || m.is_admin ? 'admin' : m.moderator || m.is_mod ? 'mod' : m.bot ? 'bot' : '');
       const hasPresence = mem.some(m => 'online' in m || m.presence || m.status);
       const on = hasPresence ? mem.filter(isOnline) : mem, off = hasPresence ? mem.filter(m => !isOnline(m)) : [];
-      const row = (m, lit) => { const act = presenceOf(m.username)?.activity?.name || presenceOf(m.username)?.custom_status || ''; return `<button class="row mrow" data-act="dm" data-u="${esc(m.remote || String(m.username).includes('@') ? m.handle || m.username : m.username)}" title="Message ${esc(m.username)}"><span class="led${lit ? ' on' : ''}"></span><span class="who2"><span>${esc(name(m))} ${tagChip(m)}${role(m) ? `<small class="role">${role(m)}</small>` : ''}</span>${flagChip(m.flag)}${act && lit ? `<small>${esc(String(act).slice(0, 40))}</small>` : ''}</span></button>`; };
+      const row = (m, lit) => { const act = presenceOf(m.username)?.activity?.name || presenceOf(m.username)?.custom_status || ''; return `<button class="row mrow" data-act="dm" data-u="${esc(m.remote || String(m.username).includes('@') ? m.handle || m.username : m.username)}" title="Message ${esc(m.username)}"><span class="led${lit ? ' on' : ''}"></span><span class="who2"><span>${nameHtml(m, name(m), m.color)} ${tagChip(m)}${role(m) ? `<small class="role">${role(m)}</small>` : ''}</span>${flagChip(m.flag)}${act && lit ? `<small>${esc(String(act).slice(0, 40))}</small>` : ''}</span></button>`; };
       out.push(`<h3 class="legend"><span class="ttl">${hasPresence ? 'online' : 'members'}</span><span class="line"></span><span class="n">${String(on.length).padStart(2, '0')}</span></h3>`);
       for (const m of on.slice(0, 300)) out.push(row(m, hasPresence));
       if (off.length) { out.push(`<div class="gap"></div><h3 class="legend"><span class="ttl">offline</span><span class="line"></span><span class="n">${String(off.length).padStart(2, '0')}</span></h3>`); for (const m of off.slice(0, 300)) out.push(row(m, false)); }
@@ -1271,7 +1272,7 @@ function renderLog(stick) {
     if (m.failed) tx += ` <span class="ed">[not sent: ${esc(m.failed)}]</span>`;
     const tag = (m.author?.bot ? '<span class="tag">bot</span>' : m.author?.webhook ? '<span class="tag">hook</span>' : m.author?.system ? '<span class="tag">server</span>' : '') + tagChip(m.author);
     const acts = m.pending || m.failed || m.ephemeral ? '' : `<span class="acts"><button data-act="reply" data-id="${esc(m.id)}" title="Reply">reply</button>${S.view.kind === 'channel' ? `<button data-act="react" data-id="${esc(m.id)}" title="React">+:)</button>` : ''}${mine ? `<button data-act="edit" data-id="${esc(m.id)}">edit</button><button data-act="del" data-id="${esc(m.id)}">del</button>` : ''}</span>`;
-    out.push(`<div class="l${mine ? ' self' : ''}${m.pending ? ' pending' : ''}${m.failed ? ' failed' : ''}${mention ? ' mention' : ''}" data-id="${esc(m.id)}"><span class="ts">${hhmm(m.created_at)}</span><button class="nk" data-act="dm" data-u="${esc(m.author?.remote ? m.author.handle || m.author.username || '' : m.author?.username || '')}" title="${esc(String(m.author?.handle || m.author?.username || '').replace('@', '~'))}">${esc(who)}</button><span class="tx">${tag}${tx}</span>${acts}</div>`);
+    out.push(`<div class="l${mine ? ' self' : ''}${m.pending ? ' pending' : ''}${m.failed ? ' failed' : ''}${mention ? ' mention' : ''}" data-id="${esc(m.id)}"><span class="ts">${hhmm(m.created_at)}</span><button class="nk" data-act="dm" data-u="${esc(m.author?.remote ? m.author.handle || m.author.username || '' : m.author?.username || '')}" title="${esc(String(m.author?.handle || m.author?.username || '').replace('@', '~'))}">${nameHtml(m.author, who, m.author?.color)}</button><span class="tx">${tag}${tx}</span>${acts}</div>`);
   }
   if (dyn?.plugin && !dyn.online) out.push(line('sys', `${esc(dyn.plugin.name)} is offline, so it won't see what you write now.${dyn.last_seen ? ` Last here ${esc(ago(dyn.last_seen))}.` : ''}`));
   setLog(log, out.join(''));
@@ -2214,7 +2215,7 @@ async function openProfile() {
   $('profile').hidden = false; $('prof-user').textContent = S.me || ''; profMsg('loading…');
   prof.media = {};
   let d;
-  try { d = S.demo ? { account: { username: S.me, display_name: 'Dipish' }, profile: { bio: 'I make hammi.ca and its games.', pronouns: '', website: 'https://hammi.ca', color: '#ff5a1f' } } : await nk('/account/me'); }
+  try { d = S.demo ? { account: { username: S.me, display_name: 'Dipish' }, profile: { bio: 'I make hammi.ca and its games.', pronouns: '', website: 'https://hammi.ca', color: '#ff5a1f', name_font: { name: 'Space Mono' }, name_effect: 'shimmer' }, pro: true } : await nk('/account/me'); }
   catch (e) { profMsg("Couldn't load your profile: " + (PROF_ERR[e.message] || e.message)); return; }
   const a = d.account || d.user || d, p = d.profile || {};
   prof.base = { display_name: a.display_name || '', bio: p.bio || '', pronouns: p.pronouns || '', website: p.website || '', color: p.color || '', pfp: p.pfp || '', banner: p.banner || '', bio_limit: p.bio_limit || a.bio_limit || d.bio_limit };
@@ -2222,7 +2223,12 @@ async function openProfile() {
   prof.color = /^#[0-9a-f]{6}$/i.test(prof.base.color) ? prof.base.color : null;
   prof.status = S.myStatus || 'online';
   $('pf-custom').value = S.myCustom || '';
-  drawPics(); drawStatus(); drawColor(); bioCount(); profMsg('');
+  const fn = p.name_font && typeof p.name_font === 'object' ? p.name_font.name : p.name_font;
+  prof.pro = !!(a.supporter || a.pro || d.pro || p.supporter);
+  prof.lookBase = { name_font: fn || null, name_effect: p.name_effect || null, color_gradient: p.color_gradient && !p.color_gradient.locked ? { angle: p.color_gradient.angle ?? 90, stops: [...p.color_gradient.stops] } : null };
+  prof.look = JSON.parse(JSON.stringify(prof.lookBase));
+  prof.video = p.video_bg || null; prof.videoBusy = false;
+  drawPics(); drawStatus(); drawColor(); bioCount(); drawLook(); profMsg('');
   $('pf-name').focus();
 }
 function closeProfile() { Object.values(prof.media).forEach(m => m?.preview && URL.revokeObjectURL(m.preview)); prof.media = {}; $('profile').hidden = true; }
@@ -2235,7 +2241,12 @@ async function saveProfile() {
     if (!S.demo) {
       const b = prof.base;
       const fields = { display_name: name || null, bio, pronouns: $('pf-pronouns').value.trim(), website: web, color: prof.color || null };
-      if (name !== b.display_name || bio !== b.bio || fields.pronouns !== b.pronouns || web !== b.website || (prof.color || '') !== (b.color || '')) await nk('/account/update', { method: 'PATCH', body: JSON.stringify(fields) });
+      const L = prof.look, LB = prof.lookBase, lookCh = {};
+      if (L.name_font !== LB.name_font) lookCh.name_font = L.name_font;
+      if (L.name_effect !== LB.name_effect) lookCh.name_effect = L.name_effect;
+      if (JSON.stringify(L.color_gradient) !== JSON.stringify(LB.color_gradient)) lookCh.color_gradient = L.color_gradient ? { angle: L.color_gradient.angle, stops: L.color_gradient.stops } : null;
+      if (lookCh.color_gradient) fields.color = lookCh.color_gradient.stops[0]; // (older apps show the first colour)
+      if (Object.keys(lookCh).length || name !== b.display_name || bio !== b.bio || fields.pronouns !== b.pronouns || web !== b.website || (fields.color || '') !== (b.color || '')) await nk('/account/update', { method: 'PATCH', body: JSON.stringify({ ...fields, ...lookCh }) });
       for (const t of ['pfp', 'banner']) {
         const m = prof.media[t]; if (!m) continue;
         if (m === 'remove') await nk(`/media/${t}`, { method: 'DELETE' });
@@ -2266,6 +2277,134 @@ $('prof-file').addEventListener('change', e => {
   if (!/^image\/(png|jpeg|gif|webp)$/.test(f.type)) { profMsg('Pick a PNG, JPG, GIF or WebP picture.'); return; }
   if (f.size > 10 * 1048576) { profMsg(PROF_ERR.file_too_large); return; }
   prof.media[prof.picFor] = { file: f, preview: URL.createObjectURL(f) }; drawPics(); profMsg('');
+});
+
+// ───────────────────────── name looks: a Nookara account's name font, gradient (Pro) and hover animation ─────────────────────────
+// Fonts only ever load from Nookara's own hosts. Names on Ember servers get their look from Nookara (/chat/identities).
+const NAME_FONTS = { // name -> [file, size against a normal name, weight]
+  'Fredoka': ['fredoka', 1.0, 600], 'Comfortaa': ['comfortaa', 0.98, 700], 'Space Mono': ['space-mono', 0.92, 700],
+  'Pacifico': ['pacifico', 0.92, 400], 'Press Start 2P': ['press-start-2p', 0.62, 400], 'Orbitron': ['orbitron', 0.9, 700],
+  'Righteous': ['righteous', 1.0, 400], 'Bungee': ['bungee', 0.86, 400], 'Caveat': ['caveat', 1.25, 700], 'Lobster': ['lobster', 1.02, 400],
+  'Silkscreen': ['silkscreen', 0.9, 400], 'Audiowide': ['audiowide', 0.9, 400], 'Permanent Marker': ['permanent-marker', 0.98, 400],
+  'Major Mono Display': ['major-mono-display', 0.88, 400], 'Rubik Glitch': ['rubik-glitch', 0.94, 400], 'Cinzel': ['cinzel', 0.98, 700],
+  'Satisfy': ['satisfy', 1.12, 400], 'VT323': ['vt323', 1.3, 400], 'Bangers': ['bangers', 1.08, 400], 'Creepster': ['creepster', 1.05, 400],
+  'Unbounded': ['unbounded', 0.85, 600], 'Grenze Gotisch': ['grenze-gotisch', 1.08, 600], 'Monoton': ['monoton', 0.82, 400], 'Syne': ['syne', 1.0, 700],
+};
+const FREE_FONTS = new Set(['Fredoka', 'Comfortaa', 'Space Mono']);
+const NAME_FX = { shimmer: 'shimmer', wave: 'wave', glow: 'glow pulse', bounce: 'bounce', slide: 'gradient slide' };
+const isNkUrl = u => { try { const x = new URL(u); return x.protocol === 'https:' && (x.hostname === 'nookara.cc' || x.hostname.endsWith('.nookara.cc')); } catch { return false; } };
+const fontLoads = new Map();
+function nameFont(v) {
+  if (v && typeof v === 'object' && v.locked) return null;
+  const name = v && typeof v === 'object' ? v.name : v, f = typeof name === 'string' ? NAME_FONTS[name] : null;
+  if (!f) return null;
+  const family = `nk-name-${f[0]}`;
+  if (!fontLoads.has(family) && typeof FontFace === 'function') {
+    const file = v && typeof v.file === 'string' && isNkUrl(v.file) ? v.file : `https://cdn.nookara.cc/uploads/fonts/names/${f[0]}.woff2`;
+    fontLoads.set(family, new FontFace(family, `url("${file}") format("woff2")`, { weight: String(f[2]), display: 'swap' }).load().then(x => { document.fonts.add(x); return true; }, () => false));
+  }
+  return { name, family, scale: f[1], weight: f[2] };
+}
+const cleanGrad = g => (g && !g.locked && Array.isArray(g.stops) && g.stops.length >= 2 && g.stops.length <= 5 && g.stops.every(s => /^#[0-9a-f]{6}$/i.test(s)) ? { angle: Number.isFinite(+g.angle) ? Math.round(+g.angle) : 90, stops: g.stops } : null);
+const gradCss = g => `linear-gradient(${g.angle}deg, ${g.stops.join(', ')})`;
+const LOOK_KEYS = ['name_font', 'name_effect', 'color_gradient'];
+const hasLook = x => !!x && LOOK_KEYS.some(k => x[k]);
+function lookOf(u) {
+  if (!u) return null;
+  const font = nameFont(u.name_font), grad = cleanGrad(u.color_gradient), fx = NAME_FX[u.name_effect] ? u.name_effect : null;
+  return font || grad || fx ? { font, grad, fx } : null;
+}
+// whose look goes on a name: the person object when it has one, else their Nookara face (asked for in batches)
+const faceAsked = new Map();
+let faceQ = new Set(), faceT = 0;
+function lookSrc(u) {
+  if (!u || u.webhook || u.bridge || u.bot) return null;
+  if (hasLook(u)) return u;
+  const id = String(u.nookara_id || u.velora_id || '');
+  if (!/^[1-9]\d{0,19}$/.test(id)) return null;
+  const f = S.faces[id];
+  if (f === undefined && !S.demo && S.token && Date.now() - (faceAsked.get(id) || 0) > 300000) { faceAsked.set(id, Date.now()); faceQ.add(id); if (!faceT) faceT = setTimeout(flushFaces, 80); }
+  return hasLook(f) ? f : null;
+}
+async function flushFaces() {
+  const ids = [...faceQ]; faceQ = new Set(); faceT = 0;
+  for (let i = 0; i < ids.length; i += 200) {
+    const r = await nk(`/chat/identities?ids=${ids.slice(i, i + 200).join(',')}`).catch(() => null);
+    for (const u of r?.users || []) if (u?.id != null) S.faces[String(u.id)] = u;
+  }
+  for (const id of ids) if (!S.faces[id]) S.faces[id] = null;
+  renderLog(); renderRight();
+}
+// a name as HTML with its look; color: the colour it has anyway. The animation plays while the line or row is hovered
+function nameHtml(u, text, color, look = lookOf(lookSrc(u))) {
+  const col = /^#[0-9a-f]{6}$/i.test(color || '') ? color : '';
+  if (!look) return col ? `<span style="color:${col}">${esc(text)}</span>` : esc(text);
+  const st = [];
+  if (col) st.push(`--nk-ink:${col}`, `--nk-glow:${col}`);
+  if (col && !look.grad) st.push(`color:${col}`);
+  if (look.font) st.push(`font-family:'${look.font.family}',var(--sans)`, `font-weight:${look.font.weight}`, `--nk-scale:${look.font.scale}`);
+  if (look.grad) { const s = look.grad.stops; st.push(`--nk-bg:${gradCss(look.grad)}`, `--nk-glow:${s[0]}`, `--nk-glow2:${s[s.length - 1]}`, `--nk-slide:linear-gradient(90deg, ${[...s, ...s, s[0]].join(', ')})`); }
+  const body = look.fx === 'wave' ? [...String(text)].map((ch, i) => `<span class="nk-ch" style="--nk-i:${i}">${esc(ch)}</span>`).join('') : esc(text);
+  return `<span class="nk-name${look.font ? ' nk-font' : ''}${look.grad ? ' nk-grad' : ''}${look.fx ? ` nk-fx-${look.fx}` : ''}" style="${st.join(';')}"${look.fx === 'wave' ? ` aria-label="${esc(text)}"` : ''}>${body}</span>`;
+}
+
+// the name style part of the profile window
+const GRAD_PRESETS = [['#ff7ac6', '#8a7dff'], ['#ffb86b', '#ff5f6d'], ['#4facfe', '#00f2fe'], ['#43e97b', '#38f9d7'], ['#f83600', '#f9d423'], ['#30cfd0', '#330867'], ['#ff5a1f', '#ffb86b'], ['#e0c3fc', '#8ec5fc']];
+function drawLook() {
+  const L = prof.look, pro = prof.pro, name = $('pf-name').value.trim() || S.me || 'your name';
+  $('pf-look-prev').innerHTML = nameHtml(null, name, prof.color || '#e9e9e6', lookOf({ name_font: L.name_font, name_effect: L.name_effect, color_gradient: L.color_gradient }));
+  $('pf-fonts').innerHTML = `<button type="button" class="fo${!L.name_font ? ' on' : ''}" data-font=""><span>Aa</span><small>default</small></button>` + Object.keys(NAME_FONTS).map(n => {
+    const shut = !pro && !FREE_FONTS.has(n);
+    return `<button type="button" class="fo${L.name_font === n ? ' on' : ''}${shut ? ' shut' : ''}" data-font="${esc(n)}" title="${shut ? `${esc(n)} comes with Nookara Pro` : esc(n)}">${nameHtml(null, name.slice(0, 10), '', lookOf({ name_font: n }))}<small>${shut ? '🔒 ' : ''}${esc(n)}</small></button>`;
+  }).join('');
+  $('pf-fx').innerHTML = `<button type="button" class="chip${!L.name_effect ? ' on' : ''}" data-fx="">none</button>` + Object.entries(NAME_FX).map(([k, lab]) => `<button type="button" class="chip nk-play${L.name_effect === k ? ' on' : ''}" data-fx="${k}">${nameHtml(null, lab, '', lookOf({ name_effect: k }))}</button>`).join('');
+  const g = L.color_gradient;
+  $('pf-grad-on').innerHTML = `<button type="button" class="chip${!g ? ' on' : ''}" data-grad="off">solid colour</button><button type="button" class="chip${g ? ' on' : ''}" data-grad="on"${pro ? '' : ' disabled title="Gradient names come with Nookara Pro"'}>gradient</button>${pro ? '' : '<small class="pro">pro</small>'}`;
+  $('pf-grad').hidden = !g;
+  if (g) {
+    $('pf-grad-bar').style.background = gradCss({ angle: 90, stops: g.stops });
+    $('pf-stops').innerHTML = g.stops.map((s, i) => `<label class="stop" style="background:${s}" title="${s}"><input type="color" value="${s}" data-stop="${i}"></label>`).join('') + `<button type="button" class="chip" data-stopadd${g.stops.length >= 5 ? ' disabled' : ''}>+</button><button type="button" class="chip" data-stoprm${g.stops.length <= 2 ? ' disabled' : ''}>−</button>`;
+    $('pf-angle').value = g.angle; $('pf-angle-v').textContent = `${g.angle}°`;
+    $('pf-presets').innerHTML = GRAD_PRESETS.map((p, i) => `<button type="button" class="preset" data-preset="${i}" style="background:${gradCss({ angle: 90, stops: p })}" aria-label="${p.join(' to ')}"></button>`).join('');
+  }
+  const v = prof.video;
+  $('pf-video-st').textContent = prof.videoBusy ? 'working… (videos are made smaller first)' : v?.locked ? 'locked: hidden while you don’t have Nookara Pro' : v ? 'set: plays muted behind your profile' : pro ? 'none. MP4, WebM or GIF, up to 60 MB; the first 15 s are kept' : 'video backgrounds come with Nookara Pro';
+  $('pf-video-up').disabled = !pro || prof.videoBusy; $('pf-video-rm').hidden = !v; $('pf-video-rm').disabled = prof.videoBusy;
+}
+$('pf-fonts').addEventListener('click', e => { const b = e.target.closest('[data-font]'); if (!b || b.classList.contains('shut')) return; prof.look.name_font = b.dataset.font || null; drawLook(); });
+$('pf-fx').addEventListener('click', e => { const b = e.target.closest('[data-fx]'); if (b) { prof.look.name_effect = b.dataset.fx || null; drawLook(); } });
+$('pf-grad-on').addEventListener('click', e => { const b = e.target.closest('[data-grad]'); if (!b || b.disabled) return; prof.look.color_gradient = b.dataset.grad === 'on' ? prof.look.color_gradient || { angle: 90, stops: ['#ff5a1f', '#ffb86b'] } : null; drawLook(); });
+$('pf-grad').addEventListener('input', e => {
+  const g = prof.look.color_gradient; if (!g) return;
+  if (e.target.dataset.stop !== undefined) g.stops = g.stops.map((x, i) => (i === Number(e.target.dataset.stop) ? e.target.value.toLowerCase() : x));
+  else if (e.target.id === 'pf-angle') g.angle = Number(e.target.value);
+  prof.look.color_gradient = { ...g }; drawLook();
+});
+$('pf-grad').addEventListener('click', e => {
+  const g = prof.look.color_gradient; if (!g) return;
+  if (e.target.closest('[data-stopadd]') && g.stops.length < 5) g.stops = [...g.stops, g.stops[g.stops.length - 1]];
+  else if (e.target.closest('[data-stoprm]') && g.stops.length > 2) g.stops = g.stops.slice(0, -1);
+  else if (e.target.closest('[data-preset]')) g.stops = [...GRAD_PRESETS[Number(e.target.closest('[data-preset]').dataset.preset)]];
+  else return;
+  prof.look.color_gradient = { ...g }; drawLook();
+});
+$('pf-name').addEventListener('input', () => { if (prof.look) drawLook(); });
+const VIDEO_ERR = { pro_only: 'Video backgrounds come with Nookara Pro.', bad_video: 'That video couldn’t be read. Try an MP4 or WebM.', file_too_large: 'That video is over 60 MB.', unsupported_type: 'Pick a video or a GIF.', busy: 'Lots of videos are being made right now. Try again in a minute.', upload_suspended: 'Uploads are paused on your account.' };
+$('pf-video-up').addEventListener('click', () => $('pf-video-file').click());
+$('pf-video-file').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  if (f.size > 60 * 1048576) { profMsg(VIDEO_ERR.file_too_large); return; }
+  if (S.demo) { profMsg('Demo mode: nothing was uploaded.'); return; }
+  prof.videoBusy = true; drawLook();
+  try { const fd = new FormData(); fd.append('file', f); await nk('/media/video-bg', { method: 'POST', body: fd }); prof.video = { url: 'set' }; profMsg('Video background saved.', true); }
+  catch (x) { profMsg(VIDEO_ERR[x.message] || PROF_ERR[x.message] || "That didn't upload: " + x.message); }
+  prof.videoBusy = false; drawLook();
+});
+$('pf-video-rm').addEventListener('click', async () => {
+  if (S.demo) { prof.video = null; drawLook(); return; }
+  prof.videoBusy = true; drawLook();
+  try { await nk('/media/video-bg', { method: 'DELETE' }); prof.video = null; } catch (x) { profMsg("Couldn't remove it: " + x.message); }
+  prof.videoBusy = false; drawLook();
 });
 
 // ───────────────────────── in-app windows (instead of the browser's prompt / confirm) ─────────────────────────
@@ -2649,7 +2788,7 @@ function demoData() {
       mk(4, 'pixelfox', 'made new sprites for Loose Thread, tell me what you think', { attachments: [{ url: 'https://hammi.ca/img/', name: 'sprites.png', size: 43008 }], reactions: [{ emoji: '✨', count: 4 }, { emoji: '🧵', count: 2, me: true }] }),
       mk(5, 'mothwing', 'the moth one is my favourite obviously'),
       mk(6, 'Dipish', 'these are great, I will put them in tonight. also working on a new chat client for this server :)', { reactions: [{ emoji: '👀', count: 3 }] }),
-      mk(7, 'starbyte', '@Dipish is this the new look? try `/help` in it', { author: { id: 'starbyte', username: 'starbyte', server_tag: { id: 'hc', tag: 'HAMMI', icon_url: location.origin + '/img/logo/hammi-icon.svg' } } }),
+      mk(7, 'starbyte', '@Dipish is this the new look? try `/help` in it', { author: { id: 'starbyte', username: 'starbyte', name_font: { name: 'Orbitron' }, name_effect: 'wave', color_gradient: { angle: 90, stops: ['#ff5a1f', '#ffb86b'] }, server_tag: { id: 'hc', tag: 'HAMMI', icon_url: location.origin + '/img/logo/hammi-icon.svg' } } }),
       mk(8, 'nova', 'What should the next hammi.ca thing be?', { poll: { answers: [{ id: 1, text: 'A rhythm game', votes: 5 }, { id: 2, text: 'More Pixel Wall tools', votes: 3 }, { id: 3, text: 'Orbit Climb levels', votes: 2 }], voters: 10, multiple: false, anonymous: false, ends_at: Date.now() + 5 * 3600000, closed_at: null, mine: [1] } }),
       mk(9, 'helperbot', 'Welcome! Press the box to get in, then pick a role.', { author: { id: 'b:1', username: 'helperbot', bot: true }, captcha: { user: null, ends_at: null, closed_at: null, outcome: null, solved: 14, mine: false }, components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Games', custom_id: 'r1' }, { type: 2, style: 2, label: 'Art', custom_id: 'r2' }, { type: 2, style: 5, label: 'Rules', url: 'https://hammi.ca/' }] }] }),
       mk(10, 'pixelfox', 'that shortcut is wild', { reply_to: { id: 'gone', author: { username: 'nova' }, body: '', gone: true } }),

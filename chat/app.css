@@ -523,3 +523,41 @@ button.dyitem:hover:not([disabled]) { background: #1b1b1d; } button.dyitem:activ
 .tx .mq { display: inline-block; padding-left: 9px; box-shadow: inset 2px 0 0 var(--g-dim); color: #c8c8c4; }
 .spoiler { background: #2a2a2c; color: transparent; border-radius: 2px; cursor: pointer; transition: color .15s; } .spoiler.shown { background: #1d1d1f; color: inherit; cursor: auto; }
 .spoiler * { visibility: hidden; } .spoiler.shown * { visibility: visible; }
+/* name looks (fonts, gradients, hover animations) */
+.nk-name { --nk-ink: var(--g-ink); display: inline-block; vertical-align: baseline; }
+.nk-name.nk-font { font-size: calc(var(--nk-scale, 1) * 1em); line-height: 1; letter-spacing: normal; }
+.nk-grad, .nk-name.nk-fx-shimmer.nk-on, .nk-name.nk-fx-slide.nk-on { color: transparent !important; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+.nk-grad { background-image: var(--nk-bg); background-size: 100% 100%; }
+.nk-name .nk-ch { display: inline-block; white-space: pre; }
+.nk-grad .nk-ch { background-image: var(--nk-bg); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+:is(.l, .mrow, .nk-play):hover .nk-name.nk-fx-shimmer { color: transparent !important; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  background-image: linear-gradient(110deg, transparent 35%, rgba(255,255,255,.85) 50%, transparent 65%), var(--nk-bg, linear-gradient(var(--nk-ink), var(--nk-ink))); background-size: 250% 100%, 100% 100%; background-repeat: no-repeat; animation: nk-shimmer 2s ease-in-out infinite; }
+@keyframes nk-shimmer { 0% { background-position: 130% 0, 0 0; } 55%, 100% { background-position: -30% 0, 0 0; } }
+:is(.l, .mrow, .nk-play):hover .nk-name.nk-fx-slide { color: transparent !important; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  background-image: var(--nk-slide, linear-gradient(90deg, var(--nk-ink), #fff, var(--nk-ink))); background-size: 300% 100%; animation: nk-slide 1.6s linear infinite; }
+@keyframes nk-slide { from { background-position: 0% 0; } to { background-position: 100% 0; } }
+:is(.l, .mrow, .nk-play):hover .nk-name.nk-fx-glow { animation: nk-glow 1.4s ease-in-out infinite; }
+@keyframes nk-glow { 0%, 100% { filter: drop-shadow(0 0 0 transparent); } 50% { filter: drop-shadow(0 0 5px var(--nk-glow, var(--nk-ink))); } }
+:is(.l, .mrow, .nk-play):hover .nk-name.nk-grad.nk-fx-glow { animation-name: nk-glow2; }
+@keyframes nk-glow2 { 0%, 100% { filter: drop-shadow(0 0 0 transparent) drop-shadow(0 0 0 transparent); } 50% { filter: drop-shadow(0 0 3px var(--nk-glow)) drop-shadow(0 0 4px var(--nk-glow2, var(--nk-glow))); } }
+:is(.l, .mrow, .nk-play):hover .nk-name.nk-fx-bounce { animation: nk-bounce 1.5s cubic-bezier(.3,.7,.4,1.4) infinite; }
+@keyframes nk-bounce { 0%, 40%, 100% { transform: translateY(0); } 14% { transform: translateY(-.28em); } 26% { transform: translateY(.04em); } }
+:is(.l, .mrow, .nk-play):hover .nk-name.nk-fx-wave .nk-ch { animation: nk-wave 1.6s ease-in-out infinite; animation-delay: calc(var(--nk-i, 0) * 45ms); }
+@keyframes nk-wave { 0%, 45%, 100% { transform: translateY(0); } 18% { transform: translateY(-.22em); } }
+@media (prefers-reduced-motion: reduce) { .nk-name, .nk-name .nk-ch { animation: none !important; } }
+/* the name style editor */
+.profbox .look { gap: 6px; } .profbox .look .sub { font: 400 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--g-mute); margin-top: 4px; }
+.lookprev { padding: 12px 14px; border-radius: 3px; background: #141415; font-size: 22px; font-weight: 500; color: var(--g-ink); }
+.fonts { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 5px; max-height: 210px; overflow: auto; }
+.fonts .fo { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; padding: 7px 9px; border-radius: 3px; background: #141415; color: var(--g-ink); text-align: left; font-size: 15px; }
+.fonts .fo > span, .fonts .fo > .nk-name { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fonts .fo small { font: 400 9.5px var(--mono); color: var(--g-mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.fonts .fo.on { box-shadow: inset 0 0 0 1px var(--orange); } .fonts .fo.shut { opacity: .45; cursor: not-allowed; }
+.profbox .chips { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.profbox .chip { padding: 5px 11px; border-radius: 3px; background: #141415; color: var(--g-ink); font-size: 12.5px; } .profbox .chip.on { box-shadow: inset 0 0 0 1px var(--orange); color: var(--orange); } .profbox .chip[disabled] { opacity: .45; cursor: not-allowed; }
+.profbox .pro { font: 400 9.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--orange); box-shadow: inset 0 0 0 1px var(--orange); padding: 1px 5px; border-radius: 2px; }
+.profbox .grad { display: flex; flex-direction: column; gap: 6px; padding: 9px; border-radius: 3px; background: #101011; } .gbar { height: 14px; border-radius: 2px; }
+.profbox .stop { position: relative; width: 26px; height: 26px; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.25); cursor: pointer; } .profbox .stop input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
+.profbox .angle { display: flex; align-items: center; gap: 10px; font: 400 10px var(--mono); text-transform: uppercase; color: var(--g-mute); } .profbox .angle input { flex: 1; height: auto; padding: 0; background: none; box-shadow: none; accent-color: var(--orange); }
+.profbox .preset { width: 34px; height: 18px; border-radius: 2px; }
+.vidrow { display: flex; align-items: center; gap: 8px; } .vidrow span { flex: 1; font-size: 12px; color: var(--g-mute); }
