@@ -17,7 +17,7 @@ const store = {
   get(k, d = null) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
-const SET = Object.assign({ theme: 'auto', accent: 'orange', fs: 14, ts: true, compact: false, click: false, blink: true, sign: true, notify: false }, store.get('hammichat_settings', {}));
+const SET = Object.assign({ theme: 'auto', accent: 'orange', fs: 14, ts: true, compact: false, click: false, blink: true, sign: true, notify: false, prev: true }, store.get('hammichat_settings', {}));
 const COLORS = ['#ff4f97', '#57d6e8', '#a184ff', '#f7a6cf', '#ff7ab0', '#8fdcf0', '#c3adff'];
 const nameColor = n => COLORS[[...String(n || '?').toLowerCase()].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % COLORS.length];
 const hostOf = o => { try { return new URL(o).host; } catch { return String(o); } };
@@ -57,7 +57,9 @@ const S = {
   far: { friends: [], incoming: [], outgoing: [], blocked: [] }, // friends on other homeservers (/api/v2/social/friends)
   nkf: { friends: [], incoming: [], outgoing: [] },              // Nookara friends (/friends, /friends/requests)
   farPresence: {},           // stable id -> status, for friends on other homeservers
-  dmReq: {},                 // lower-case username -> a message request between us: { incoming, id } | { outgoing, left }
+  dmReq: {},
+  dyn: {},                   // origin|cid -> a dynamic channel's view, plugin, logs
+  cmds: {},                  // origin|sid -> the bots' slash commands                 // lower-case username -> a message request between us: { incoming, id } | { outgoing, left }
 };
 const HC = window.HammiCrypto;
 const skey = (origin, sid) => origin + '|' + sid;
@@ -362,7 +364,7 @@ async function loadServers(c) {
 }
 async function loadDetail(c, sid) {
   const d = await api(c, `/servers/${encodeURIComponent(sid)}`);
-  S.detail[skey(c.origin, sid)] = { server: d.server || c.servers.find(s => s.sid === sid) || { sid }, categories: d.categories || [], channels: d.channels || [] };
+  S.detail[skey(c.origin, sid)] = { server: d.server || c.servers.find(s => s.sid === sid) || { sid }, categories: d.categories || [], channels: d.channels || [], roles: d.roles || [] };
   for (const ch of d.channels || []) if (ch.unread) S.unread[`c|${c.origin}|${ch.cid}`] = true;
   return d;
 }
@@ -411,7 +413,7 @@ function onInstFrame(c, m) {
     case 'auth_success': c.user = m.user || c.user; c.isAdmin = !!m.instance_admin; sendInst(c, { type: 'chat_hello' }); return;
     case 'chat_ready':
       c.retry = 0; setStatus(c, 'open');
-      loadServers(c).then(() => { loadEmojis().then(() => renderLog()); const v = S.view; if (v.kind === 'channel' && v.origin === c.origin) { S.msgs[vkeyOf(v)] = null; loadMessages(v); } }).catch(e => sys('could not load servers on ' + hostOf(c.origin) + ': ' + e.message, 'err'));
+      loadServers(c).then(() => { loadEmojis().then(() => renderLog()); const v = S.view; for (const k of Object.keys(S.dyn)) if (k.startsWith(c.origin + '|')) loadDyn(c.origin, k.slice(c.origin.length + 1)); if (v.kind === 'channel' && v.origin === c.origin && !(isDyn(v) && showsPage(chanOf(v.origin, v.sid, v.cid), dynOf(v)))) { S.msgs[vkeyOf(v)] = null; loadMessages(v); } }).catch(e => sys('could not load servers on ' + hostOf(c.origin) + ': ' + e.message, 'err'));
       return;
     case 'instance_restarting': sys(hostOf(c.origin) + ' is restarting...'); return;
     case 'account_restricted': setStatus(c, 'restricted', m.message || 'Ember is switched off for this account.'); return;
@@ -429,6 +431,9 @@ function onInstFrame(c, m) {
       renderLeft();
       return;
     }
+    case 'dynamic_view': case 'dynamic_log': case 'dynamic_status': case 'dynamic_refresh': onDyn(c, m); return;
+    case 'chat_interaction_modal': openModal(c, m); return;
+    case 'chat_commands_update': delete S.cmds[skey(c.origin, m.server)]; return;
     case 'chat_interaction_message': {
       const x = m.message; if (!x) return;
       if (m.op === 'delete') removeMessage(`c|${c.origin}|${m.channel}`, x.id);
@@ -807,7 +812,9 @@ function go(v, { save = true } = {}) {
   if (v.kind === 'channel') {
     const c = S.insts.get(v.origin);
     if (c && !v.dm && !S.members[skey(v.origin, v.sid)]) loadMembers(c, v.sid).catch(() => {});
-    loadMessages(v).then(() => { const b = S.msgs[vk]; const last = b?.list.filter(x => !x.pending).pop(); if (last) sendInst(c, { type: 'chat_read', channel: v.cid, message_id: last.id }); });
+    const dch = !v.dm && chanOf(v.origin, v.sid, v.cid);
+    if (dch?.type === 'dynamic') loadDyn(v.origin, v.cid);
+    if (!(dch?.type === 'dynamic' && showsPage(dch, S.dyn[`${v.origin}|${v.cid}`]))) loadMessages(v).then(() => { const b = S.msgs[vk]; const last = b?.list.filter(x => !x.pending).pop(); if (last) sendInst(c, { type: 'chat_read', channel: v.cid, message_id: last.id }); });
     if (v.dm) { const dm = sdmById(v.dm); if (dm?.unread || dm?.mention) { dm.unread = 0; dm.mention = false; nk(`/api/v2/social/dms/${encodeURIComponent(v.dm)}/read`, { method: 'POST' }).catch(() => {}); } if (HC.status() !== 'ready' && HC.status() !== 'loading') e2eeHint(); }
   } else if (v.kind === 'forum') loadPosts(v); else if (v.kind === 'dm') { loadMessages(v); if (!S.demo) { markDmRead(v.user); if (HC.status() !== 'ready' && HC.status() !== 'loading') e2eeHint(); } }
   render(); renderReq();
@@ -971,14 +978,14 @@ function renderLeft() {
         const vk = `c|${c.origin}|${ch.cid}`, on = vkeyOf(S.view) === vk;
         const voice = ch.type === 'voice', link = ch.type === 'link';
         if (link && /^https?:\/\//i.test(ch.config?.url || '')) { out.push(`<a class="row" href="${esc(ch.config.url)}" target="_blank" rel="noopener noreferrer" title="${esc(ch.config.url)}"><span class="led"></span><span class="nm">↗ ${esc(ch.name)}</span></a>`); continue; }
-        if (voice || link || ch.type === 'roles' || ch.type === 'dynamic') { out.push(`<div class="row static" title="${voice ? 'Voice channels need the full Ember app' : 'This kind of channel needs the full Ember app'}"><span class="led"></span><span class="nm">${voice ? '◖ ' : '◇ '}${esc(ch.name)}</span></div>`); continue; }
+        if (voice || link || ch.type === 'roles') { out.push(`<div class="row static" title="${voice ? 'Voice channels need the full Ember app' : 'This kind of channel needs the full Ember app'}"><span class="led"></span><span class="nm">${voice ? '◖ ' : '◇ '}${esc(ch.name)}</span></div>`); continue; }
         if (ch.type === 'forum') {
           const fk = `f|${c.origin}|${ch.cid}`, fon = vkeyOf(S.view) === fk || (S.view.kind === 'channel' && d.channels.find(x => x.cid === S.view.cid)?.forum === ch.cid);
           const hot = postsOf(c.origin, s.sid, ch.cid).some(p => S.unread[`c|${c.origin}|${p.cid}`] || p.unread);
           out.push(`<button class="row ${fon ? 'on' : hot ? 'hot' : ''}" data-act="forum" data-o="${esc(c.origin)}" data-s="${esc(s.sid)}" data-c="${esc(ch.cid)}" title="Forum: posts"><span class="led${fon || hot ? ' on' : ''}"></span><span class="nm">▤ ${esc(ch.name)}</span></button>`);
           continue;
         }
-        out.push(`<button class="row ${on ? 'on' : S.unread[vk] ? 'hot' : ''}" data-act="channel" data-o="${esc(c.origin)}" data-s="${esc(s.sid)}" data-c="${esc(ch.cid)}"><span class="led${on || S.unread[vk] ? ' on' : ''}"></span><span class="nm">${esc(ch.name)}</span>${S.mentions[vk] ? `<span class="men">@${S.mentions[vk]}</span>` : ''}</button>`);
+        out.push(`<button class="row ${on ? 'on' : S.unread[vk] ? 'hot' : ''}" data-act="channel" data-o="${esc(c.origin)}" data-s="${esc(s.sid)}" data-c="${esc(ch.cid)}"><span class="led${on || S.unread[vk] ? ' on' : ''}"></span><span class="nm">${ch.type === 'dynamic' ? '◇ ' : ''}${esc(ch.name)}</span>${S.mentions[vk] ? `<span class="men">@${S.mentions[vk]}</span>` : ''}</button>`);
       }
     }
     out.push('<div class="gap"></div>');
@@ -1073,7 +1080,10 @@ function stamp(sec, style) {
 }
 function fmt(body, myNames, ctx) {
   let s = esc(body);
-  s = s.replace(/`([^`\n]{1,400})`/g, '<span class="code">$1</span>');
+  // markdown: code blocks and inline code first (nothing inside them is formatted), then masked links
+  s = s.replace(/```(?:[a-z0-9+#-]{1,20}\n)?([\s\S]{1,8000}?)```/gi, (all, code) => `<pre class="cb">${code.replace(/^\n|\n$/g, '')}</pre>`);
+  s = s.split(/(<pre class="cb">[\s\S]*?<\/pre>)/).map(part => part.startsWith('<pre') ? part : part.replace(/`([^`\n]{1,400})`/g, '<span class="code">$1</span>')).join('');
+  s = s.replace(/\[([^\]\n<>]{1,200})\]\((https?:\/\/[^\s<>()]{1,2000})\)/g, (all, t, u) => `<a href="${u}" target="_blank" rel="noopener noreferrer nofollow" title="${u}">${t}</a>`);
   // custom emoji <:name:eid> / <a:name:eid>: Nookara's copy first, the server's own if that fails
   s = s.replace(/&lt;(a?):([A-Za-z0-9_]{1,32}):(e[0-9a-f]{10})&gt;/g, (all, a, name, eid) => `<img class="emo" src="${esc(emojiSrc(eid, a, ctx?.origin))}" alt=":${name}:" title=":${name}:" data-alt="${ctx?.origin ? esc(`${ctx.origin}/uploads/emojis/${eid}.${a ? 'gif' : 'png'}`) : ''}" onerror="this.dataset.alt?(this.src=this.dataset.alt,this.dataset.alt=''):this.replaceWith(this.alt)">`);
   s = s.replace(/&lt;@!?((?:[vlb]:)?\d{1,20}(?:@[a-z0-9.-]{1,253})?)&gt;/g, (all, id) => { const n = personById(id, ctx); return n ? `<span class="${myNames.includes(n.toLowerCase()) ? 'mention-tx' : 're'}">@${esc(n)}</span>` : '<span class="re">@unknown</span>'; });
@@ -1081,9 +1091,19 @@ function fmt(body, myNames, ctx) {
   s = s.replace(/&lt;#(c[0-9a-f]{10})&gt;/g, (all, cid) => { const f = channelByCid(cid, ctx); return f ? `<button class="chlink" data-act="channel" data-o="${esc(f.origin)}" data-s="${esc(f.sid)}" data-c="${esc(cid)}">#${esc(f.ch.name)}</button>` : '<span class="re">#unknown</span>'; });
   s = s.replace(/&lt;t:(-?\d{1,13})(?::([tTdDfFR]))?&gt;/g, (all, t, st) => { const x = stamp(t, st || 'f'); return x ? `<span class="code" title="${esc(new Date(t * 1000).toLocaleString())}">${esc(x)}</span>` : all; });
   // links and @names only in the text between tags, never inside the emoji/mention markup made above
-  s = s.split(/(<[^>]*>)/).map(part => part[0] === '<' ? part : part
+  let inA = false, inPre = false;
+  s = s.split(/(<[^>]*>)/).map(part => {
+    if (part[0] === '<') { if (/^<a\b/.test(part)) inA = true; else if (part === '</a>') inA = false; if (/^<(pre|span class="code")/.test(part)) inPre = true; else if (part === '</pre>' || (inPre && part === '</span>')) inPre = false; return part; }
+    if (inA || inPre) return part;
+    return part
+    .replace(/\*\*([^*\n]{1,800}?)\*\*/g, '<b>$1</b>').replace(/__([^_\n]{1,800}?)__/g, '<u>$1</u>').replace(/~~([^~\n]{1,800}?)~~/g, '<s>$1</s>')
+    .replace(/(^|[^*\w])\*([^*\s][^*\n]{0,800}?)\*(?!\w)/g, '$1<i>$2</i>').replace(/(^|[^_\w])_([^_\s][^_\n]{0,800}?)_(?![\w])/g, '$1<i>$2</i>')
+    .replace(/\|\|([^|\n]{1,800}?)\|\|/g, '<span class="spoiler" data-act="spoiler" title="spoiler: click to show">$1</span>')
     .replace(/\bhttps?:\/\/[^\s<]+[^\s<.,:;!?)\]'"]/g, u => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`)
-    .replace(/(^|[\s(])@([A-Za-z0-9_.-]{2,32})/g, (all, pre, n) => `${pre}<span class="${myNames.includes(n.toLowerCase()) ? 'mention-tx' : 're'}">@${n}</span>`)).join('');
+    .replace(/(^|[\s(])@([A-Za-z0-9_.-]{2,32})/g, (all, pre, n) => `${pre}<span class="${myNames.includes(n.toLowerCase()) ? 'mention-tx' : 're'}">@${n}</span>`);
+  }).join('');
+  // line starts: headings, small print, quotes
+  s = s.split(/(<pre class="cb">[\s\S]*?<\/pre>)/).map(seg => seg.startsWith('<pre') ? seg : seg.split('\n').map(l => l.replace(/^(#{1,3}) (.+)$/, (a, h, t) => `<b class="mh h${h.length}">${t}</b>`).replace(/^-# (.+)$/, '<small class="msub">$1</small>').replace(/^&gt; ?(.*)$/, '<span class="mq">$1</span>')).join('\n')).join('');
   return s;
 }
 // https links to images and GIFs (any .gif/.png/.jpg/.webp, plus Klipy/Tenor/Giphy media links), at most 3 per message
@@ -1154,19 +1174,23 @@ function captchaHtml(m) {
 function partsHtml(m) {
   const out = [];
   for (const row of m.components || []) for (const c of row?.components || []) {
-    if (c.type !== 2) { out.push('<small class="ed">(a menu: open it in the full Ember app)</small>'); continue; }
+    if ([3, 5, 6, 7, 8].includes(c.type)) { out.push(menuHtml(m, c)); continue; }
+    if (c.type !== 2) continue;
     const label = esc(c.label || c.emoji?.name || '·');
     if (c.style === 5 && /^https?:\/\//i.test(c.url || '')) out.push(`<a class="pb" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">${label} ↗</a>`);
     else out.push(`<button class="pb${c.style === 1 ? ' pri' : c.style === 4 ? ' red' : ''}" data-act="comp" data-id="${esc(m.id)}" data-cid="${esc(c.custom_id || '')}"${c.disabled ? ' disabled' : ''}>${label}</button>`);
   }
-  for (const u of m.app?.ui || []) {
-    if (u?.type === 'button') out.push(`<button class="pb${u.style === 'primary' ? ' pri' : u.style === 'danger' ? ' red' : ''}" data-act="uibtn" data-id="${esc(m.id)}" data-uid="${esc(u.id || '')}"${u.disabled ? ' disabled' : ''}>${esc(u.label || u.id || '·')}</button>`);
-    else if (u?.type === 'text' && (u.text || u.content)) out.push(`<span class="ptext">${esc(u.text || u.content)}</span>`);
-    else if (u?.type) out.push(`<small class="ed">(${esc(u.type)}: open it in the full Ember app)</small>`);
-  }
-  return out.length ? `<div class="parts">${out.join('')}</div>` : '';
+  const ui = Array.isArray(m.app?.ui) && m.app.ui.length ? `<div class="dymsg">${DynUI.html(m.app.ui, `msg|${S.view.origin || ''}|${m.id}`, msgPartsCtx(m))}</div>` : '';
+  return (out.length ? `<div class="parts">${out.join('')}</div>` : '') + ui;
 }
 
+// only touch the log when it changed, and give a typing field its focus back
+function setLog(log, html) {
+  if (log._html === html) return;
+  const f = DynUI.focused();
+  log._html = html; log.innerHTML = html;
+  DynUI.after(log, f);
+}
 function renderLog(stick) {
   const log = $('log');
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 60;
@@ -1176,6 +1200,9 @@ function renderLog(stick) {
   const meIds = [c?.user?.id, S.me].filter(Boolean);
   const out = [];
   if (S.view.kind === 'forum') { renderForum(log); return; }
+  const dch = isDyn(S.view) ? chanOf(S.view.origin, S.view.sid, S.view.cid) : null, dyn = dch ? dynOf(S.view) : null;
+  if (dch && showsPage(dch, dyn)) { setLog(log, dynPageHtml(S.view, dch, dyn)); $('jumpdown').hidden = true; return; }
+  if (dyn) out.push(dynStripHtml(S.view, dyn));
   if (S.view.kind === 'home') {
     out.push(line('sys', `Welcome to Hammi Chat${S.me ? ', ' + esc(S.me) : ''}. Pick a channel on the left, or press Ctrl+K.`));
     out.push(line('sys', '/help lists the commands. /add &lt;address&gt; adds an Ember server, /join &lt;invite&gt; joins one, /friends shows your friends on every homeserver.'));
@@ -1190,6 +1217,7 @@ function renderLog(stick) {
     lastDay = day;
     if (m.sysText) { out.push(line(m.cls, esc(m.sysText), m.created_at)); continue; }
     if (m.system) { out.push(line('sys', esc(m.body || ''), m.created_at)); continue; }
+    if (m.app?.style === 'event') { out.push(line('sys', `${DynUI.icon(m.app.icon || 'circle', 12)} ${esc(m.body || '')}`, m.created_at)); continue; }
     const who = m.alias?.name || m.author?.nick || m.author?.display_name || m.author?.username || 'unknown';
     const mine = (m.author && (meIds.includes(m.author.id) || myNames.includes(String(m.author.username || '').toLowerCase())));
     const mention = !mine && m.body && myNames.some(n => String(m.body).toLowerCase().includes('@' + n));
@@ -1207,6 +1235,8 @@ function renderLog(stick) {
       for (const u of pics) tx += `<a class="att pic" href="${esc(u)}" target="_blank" rel="noopener noreferrer"><img src="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer"></a>`;
       for (const x of inlineMedia(body)) tx += x.kind === 'audio' ? `<audio class="att media" controls preload="none" src="${esc(x.src)}"></audio>` : `<video class="att media" ${x.gif ? 'autoplay loop muted playsinline' : 'controls preload="metadata"'} src="${esc(x.src)}"></video>`;
       for (const code of giftCodes(body)) tx += giftCard(code);
+      if (m.embeds?.length) tx += embedsHtml(m.embeds, ctx);
+      tx += linkCards(m, body, new Set([...pics, ...inlineMedia(body).map(x => x.url)]));
     }
     if (m.thinking || m.interaction?.thinking) tx += '<span class="ed">thinking…</span>';
     if (m.poll) tx += pollHtml(m);
@@ -1243,7 +1273,8 @@ function renderLog(stick) {
     const acts = m.pending || m.failed || m.ephemeral ? '' : `<span class="acts"><button data-act="reply" data-id="${esc(m.id)}" title="Reply">reply</button>${S.view.kind === 'channel' ? `<button data-act="react" data-id="${esc(m.id)}" title="React">+:)</button>` : ''}${mine ? `<button data-act="edit" data-id="${esc(m.id)}">edit</button><button data-act="del" data-id="${esc(m.id)}">del</button>` : ''}</span>`;
     out.push(`<div class="l${mine ? ' self' : ''}${m.pending ? ' pending' : ''}${m.failed ? ' failed' : ''}${mention ? ' mention' : ''}" data-id="${esc(m.id)}"><span class="ts">${hhmm(m.created_at)}</span><button class="nk" data-act="dm" data-u="${esc(m.author?.remote ? m.author.handle || m.author.username || '' : m.author?.username || '')}" title="${esc(String(m.author?.handle || m.author?.username || '').replace('@', '~'))}">${esc(who)}</button><span class="tx">${tag}${tx}</span>${acts}</div>`);
   }
-  log.innerHTML = out.join('');
+  if (dyn?.plugin && !dyn.online) out.push(line('sys', `${esc(dyn.plugin.name)} is offline, so it won't see what you write now.${dyn.last_seen ? ` Last here ${esc(ago(dyn.last_seen))}.` : ''}`));
+  setLog(log, out.join(''));
   if (stick || atBottom) { log.scrollTop = log.scrollHeight; S.below = 0; }
   else if (!stick && b?.list.length > (S.lastCount || 0) && S.lastView === vk) S.below = (S.below || 0) + (b.list.length - S.lastCount);
   S.lastCount = b?.list.length || 0; S.lastView = vk;
@@ -1270,7 +1301,7 @@ function renderForum(log) {
     out.push(`<button class="post${un ? ' hot' : ''}" data-act="channel" data-o="${esc(v.origin)}" data-s="${esc(v.sid)}" data-c="${esc(p.cid)}"><span class="pt">${meta.pinned ? '<b>pinned</b> ' : ''}${meta.locked ? '<b>locked</b> ' : ''}${esc(p.name)}</span><span class="pm">${tg}<span>${esc(meta.by?.display_name || meta.by?.username || '')}</span><span>${meta.count ? `${meta.count} ${meta.count === 1 ? 'message' : 'messages'}` : ''}</span><span>${meta.active_at ? esc(new Date(toMs(meta.active_at)).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) : ''}</span></span></button>`);
   }
   if (S.forumMore?.[v.cid]) out.push('<button class="more" data-act="olderposts">older posts</button>');
-  log.innerHTML = out.join('');
+  setLog(log, out.join(''));
   $('jumpdown').hidden = true;
 }
 const line = (cls, html, t = Date.now()) => `<div class="l ${cls}"><span class="ts">${hhmm(t)}</span><span class="tx">${html}</span></div>`;
@@ -1284,6 +1315,8 @@ function setPromptLabel() {
   const v = S.view;
   const l = S.editing ? 'editing' : v.dm ? `@${dmTitle(sdmById(v.dm))}` : v.kind === 'forum' ? `▤${chanName(v.origin, v.cid)}` : v.kind === 'channel' ? `#${chanName(v.origin, v.cid)}` : v.kind === 'dm' ? `@${v.user}` : 'hammi';
   $('prompt-label').textContent = l;
+  const ch = isDyn(v) && chanOf(v.origin, v.sid, v.cid), d = ch && dynOf(v);
+  $('input').placeholder = ch && showsPage(ch, d) ? 'this channel is a page: use what is on it above · /help for commands' : d?.view?.readonly ? `only ${d.plugin?.name || 'the plugin'} writes here` : d?.view?.placeholder || 'message · /help for commands';
 }
 function setReply(r) {
   S.replyTo = r;
@@ -1304,6 +1337,7 @@ const HELP = [
   '/friend <name> ....... send a friend request (name or name@homeserver)',
   '/poll Question | A | B  make a poll (add | 2h or | 3d for how long it runs)',
   '/post ................ start a post in this forum',
+  '/commands ............ the bots\' slash commands here (run one with /name, or /run name if Hammi Chat has one too)',
   '/tag [off] ........... wear this server\'s tag on your Nookara profile (or take it off)',
   '/me <action> ......... say something in third person',
   '/shrug [text] ........ ¯\\_(ツ)_/¯',
@@ -1330,6 +1364,8 @@ async function command(raw) {
       await saveList(); sys('removed ' + hostOf(o)); renderLeft(); return;
     }
     case 'join': await joinInvite(arg); return;
+    case 'commands': case 'cmds': await listCmds(); return;
+    case 'run': if (!arg || !(await runBotCommand(arg))) sys('no bot command like that here. /commands lists them.', 'err'); return;
     case 'dm': case 'msg': case 'query': {
       const [u, ...m] = arg.split(' ');
       if (!u) { sys('usage: /dm <name> [message]', 'err'); return; }
@@ -1354,7 +1390,7 @@ async function command(raw) {
     case 'unlock': case 'e2ee': case 'keys': openKeys(); return;
     case 'lock': await HC.forget(); sys('Encrypted DMs are locked again on this device.'); return;
     case 'clear': sysLines = sysLines.filter(x => x.view !== vkeyOf(S.view)); renderLog(true); return;
-    default: sys(`unknown command /${cmd}. Try /help.`, 'err');
+    default: if (!(await runBotCommand(raw.slice(1)))) sys(`unknown command /${cmd}. Try /help or /commands.`, 'err');
   }
 }
 async function saveList() {
@@ -1640,12 +1676,401 @@ async function solveCaptcha(id) {
   catch (e) { sys({ captcha_not_for_you: 'that captcha is for someone else', captcha_closed: 'that captcha is closed', captcha_failed: "that didn't pass, try again" }[e.message] || 'captcha failed: ' + e.message, 'err'); }
 }
 // pressing a bot's button
-async function pressPart(kind, id, key) {
+async function pressPart(kind, id, key, selected) {
   const v = S.view, c = S.insts.get(v.origin);
   try {
-    if (kind === 'comp') await api(c, `/servers/${encodeURIComponent(v.sid)}/interactions`, { method: 'POST', body: JSON.stringify({ type: 3, channel: v.cid, message: id, custom_id: key }) });
+    if (kind === 'comp') await api(c, `/servers/${encodeURIComponent(v.sid)}/interactions`, { method: 'POST', body: JSON.stringify({ type: 3, channel: v.cid, message: id, custom_id: key, ...(selected ? { selected } : {}) }) });
     else { const r = await api(c, `/dynamic/messages/${encodeURIComponent(id)}/action`, { method: 'POST', body: JSON.stringify({ id: key }) }); const t = typeof r?.toast === 'string' ? r.toast : r?.toast?.text; if (t) sys(t); }
   } catch (e) { sys({ bot_offline: 'that bot is offline', bot_timeout: "the bot didn't answer in time" }[e.message] || 'that did not work: ' + e.message, 'err'); }
+}
+
+// ───────────────────────── dynamic channels (a plugin or bot draws them) ─────────────────────────
+const MANAGE_SERVER = 4;
+const chanOf = (origin, sid, cid) => (S.detail[skey(origin, sid)]?.channels || []).find(x => x.cid === cid);
+const isDyn = v => v.kind === 'channel' && !v.dm && chanOf(v.origin, v.sid, v.cid)?.type === 'dynamic';
+const dynOf = v => (isDyn(v) ? S.dyn[`${v.origin}|${v.cid}`] || null : null);
+// a page instead of messages? (until the view is here, what the channel list says)
+const showsPage = (ch, d) => d?.personal?.view?.mode === 'ui' || (d?.view?.mode || ch?.config?.mode || 'ui') !== 'chat';
+const isManager = v => { const s = S.detail[skey(v.origin, v.sid)]?.server; return !s || s.perms == null || s.owner === true || ((Number(s.perms) || 0) & MANAGE_SERVER) === MANAGE_SERVER; };
+async function loadDyn(origin, cid) {
+  const c = S.insts.get(origin), k = `${origin}|${cid}`;
+  if (!c) return;
+  const e = S.dyn[k] || (S.dyn[k] = { logs: {} });
+  if (e.loading) { e.again = true; return; }
+  e.loading = true; e.again = false;
+  try {
+    const d = S.demo ? demoDyn(cid) : await api(c, `/dynamic/channels/${encodeURIComponent(cid)}`);
+    Object.assign(e, { view: d.view || null, rev: d.rev || 0, personal: d.personal || null, plugin: d.plugin || null, online: !!d.online, last_seen: d.last_seen || null, logs: d.logs || {}, ready: true, error: null });
+  } catch (x) { Object.assign(e, { ready: true, error: x.message }); }
+  e.loading = false;
+  if (e.again) { loadDyn(origin, cid); return; }
+  dynChanged(origin, cid);
+}
+function dynChanged(origin, cid) {
+  const v = S.view;
+  if (v.kind !== 'channel' || v.origin !== origin || v.cid !== cid) return;
+  const d = dynOf(v);
+  if (d && !showsPage(chanOf(v.origin, v.sid, v.cid), d) && !S.msgs[vkeyOf(v)]?.loaded) loadMessages(v);
+  renderLog(); setPromptLabel();
+}
+// a log line whose seq is there already takes its place; the newest 3000 are kept
+function addLines(have, lines, clear) {
+  const out = clear ? [] : [...(have || [])];
+  for (const l of lines || []) {
+    let i = out.length - 1;
+    while (i >= 0 && out[i].seq > l.seq) i--;
+    if (i >= 0 && out[i].seq === l.seq) out[i] = l; else out.splice(i + 1, 0, l);
+  }
+  return out.slice(-3000);
+}
+function onDyn(c, m) {
+  const e = S.dyn[`${c.origin}|${m.channel}`];
+  if (!e) return;
+  if (e.loading || m.type === 'dynamic_refresh') { if (e.loading) e.again = true; else loadDyn(c.origin, m.channel); return; }
+  if (m.type === 'dynamic_status') { e.online = !!m.online; e.last_seen = m.last_seen || e.last_seen; }
+  if (m.type === 'dynamic_view') {
+    if (m.personal) e.personal = m.view ? { view: m.view, rev: m.rev } : null;
+    else if (!e.rev || m.rev > e.rev) { e.view = m.view; e.rev = m.rev; }
+  }
+  if (m.type === 'dynamic_log') { const l = e.logs[m.id]; e.logs = { ...e.logs, [m.id]: { has_more: m.clear ? false : !!l?.has_more, lines: addLines(l?.lines, m.lines, m.clear) } }; }
+  dynChanged(c.origin, m.channel);
+}
+async function olderLines(v, id) {
+  const e = dynOf(v), l = e?.logs[id];
+  if (!l?.lines?.length) return;
+  const d = await api(S.insts.get(v.origin), `/dynamic/channels/${encodeURIComponent(v.cid)}/logs/${encodeURIComponent(id)}?before=${l.lines[0].seq}`);
+  e.logs = { ...e.logs, [id]: { lines: [...(d.lines || []), ...e.logs[id].lines], has_more: !!d.has_more } };
+  renderLog();
+}
+const confirmAsk = o => ask({ title: o.title, text: o.text, hint: o.hint, ok: o.ok || 'yes', input: false }).then(Boolean);
+function dynCtx(v, d) {
+  const c = S.insts.get(v.origin);
+  return {
+    act: body => (S.demo ? demoAct(body) : api(c, `/dynamic/channels/${encodeURIComponent(v.cid)}/action`, { method: 'POST', body: JSON.stringify(body) })),
+    older: id => olderLines(v, id), logs: d.logs, offline: !d.online, pluginIcon: d.plugin?.icon, toast, confirm: confirmAsk, redraw: () => renderLog(),
+  };
+}
+const ago = t => { const s = (Date.now() - toMs(t)) / 1000; return s < 90 ? 'just now' : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 129600 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`; };
+// who draws the channel, whether it's here, and its settings key
+function dynBar(v, d, mine) {
+  if (mine) return `<div class="dybar mine"><button class="cbtn" data-act="dynback">← back</button><b>${mine.title ? DynUI.rich(mine.title) : esc(d.plugin?.name || '')}</b><span class="grow"></span><small>only you see this</small></div>`;
+  if (!d.plugin) return '';
+  const face = /^https?:\/\//i.test(d.plugin.icon || '') ? `<img src="${esc(d.plugin.icon)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : DynUI.icon('puzzle', 16);
+  return `<div class="dybar">${face}<b title="${esc(`Drawn by ${d.plugin.name}${d.plugin.app?.name ? ` (${d.plugin.app.name})` : ''}`)}">${esc(d.plugin.name)}</b><span class="dyon${d.online ? ' on' : ''}" title="${d.online ? 'connected' : d.last_seen ? `last here ${ago(d.last_seen)}` : ''}"><i></i>${d.online ? 'connected' : 'offline'}</span><span class="grow"></span>${d.view?.access === 'managers' ? '<small>managers only</small>' : ''}${d.view?.settings && isManager(v) ? `<button class="cbtn" data-act="dynset"${d.online ? '' : ' disabled'}>settings</button>` : ''}</div>`;
+}
+function dynPageHtml(v, ch, d) {
+  if (!d?.ready) return '<div class="dypage"><p class="dyempty">loading…</p></div>';
+  if (!d.view) return `<div class="dypage"><p class="dyempty">${esc(d.error ? `This page could not be loaded (${d.error}).` : 'Nothing is drawn here yet.')}</p><button class="cbtn" data-act="dynretry">try again</button></div>`;
+  const mine = d.personal?.view?.mode === 'ui' ? d.personal.view : null, view = mine || d.view;
+  const full = (view.body || []).some(n => n?.type === 'log' && n.tall);
+  return `<div class="dypage${full ? ' full' : ''}">${dynBar(v, d, mine)}${!mine && view.title ? `<h1 class="dytitle">${DynUI.rich(view.title)}</h1>` : ''}${DynUI.html(view.body || [], `dyn|${v.origin}|${v.cid}|${mine ? 'mine' : 'all'}`, dynCtx(v, d))}</div>`;
+}
+// above the messages of a plugin's chat
+function dynStripHtml(v, d) {
+  if (!d?.view) return '';
+  const nt = d.view.notice ? `<div class="dynote t-${esc(d.view.notice.tone || 'neutral')}">${DynUI.rich(d.view.notice.text)}</div>` : '';
+  const hd = d.view.header?.length ? DynUI.html(d.view.header, `dyn|${v.origin}|${v.cid}|head`, { ...dynCtx(v, d), gap: 'small' }) : '';
+  return `<div class="dystrip">${dynBar(v, d)}${nt}${hd}</div>`;
+}
+async function dynAction(a) {
+  const v = S.view, c = S.insts.get(v.origin);
+  if (a === 'dynretry') { loadDyn(v.origin, v.cid); return; }
+  if (a === 'dynback') { const e = dynOf(v); if (e) { e.personal = null; renderLog(); } if (!S.demo) api(c, `/dynamic/channels/${encodeURIComponent(v.cid)}/personal`, { method: 'DELETE' }).catch(() => {}); return; }
+  if (a === 'dynset') {
+    try { const r = await (S.demo ? demoAct({ id: '$settings' }) : api(c, `/dynamic/channels/${encodeURIComponent(v.cid)}/action`, { method: 'POST', body: JSON.stringify({ id: '$settings', values: {} }) })); const t = typeof r?.toast === 'string' ? r.toast : r?.toast?.text; if (t) toast(t, r.ok !== false); }
+    catch (e) { toast(DynUI.errText(e), false); }
+  }
+}
+
+// a short note at the bottom of the screen
+let toastT = 0;
+function toast(text, ok = true) {
+  const el = $('toast');
+  el.textContent = text; el.className = ok ? '' : 'bad'; el.hidden = false;
+  clearTimeout(toastT); toastT = setTimeout(() => { el.hidden = true; }, 3800);
+}
+
+// ───────────────────────── bots: parts under messages, menus, forms, slash commands, embeds ─────────────────────────
+function msgPartsCtx(m) {
+  const v = S.view, c = S.insts.get(v.origin);
+  return { act: body => (S.demo ? demoAct(body) : api(c, `/dynamic/messages/${encodeURIComponent(m.id)}/action`, { method: 'POST', body: JSON.stringify(body) })), toast, confirm: confirmAsk, redraw: () => renderLog(), pluginIcon: m.author?.pfp || m.author?.avatar, gap: 'small' };
+}
+// what a bot's pick list offers: its own options, or the server's members, roles or channels
+function menuOptions(c) {
+  const v = S.view, k = skey(v.origin, v.sid);
+  const members = (S.members[k] || []).filter(x => !x.bot).slice(0, 100).map(x => ({ value: x.principal || x.id || x.username, label: x.display_name || x.username }));
+  const roles = (S.detail[k]?.roles || []).filter(r => r.name !== '@everyone').map(r => ({ value: r.rid, label: '@' + r.name }));
+  if (c.type === 3) return (c.options || []).map(o => ({ value: o.value, label: o.label || o.value, def: !!o.default }));
+  if (c.type === 5) return members;
+  if (c.type === 6) return roles;
+  if (c.type === 7) return [...members, ...roles];
+  if (c.type === 8) return textChannels(k).map(ch => ({ value: ch.cid, label: '#' + ch.name }));
+  return [];
+}
+function menuHtml(m, c) {
+  const list = menuOptions(c), max = Math.max(1, Number(c.max_values) || 1), multi = max > 1;
+  return `<span class="dsel"><select data-menu="1" data-id="${esc(m.id)}" data-cid="${esc(c.custom_id || '')}"${multi ? ` multiple size="${Math.min(6, Math.max(2, list.length))}"` : ''}${c.disabled ? ' disabled' : ''}>${multi ? '' : `<option value="" selected disabled>${esc(c.placeholder || 'pick one')}</option>`}${list.map(o => `<option value="${esc(o.value)}"${multi && o.def ? ' selected' : ''}>${esc(o.label)}</option>`).join('')}</select>${multi ? `<button class="pb" data-act="menu" data-id="${esc(m.id)}" data-cid="${esc(c.custom_id || '')}" data-min="${Number(c.min_values) || 0}" data-max="${max}">${esc(c.placeholder ? 'send' : 'pick')}</button>` : ''}</span>`;
+}
+// Discord-style embeds a bot or webhook sent
+function embedsHtml(list, ctx) {
+  return (list || []).slice(0, 10).map(e => {
+    if (e.link) return linkCardHtml(e.link);
+    const col = Number.isFinite(Number(e.color)) && e.color !== null ? `#${Number(e.color).toString(16).padStart(6, '0')}` : '';
+    const img = u => (/^https?:\/\//i.test(u || '') ? esc(u) : '');
+    const au = e.author?.name ? `<div class="emb-au">${img(e.author.icon_url) ? `<img src="${img(e.author.icon_url)}" alt="" referrerpolicy="no-referrer">` : ''}${img(e.author.url) ? `<a href="${img(e.author.url)}" target="_blank" rel="noopener noreferrer nofollow">${esc(e.author.name)}</a>` : esc(e.author.name)}</div>` : '';
+    const ti = e.title ? (img(e.url) ? `<a class="emb-t" href="${img(e.url)}" target="_blank" rel="noopener noreferrer nofollow">${esc(e.title)}</a>` : `<div class="emb-t">${esc(e.title)}</div>`) : '';
+    const fields = e.fields?.length ? `<div class="emb-f">${e.fields.slice(0, 25).map(f => `<div class="${f.inline ? 'in' : ''}"><b>${esc(f.name)}</b><div>${fmt(String(f.value || ''), [], ctx)}</div></div>`).join('')}</div>` : '';
+    const foot = e.footer?.text || e.timestamp ? `<div class="emb-ft">${img(e.footer?.icon_url) ? `<img src="${img(e.footer.icon_url)}" alt="" referrerpolicy="no-referrer">` : ''}${esc([e.footer?.text, e.timestamp && new Date(e.timestamp).toLocaleString()].filter(Boolean).join(' · '))}</div>` : '';
+    return `<div class="emb"${col ? ` style="--ec:${col}"` : ''}><div class="emb-m">${au}${ti}${e.description ? `<div class="emb-d">${fmt(String(e.description), [], ctx)}</div>` : ''}${fields}${img(e.image?.url) ? `<a href="${img(e.image.url)}" target="_blank" rel="noopener noreferrer"><img class="emb-i" src="${img(e.image.url)}" alt="" loading="lazy" referrerpolicy="no-referrer"></a>` : ''}${foot}</div>${img(e.thumbnail?.url) ? `<img class="emb-th" src="${img(e.thumbnail.url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}</div>`;
+  }).join('');
+}
+
+// a window drawn with the same parts: a bot's form (modal), or the options of a slash command
+let panel = null;
+function openPanel(p) { panel = p; $('dyov').hidden = false; drawPanel(); setTimeout(() => $('dyov-body').querySelector('input,textarea,select,button')?.focus(), 0); }
+function drawPanel() {
+  if (!panel) return;
+  $('dyov-title').textContent = panel.title || '';
+  $('dyov-tag').textContent = panel.tag || '';
+  const f = DynUI.focused();
+  $('dyov-body').innerHTML = DynUI.html(panel.nodes, panel.scope, { ...panel.ctx, toast, confirm: confirmAsk, redraw: drawPanel });
+  DynUI.after($('dyov-body'), f);
+}
+function closePanel() { if (panel) DynUI.forget(panel.scope); panel = null; $('dyov').hidden = true; $('input').focus(); }
+function openModal(c, m) {
+  const md = m.modal || {}, fields = [];
+  for (const row of md.components || []) for (const x of row.type === 18 ? [{ ...row.component, label: row.label ?? row.component?.label }] : row.components || []) {
+    if (x?.type === 4) fields.push({ type: 'input', id: String(x.custom_id), label: x.label || '', placeholder: x.placeholder || '', min_length: x.min_length, max_length: x.max_length || 4000, required: x.required !== false, value: x.value || '', multiline: x.style === 2 });
+  }
+  openPanel({
+    title: md.title || 'form', tag: 'bot', scope: `modal|${m.interaction}`,
+    nodes: [{ type: 'form', id: 'f', children: [...fields, { type: 'row', justify: 'end', children: [{ type: 'button', id: 'submit', label: 'submit', style: 'primary' }] }] }],
+    ctx: { act: async body => { if (!S.demo) await api(c, `/servers/${encodeURIComponent(m.server)}/interactions`, { method: 'POST', body: JSON.stringify({ type: 5, channel: m.channel, source: m.interaction, fields: body.values }) }); closePanel(); return {}; } },
+  });
+}
+
+// slash commands of the bots in a server (and its system bot)
+async function loadCmds(v, fresh) {
+  const k = skey(v.origin, v.sid);
+  if (S.cmds[k] && !fresh) return S.cmds[k];
+  const d = S.demo ? demoCmds() : await api(S.insts.get(v.origin), `/servers/${encodeURIComponent(v.sid)}/commands?channel=${encodeURIComponent(v.cid)}`);
+  return (S.cmds[k] = { bots: d.bots || [], commands: d.commands || [] });
+}
+// a command's runnable forms: /name, /name sub, /name group sub, each with its own options
+function flatCmds(cmds) {
+  const out = [];
+  for (const c of cmds.commands.filter(x => (x.type ?? 1) === 1)) {
+    const subs = (c.options || []).filter(o => o.type === 1 || o.type === 2);
+    if (!subs.length) { out.push({ c, path: [], name: c.name, description: c.description, options: c.options || [] }); continue; }
+    for (const s of subs) {
+      if (s.type === 1) out.push({ c, path: [s.name], name: `${c.name} ${s.name}`, description: s.description, options: s.options || [] });
+      else for (const t of (s.options || []).filter(o => o.type === 1)) out.push({ c, path: [s.name, t.name], name: `${c.name} ${s.name} ${t.name}`, description: t.description, options: t.options || [] });
+    }
+  }
+  return out;
+}
+function botName(cmds, id) { const b = cmds.bots.find(x => x.id === id); return b ? b.username : 'bot'; }
+async function listCmds() {
+  const v = S.view;
+  if (v.kind !== 'channel' || v.dm) { sys('open a server channel first', 'err'); return; }
+  try {
+    const cmds = await loadCmds(v, true), list = flatCmds(cmds);
+    if (!list.length) { sys('no bot commands here'); return; }
+    sys(`bot commands in ${S.detail[skey(v.origin, v.sid)]?.server?.name || 'this server'} (run one like /name option:value, or just /name to fill a form):`);
+    for (const x of list) sys(`/${x.name}${x.options.length ? ' ' + x.options.map(o => (o.required ? `${o.name}:` : `[${o.name}:]`)).join(' ') : ''} ... ${x.description || ''} (${botName(cmds, x.c.bot)})`);
+  } catch (e) { sys('could not load the commands: ' + e.message, 'err'); }
+}
+// -> true when a bot command had that name
+async function runBotCommand(raw) {
+  const v = S.view;
+  if (v.kind !== 'channel' || v.dm) return false;
+  let cmds; try { cmds = await loadCmds(v); } catch { return false; }
+  const words = raw.trim().split(/\s+/), list = flatCmds(cmds);
+  // the longest matching name wins (/name sub over /name)
+  let hit = null, used = 0;
+  for (const x of list) { const parts = x.name.split(' '); if (parts.length <= words.length && parts.every((p, i) => p.toLowerCase() === words[i].toLowerCase()) && parts.length > used) { hit = x; used = parts.length; } }
+  if (!hit) return false;
+  const rest = raw.trim().split(/\s+/).slice(used).join(' '), values = parseOpts(rest, hit.options);
+  const missing = hit.options.filter(o => o.required && values[o.name] === undefined);
+  if (missing.length || (!rest && hit.options.length)) openCmdForm(hit, values, cmds); else await sendCmd(hit, values);
+  return true;
+}
+// name:value pairs (a value runs to the next name:), or the whole text for a command with one text option
+function parseOpts(text, options) {
+  const out = {}, names = options.map(o => o.name), re = new RegExp(`(?:^|\\s)(${names.map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')}):`, 'gi');
+  const marks = names.length ? [...text.matchAll(re)] : [];
+  if (!marks.length) { const one = options.filter(o => [3].includes(o.type)); if (text && one.length === 1 && options.filter(o => o.required).length <= 1) out[one[0].name] = text; return coerce(out, options); }
+  marks.forEach((m, i) => { const name = names.find(n => n.toLowerCase() === m[1].toLowerCase()); out[name] = text.slice(m.index + m[0].length, i + 1 < marks.length ? marks[i + 1].index : undefined).trim(); });
+  return coerce(out, options);
+}
+function coerce(vals, options) {
+  const v = S.view, k = skey(v.origin, v.sid), members = S.members[k] || [], roles = S.detail[k]?.roles || [];
+  const who = t => { const n = String(t).replace(/^@/, '').toLowerCase(); const m = members.find(x => String(x.username).toLowerCase() === n || String(x.display_name || '').toLowerCase() === n); return m ? m.principal || m.id || m.username : t; };
+  const role = t => roles.find(r => r.name.toLowerCase() === String(t).replace(/^@/, '').toLowerCase())?.rid || t;
+  const chan = t => textChannels(k).find(ch => ch.name.toLowerCase() === String(t).replace(/^#/, '').toLowerCase())?.cid || t;
+  for (const o of options) {
+    const t = vals[o.name];
+    if (t === undefined || t === '') { delete vals[o.name]; continue; }
+    if (typeof t !== 'string') continue;
+    vals[o.name] = o.type === 4 ? parseInt(t, 10) : o.type === 10 ? Number(t) : o.type === 5 ? /^(true|yes|on|1)$/i.test(t) : o.type === 6 ? who(t) : o.type === 8 ? role(t) : o.type === 7 ? chan(t) : o.type === 9 ? (roles.some(r => r.name.toLowerCase() === t.replace(/^@/, '').toLowerCase()) ? role(t) : who(t)) : t;
+  }
+  return vals;
+}
+async function sendCmd(x, values) {
+  const v = S.view, c = S.insts.get(v.origin);
+  try {
+    if (S.demo) { sys(`(demo) ran /${x.name}${Object.keys(values).length ? ' with ' + JSON.stringify(values) : ''}`); return; }
+    await api(c, `/servers/${encodeURIComponent(v.sid)}/interactions`, { method: 'POST', body: JSON.stringify({ type: 2, channel: v.cid, command: x.c.id, ...(x.path.length ? { path: x.path } : {}), values }) });
+  } catch (e) {
+    sys({ bot_offline: 'that bot is offline', unknown_command: 'that command is gone (try /commands)', bad_option: `option ${e.data?.option || ''} is not right${e.data?.reason ? ': ' + e.data.reason : ''}`, rate_limited: 'slow down a little', no_send_permission: "you can't send messages here", timed_out: 'you are timed out' }[e.message] || 'that did not work: ' + e.message, 'err');
+  }
+}
+// a form for the options, made of dynamic UI parts
+function openCmdForm(x, values, cmds) {
+  const v = S.view, k = skey(v.origin, v.sid);
+  const members = (S.members[k] || []).filter(m => !m.bot).slice(0, 100).map(m => ({ value: m.principal || m.id || m.username, label: m.display_name || m.username }));
+  const roles = (S.detail[k]?.roles || []).filter(r => r.name !== '@everyone').map(r => ({ value: r.rid, label: '@' + r.name }));
+  const chans = textChannels(k).map(ch => ({ value: ch.cid, label: '#' + ch.name }));
+  const fields = x.options.filter(o => o.type !== 11).map(o => {
+    const base = { id: o.name, label: o.name, hint: o.description || '', required: !!o.required };
+    if (o.choices?.length) return { ...base, type: 'select', options: o.choices.map(ch => ({ value: ch.value, label: ch.name })), value: values[o.name] ?? '' };
+    if (o.type === 5) return { ...base, type: 'toggle', value: values[o.name] === true };
+    if (o.type === 4 || o.type === 10) return { ...base, type: 'number', min: o.min_value, max: o.max_value, step: o.type === 4 ? 1 : undefined, value: values[o.name] ?? '' };
+    if (o.type === 6 || o.type === 7 || o.type === 8 || o.type === 9) return { ...base, type: 'select', options: o.type === 6 ? members : o.type === 8 ? roles : o.type === 7 ? chans : [...members, ...roles], value: values[o.name] ?? '' };
+    return { ...base, type: 'input', min_length: o.min_length, max_length: o.max_length || 4000, value: values[o.name] ?? '' };
+  });
+  const files = x.options.some(o => o.type === 11) ? [{ type: 'notice', tone: 'warning', text: 'This command takes a file, which Hammi Chat cannot send yet.' }] : [];
+  openPanel({
+    title: `/${x.name}`, tag: botName(cmds, x.c.bot), scope: `cmd|${x.c.id}|${x.name}`,
+    nodes: [...(x.description ? [{ type: 'text', tone: 'muted', text: x.description }] : []), ...files, { type: 'form', id: 'f', children: [...fields, { type: 'row', justify: 'end', children: [{ type: 'button', id: 'run', label: 'run', style: 'primary' }] }] }],
+    ctx: { act: async body => { const vals = {}; for (const [n, val] of Object.entries(body.values || {})) if (val !== '' && val != null) vals[n] = typeof val === 'string' && x.options.find(o => o.name === n)?.type === 4 ? parseInt(val, 10) : val; closePanel(); await sendCmd(x, vals); return {}; } },
+  });
+}
+
+// ───────────────────────── link widgets: what a link is, shown as a card ─────────────────────────
+// Nookara makes the cards for its own services (invites, payments, Glint clips, Drive, Forums, Sites) and for Nookara DMs;
+// any other link's preview comes from the server the message is on. Homeserver DMs fetch nothing (privacy).
+const NK_HOST = /^(www\.)?((?:ember\.)?nookara\.cc|velora\.ikelene\.net)$/i;
+const urlOf = h => { try { const u = new URL(h); return /^https?:$/.test(u.protocol) ? u : null; } catch { return null; } };
+function giftRefOf(h) {
+  const u = urlOf(h); if (!u || u.protocol !== 'https:' || u.port || u.username || !NK_HOST.test(u.hostname)) return null;
+  let m = /^\/gift\/([A-Za-z0-9]{16})\/?$/.exec(u.pathname); if (m && !u.hash && !u.search) return m[1];
+  if (/^\/(chat\/?)?$/.test(u.pathname) && (m = /^#\/gift\/([A-Za-z0-9]{16})\/?$/.exec(u.hash))) return m[1];
+  return null;
+}
+function linkKind(h) {
+  const u = urlOf(h); if (!u) return null;
+  const host = u.hostname.toLowerCase(), path = u.pathname.replace(/\/+$/, '');
+  if (u.protocol === 'https:' && !u.port && !u.username) {
+    if (NK_HOST.test(host) && (/^\/invite\/[A-Za-z0-9]{4,32}$/.test(path) || /^#\/(i\/[^/]+\/)?invite\/[A-Za-z0-9]{4,32}\/?$/.test(u.hash))) return 'nk';
+    if (/(^|\.)(ikelene\.net|nookara\.cc)$/i.test(host) && /^\/invite\/[A-Za-z0-9]{4,32}$/.test(path)) return 'nk';
+    if (NK_HOST.test(host) && !u.hash && (/^\/payment\/[a-f0-9]{32}$/.test(path) || /^\/pay\/(bp_[a-f0-9]{32}|[A-Za-z0-9_.-]{2,32})$/.test(path))) return 'nk';
+    if ((host === 'clips.nookara.cc' && /^\/c\/[A-Za-z0-9]{10}$/.test(path)) || (/^(www\.)?ikelene\.net$/.test(host) && /^\/glint\/c\/[A-Za-z0-9]{10}$/.test(path))) return 'nk';
+    if (host === 'drive.nookara.cc' && u.pathname === '/' && /^#\/(s\/[0-9a-f]{32}(\/[0-9a-f]{20})?|drive\/[0-9a-f]{20})\/?$/.test(u.hash)) return 'nk';
+    if (host === 'forums.nookara.cc' && /^\/(t\/[1-9][0-9]{0,18}|c\/[^/]+|u\/[^/]+)$/.test(path)) return 'nk';
+    if (/^s-[a-z0-9](?:[a-z0-9-]{0,59}[a-z0-9])?\.nookara\.cc$/.test(host) && !/--/.test(host)) return 'nk';
+  }
+  if (/^\/i\/[A-Za-z0-9_.-]{2,64}\/[A-Za-z0-9]{4,32}$/.test(path) && u.protocol === 'https:') return 'addr';
+  return 'web';
+}
+const ytId = h => { const u = urlOf(h); if (!u) return null; const host = u.hostname.replace(/^(www\.|m\.|music\.)/, ''); const m = host === 'youtu.be' ? /^\/([\w-]{11})/.exec(u.pathname) : host === 'youtube.com' ? (u.pathname === '/watch' ? [0, u.searchParams.get('v')] : /^\/(?:shorts|live|embed)\/([\w-]{11})/.exec(u.pathname)) : null; return m && /^[\w-]{11}$/.test(m[1] || '') ? m[1] : null; };
+const cards = new Map(); // key -> null (asking) | false (none) | card
+function cardFor(url, priv) {
+  const v = S.view, kind = linkKind(url), inst = kind === 'web' && v.kind === 'channel' && !priv ? v.origin : null, k = `${inst || ''}|${url}`;
+  if (cards.has(k)) return cards.get(k);
+  cards.set(k, null);
+  if (S.demo) { cards.set(k, demoCard(url) || false); return cards.get(k); }
+  const ask2 = inst ? api(S.insts.get(inst), `/unfurl?url=${encodeURIComponent(url)}`) : nk('/chat/unfurl', { method: 'POST', body: JSON.stringify({ url, private: !!priv }) });
+  ask2.then(d => d?.embed || false, () => false).then(e => { cards.set(k, e || (ytId(url) ? { type: 'youtube', id: ytId(url), url } : false)); renderLog(); });
+  return null;
+}
+// an invite by a server's address: its homeserver is asked only when this client already uses that homeserver
+const addrCards = new Map();
+function addrCardHtml(url) {
+  const u = urlOf(url), known = [...S.insts.values()].find(c => c.origin === u.origin);
+  const code = u.pathname.split('/').filter(Boolean).pop();
+  let d = addrCards.get(url);
+  if (known && d === undefined && !S.demo) { addrCards.set(url, null); fetch(`${u.origin}/api/v1/invite/${encodeURIComponent(code)}`, { credentials: 'omit', headers: { Accept: 'application/json' } }).then(r => (r.ok ? r.json() : r.status === 404 ? { invalid: true } : null)).catch(() => null).then(x => { addrCards.set(url, x || false); renderLog(); }); }
+  if (d?.invalid) return '<div class="lc bad"><span class="lck">server invite</span><b>Invalid invite</b><small>This invite link does not work any more.</small></div>';
+  const s = d?.server, abs = p => { try { return p ? new URL(p, u.origin).href : ''; } catch { return ''; } };
+  return inviteCard({ name: s?.name || u.pathname.split('/')[2] || 'a server', icon: abs(s?.icon), banner: abs(s?.banner), members: s?.member_count, host: u.host }, url);
+}
+function inviteCard(s, url, joined) {
+  const ico = /^https?:\/\//i.test(s.icon || '') ? `<img src="${esc(s.icon)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : `<span>${esc(String(s.name || '?').slice(0, 2).toUpperCase())}</span>`;
+  const line = [s.online != null && `● ${s.online} online`, s.members != null && `${s.members} member${s.members === 1 ? '' : 's'}`, s.host].filter(Boolean).join(' · ');
+  return `<div class="lc inv">${/^https?:\/\//i.test(s.banner || '') ? `<div class="lcban" style="background-image:url('${esc(s.banner)}')"></div>` : ''}<span class="lck">you've been invited to join a server</span><div class="lcrow"><span class="lcico">${ico}</span><span class="lci"><b>${esc(s.name)}</b><small>${esc(line)}</small>${s.people ? `<small>${esc(s.people)}</small>` : ''}</span><button class="cbtn" data-act="lcjoin" data-url="${esc(url)}">${joined ? 'open' : 'join'}</button></div></div>`;
+}
+const cnum = n => (n >= 1e6 ? `${+(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${+(n / 1e3).toFixed(1)}K` : String(n || 0));
+const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const safeImg = u => (/^https:\/\//i.test(u || '') ? esc(u) : '');
+const ext = n => (/\.([a-z0-9]{1,10})$/i.exec(n || '')?.[1] || '').toLowerCase();
+function linkCardHtml(e, url = e.url) {
+  const open = h => `<a class="cbtn" href="${esc(h)}" target="_blank" rel="noopener noreferrer nofollow">open ↗</a>`;
+  const gone = (svc, text) => `<div class="lc bad"><span class="lck">${esc(svc)}</span><b>Not available</b><small>${esc(text)}</small></div>`;
+  switch (e.type) {
+    case 'youtube': {
+      const id = /^[\w-]{11}$/.test(e.id || '') ? e.id : ytId(url); if (!id) break;
+      return `<div class="lc yt"><span class="lck">youtube${e.channel ? ` · ${esc(e.channel)}` : ''}</span>${e.title ? `<a class="lct" href="${esc(url)}" target="_blank" rel="noopener noreferrer nofollow">${esc(e.title)}</a>` : ''}<div class="lcstage" data-yt="${id}"><img src="https://i.ytimg.com/vi/${id}/hqdefault.jpg" alt="" loading="lazy" referrerpolicy="no-referrer"><button class="lcplay" data-act="ytplay" data-id="${id}" title="Play">▶</button></div></div>`;
+    }
+    case 'glint': {
+      const video = /^https:\/\/((?:(?:ember\.)?nookara\.cc|velora\.ikelene\.net)|(www\.)?ikelene\.net)\//i.test(e.video || '') ? e.video : '';
+      const ratio = e.width && e.height ? Math.min(2.4, Math.max(0.5, e.width / e.height)) : 16 / 9;
+      const meta = [e.game, e.duration != null && mmss(e.duration), e.views != null && `${cnum(e.views)} views`, e.likes != null && `♥ ${cnum(e.likes)}`].filter(Boolean).join(' · ');
+      return `<div class="lc clip"><span class="lck">glint clip</span><div class="lcrow">${safeImg(e.avatar) ? `<img class="lcav" src="${safeImg(e.avatar)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<span class="lci"><b>${e.user ? `${esc(e.user)} shared ${esc(e.title || 'a clip')}` : esc(e.title || 'a clip')}</b><small>${esc(meta)}</small></span>${open(e.url || url)}</div><div class="lcstage" style="aspect-ratio:${ratio}">${safeImg(e.thumb) ? `<img src="${safeImg(e.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}${video ? `<button class="lcplay" data-act="clipplay" data-src="${esc(video)}" data-poster="${safeImg(e.thumb)}" title="Play clip">▶</button>` : ''}${e.duration != null ? `<span class="lclen">${mmss(e.duration)}</span>` : ''}</div></div>`;
+    }
+    case 'invite': {
+      if (e.invalid) return '<div class="lc bad"><span class="lck">server invite</span><b>Invalid invite</b><small>This invite link does not work any more.</small></div>';
+      const s = e.server || {}, names = (e.people || []).map(p => p.username), others = Math.max(0, (s.member_count || 0) - names.length);
+      const people = names.length ? `join ${names.join(', ')}${others ? ` and ${others} other${others === 1 ? '' : 's'}` : ''}` : '';
+      const mine = e.inst && [...S.insts.values()].some(c => c.origin === e.inst && c.servers.some(x => x.sid === s.sid));
+      return inviteCard({ name: s.name || 'a server', icon: s.icon, banner: s.banner, online: s.online, members: s.member_count, host: e.inst ? hostOf(e.inst) : '', people }, url, e.joined || mine);
+    }
+    case 'profile': return `<a class="lc prof" href="https://nookara.cc/u/${encodeURIComponent(e.username || '')}" target="_blank" rel="noopener noreferrer">${safeImg(e.banner) ? `<div class="lcban" style="background-image:url('${safeImg(e.banner)}')"></div>` : ''}<span class="lck">nookara profile</span><div class="lcrow">${safeImg(e.pfp) ? `<img class="lcav" src="${safeImg(e.pfp)}" alt="" referrerpolicy="no-referrer">` : ''}<span class="lci"><b${/^#[0-9a-f]{6}$/i.test(e.color || '') ? ` style="color:${e.color}"` : ''}>${esc(e.username)}</b><small>${esc(e.bio || '')}</small></span></div></a>`;
+    case 'payment': {
+      if (e.invalid) return '<div class="lc bad"><span class="lck">payment</span><b>Payment link</b><small>This payment link does not work any more.</small></div>';
+      const cr = n => `${Number(n).toLocaleString()} credits`, ST = { pending: 'waiting for payment', paid: 'paid', cancelled: 'cancelled', expired: 'expired', failed: 'failed' };
+      const title = e.kind === 'user' ? `Pay ${e.username}` : e.kind === 'bot' ? `${cr(e.amount)} to ${e.bot}` : `${cr(e.amount)} to ${e.to}`;
+      const sub = e.kind === 'user' ? 'Send Nookara credits to this person.' : e.kind === 'bot' ? e.description || 'A payment request from a bot.' : `Requested by ${e.project}.`;
+      return `<div class="lc pay"><span class="lck">${e.kind === 'user' ? 'payment link' : 'payment request'}</span><div class="lcrow">${safeImg(e.pfp) ? `<img class="lcav" src="${safeImg(e.pfp)}" alt="" referrerpolicy="no-referrer">` : '<span class="lcico"><span>¢</span></span>'}<span class="lci"><b>${esc(title)}</b><small>${esc(sub)}${e.status ? ` · ${esc(ST[e.status] || e.status)}` : ''}</small></span><a class="cbtn" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${e.kind === 'user' ? 'pay' : e.status && e.status !== 'pending' ? 'view' : 'review'} ↗</a></div></div>`;
+    }
+    case 'drive': {
+      if (e.unavailable) return gone('nookara drive', 'This item is private, or its link was turned off or removed.');
+      const folder = e.kind === 'folder', x = ext(e.name);
+      const meta = folder ? `folder · ${e.items || 0} item${e.items === 1 ? '' : 's'}` : [x && `${x.toUpperCase()} file`, size(e.size)].filter(Boolean).join(' · ');
+      return `<div class="lc"><span class="lck">nookara drive</span><div class="lcrow"><span class="lcico">${safeImg(e.thumb) ? `<img src="${safeImg(e.thumb)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : `<span>${folder ? '▤' : x.slice(0, 3).toUpperCase() || '▢'}</span>`}</span><span class="lci"><b>${esc(e.name)}</b><small>${esc(meta)}${e.owner?.username ? ` · shared by ${esc(e.owner.username)}` : ''}</small></span>${open(url)}</div></div>`;
+    }
+    case 'forum': {
+      if (e.unavailable) return gone('nookara forums', "This was removed, is waiting for review, or isn't visible to you.");
+      if (e.kind === 'community') return `<div class="lc"><span class="lck">nookara forums community</span><div class="lcrow">${safeImg(e.icon) ? `<span class="lcico"><img src="${safeImg(e.icon)}" alt="" referrerpolicy="no-referrer"></span>` : ''}<span class="lci"><b>${esc(e.name)}</b><small>${esc([e.description, `${e.topics || 0} topics · ${e.posts || 0} posts`].filter(Boolean).join(' · '))}</small></span>${open(url)}</div></div>`;
+      if (e.kind === 'user') return `<div class="lc"><span class="lck">nookara forums profile</span><div class="lcrow">${safeImg(e.pfp) ? `<img class="lcav" src="${safeImg(e.pfp)}" alt="" referrerpolicy="no-referrer">` : ''}<span class="lci"><b>${esc(e.username)}</b><small>${esc(`${e.posts || 0} posts${e.rank_label && e.rank_label !== 'Member' ? ` · ${e.rank_label}` : ''}`)}</small></span>${open(url)}</div></div>`;
+      return `<div class="lc"><span class="lck">${esc(e.community?.name || 'nookara forums')}${e.pinned ? ' · pinned' : ''}${e.locked ? ' · locked' : ''}</span><a class="lct" href="${esc(url)}" target="_blank" rel="noopener noreferrer nofollow">${esc(e.title)}</a>${e.excerpt ? `<span class="lcd">${esc(e.excerpt)}</span>` : ''}<small class="lcf">${esc([e.author?.username, `${cnum(e.replies || 0)} replies`, `▲ ${cnum(e.score || 0)}`].filter(Boolean).join(' · '))}</small></div>`;
+    }
+    case 'site': {
+      if (e.unavailable) return gone(e.host || 'nookara sites', "There's no site here, or it's turned off or taken down.");
+      const ACC = { signed_in: 'only for people signed in to Nookara', people: 'only for people its owner picked', password: 'needs a password', private: 'private' };
+      if (e.kind === 'closed') return `<div class="lc"><span class="lck">${esc(e.host)}</span><div class="lcrow"><span class="lcico"><span>⌂</span></span><span class="lci"><b>${esc(e.host)}</b><small>${esc(ACC[e.access] || 'not public')}</small></span>${open(url)}</div></div>`;
+      if (e.kind === 'missing' || e.kind === 'file') return `<div class="lc"><span class="lck">${esc(e.host)}</span><div class="lcrow"><span class="lci"><b>${esc(e.kind === 'file' ? e.name : 'Page not found')}</b><small>${esc(e.kind === 'file' ? size(e.size) : `nothing at ${e.path} on ${e.host}`)}</small></span>${open(url)}</div></div>`;
+      return `<div class="lc"${/^#[0-9a-f]{6}$/i.test(e.color || '') ? ` style="--ec:${e.color}"` : ''}><span class="lck">${esc(e.host)}</span>${safeImg(e.image) ? `<img class="lcimg" src="${safeImg(e.image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}<a class="lct" href="${esc(url)}" target="_blank" rel="noopener noreferrer nofollow">${esc(e.title || e.heading || e.host)}</a>${e.description || e.excerpt ? `<span class="lcd">${esc(e.description || e.excerpt)}</span>` : ''}<small class="lcf">${esc([e.owner?.username && `by ${e.owner.username}`, `${e.pages || 0} pages`].filter(Boolean).join(' · '))}</small></div>`;
+    }
+  }
+  // any page: { site, title, url, description, color, image, large }
+  if (!e.title && !e.description && !e.image) return '';
+  const col = e.color != null && Number.isFinite(Number(e.color)) ? `#${Number(e.color).toString(16).padStart(6, '0')}` : '';
+  const img = /^https?:\/\//i.test(e.image || '') ? esc(e.image) : '';
+  return `<div class="lc web${e.large ? ' large' : ''}"${col ? ` style="--ec:${col}"` : ''}><div class="lcw">${e.site ? `<span class="lck">${esc(e.site)}</span>` : ''}${e.title ? `<a class="lct" href="${esc(e.url || url)}" target="_blank" rel="noopener noreferrer nofollow">${esc(e.title)}</a>` : ''}${e.description ? `<span class="lcd">${esc(String(e.description).slice(0, 350))}</span>` : ''}${img && e.large ? `<img class="lcimg" src="${img}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}</div>${img && !e.large ? `<img class="lcth" src="${img}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}</div>`;
+}
+// the cards under a message (at most 3 links); links a card replaces don't need to show twice, but stay in the text
+function linkCards(m, body, skip) {
+  if (S.view.dm || m.pending || m.suppress_embeds || m.embeds?.length || SET.prev === false) return '';
+  const priv = S.view.kind === 'dm';
+  const urls = [...new Set((String(body).match(/https?:\/\/[^\s<>"']+/g) || []).map(u => u.replace(/[.,:;!?)\]]+$/, '')))].filter(u => !skip.has(u) && !/#nke=/.test(u) && !giftRefOf(u)).slice(0, 3);
+  let out = '';
+  for (const u of urls) {
+    if (linkKind(u) === 'addr') { out += addrCardHtml(u); continue; }
+    const e = cardFor(u, priv);
+    if (e) out += linkCardHtml(e, u);
+  }
+  return out;
 }
 
 // ───────────────────────── encrypted DM keys (/unlock) ─────────────────────────
@@ -1996,6 +2421,7 @@ $('prompt').addEventListener('submit', e => {
   if (text.startsWith('/') && !text.startsWith('//') && !staged.length) { input.value = ''; autosize(); command(text); return; }
   if (S.view.kind === 'home') { sys('pick a channel or DM first (Ctrl+K)', 'err'); return; }
   if (S.view.kind === 'forum') { sys('open a post to write in it, or start one with /post', 'err'); return; }
+  if (isDyn(S.view)) { const ch = chanOf(S.view.origin, S.view.sid, S.view.cid), d = dynOf(S.view); if (showsPage(ch, d)) { toast('this channel is a page, not a chat', false); return; } if (d?.view?.readonly) { toast(`only ${d.plugin?.name || 'the plugin'} writes here`, false); return; } }
   if (text.length > 4000) { sys('messages can be at most 4000 characters', 'err'); return; }
   input.value = ''; autosize();
   const body = text.startsWith('//') ? text.slice(1) : text;
@@ -2026,7 +2452,17 @@ document.addEventListener('click', e => {
   else if (a === 'vote') vote(b.dataset.id, Number(b.dataset.a));
   else if (a === 'pollend') { const v = S.view; api(S.insts.get(v.origin), `/messages/${encodeURIComponent(b.dataset.id)}/poll/end`, { method: 'POST', body: '{}' }).catch(e => sys('could not end it: ' + e.message, 'err')); }
   else if (a === 'captcha') solveCaptcha(b.dataset.id);
-  else if (a === 'comp' || a === 'uibtn') { b.disabled = true; pressPart(a, b.dataset.id, a === 'comp' ? b.dataset.cid : b.dataset.uid).finally(() => { b.disabled = false; }); }
+  else if (a === 'comp') { b.disabled = true; pressPart(a, b.dataset.id, b.dataset.cid).finally(() => { b.disabled = false; }); }
+  else if (a === 'menu') {
+    const sel = b.parentNode.querySelector('select'), picked = [...sel.selectedOptions].map(o => o.value), min = Number(b.dataset.min) || 0, max = Number(b.dataset.max) || 1;
+    if (picked.length < min || picked.length > max) { toast(min === max ? `pick ${min}` : `pick ${min} to ${max}`, false); return; }
+    b.disabled = true; pressPart('comp', b.dataset.id, b.dataset.cid, picked).finally(() => { b.disabled = false; });
+  }
+  else if (a === 'dynretry' || a === 'dynback' || a === 'dynset') dynAction(a);
+  else if (a === 'spoiler') b.classList.add('shown');
+  else if (a === 'ytplay') { const st = b.closest('.lcstage'); st.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(b.dataset.id)}?autoplay=1&rel=0" title="YouTube" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`; }
+  else if (a === 'clipplay') { const st = b.closest('.lcstage'); st.innerHTML = `<video src="${esc(b.dataset.src)}" ${b.dataset.poster ? `poster="${esc(b.dataset.poster)}" ` : ''}controls autoplay playsinline></video>`; }
+  else if (a === 'lcjoin') { b.disabled = true; joinInvite(b.dataset.url).finally(() => { b.disabled = false; }); }
   else if (a === 'gift') { const code = b.dataset.code; ask({ title: 'nookara pro gift', tag: 'gift', text: 'Claim this gift for your Nookara account?', input: false, ok: 'claim' }).then(async y => { if (!y) return; try { await nk(`/gifts/${encodeURIComponent(code)}/redeem`, { method: 'POST', body: '{}' }); gifts[code] = undefined; sys('Claimed! Nookara Pro is on your account.'); renderLog(); } catch (e) { sys({ already_redeemed: 'someone already claimed it', already_redeemed_by_you: 'you already claimed it', gift_revoked: 'this gift no longer works', not_found: "that gift link doesn't work" }[e.message] || 'could not claim it: ' + e.message, 'err'); } }); }
   else if (a === 'jumpdown') { const l = $('log'); l.scrollTop = l.scrollHeight; S.below = 0; drawJumpDown(); }
   else if (a === 'add') ask({ title: 'add server', tag: 'ember', text: 'Ember server address', hint: 'a homeserver like chat.example.com, a server address like camp@chat.example.com, or an invite link', placeholder: 'server address', ok: 'add', check: v => (normOrigin(v.replace(/^[^@/]*@/, '')) ? '' : "that doesn't look like a server address") }).then(async v => { if (!v) return; if (/^https:\/\/[^/]+\/i\//.test(v)) { joinInvite(v); return; } const o = normOrigin(v.replace(/^[^@/]*@/, '')); if (o) addServer(await homeOf(o)); });
@@ -2081,6 +2517,11 @@ $('btn-right').addEventListener('click', () => { $('left').classList.remove('ope
 $('btn-dms').addEventListener('click', () => { if (S.demo) { sys('Encrypted DMs need a real sign-in.'); return; } openKeys(); });
 $('st-me').addEventListener('click', () => { if (!S.me) { showLogin(); return; } openProfile(); });
 $('log').addEventListener('click', closeDrawers);
+// a bot's pick list with one choice sends as soon as something is picked
+$('log').addEventListener('change', e => { const el = e.target; if (el.dataset?.menu && !el.multiple && el.value) { el.disabled = true; pressPart('comp', el.dataset.id, el.dataset.cid, [el.value]).finally(() => { el.disabled = false; }); } });
+$('dyov-close').addEventListener('click', closePanel);
+$('dyov').addEventListener('click', e => { if (e.target.id === 'dyov') closePanel(); });
+$('dyov').addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); closePanel(); } });
 $('signin').addEventListener('click', signIn);
 $('demo').addEventListener('click', () => { location.search = '?demo'; });
 
@@ -2109,7 +2550,7 @@ $('sheet').addEventListener('click', async e => {
     SET[b.dataset.tog] = !SET[b.dataset.tog];
     if (b.dataset.tog === 'notify' && SET.notify && 'Notification' in window && Notification.permission !== 'granted') { const p = await Notification.requestPermission().catch(() => 'denied'); if (p !== 'granted') { SET.notify = false; sys('Notifications are blocked in this browser.', 'err'); } }
   }
-  applySettings(); renderStatus(); if (b.dataset.tog === 'ts' || b.dataset.tog === 'compact') renderLog();
+  applySettings(); renderStatus(); if (['ts', 'compact', 'prev'].includes(b.dataset.tog)) renderLog();
 });
 $('fs').addEventListener('input', e => { SET.fs = +e.target.value; applySettings(); });
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applySettings);
@@ -2197,7 +2638,7 @@ function demoData() {
         { cid: 'p1', name: 'A rhythm game in Loopsprout?', type: 'text', forum: 'game-ideas', post: { by: { username: 'nova' }, count: 12, pinned: true, tags: [{ id: 't1', name: 'game' }], active_at: t0 + 600000 } },
         { cid: 'p2', name: 'Pixel Wall timelapse export', type: 'text', forum: 'game-ideas', unread: true, post: { by: { username: 'mothwing' }, count: 4, tags: [{ id: 't2', name: 'tool' }], active_at: t0 + 300000 } },
         { cid: 'p3', name: 'Orbit Climb level editor', type: 'text', forum: 'game-ideas', post: { by: { username: 'starbyte' }, count: 1, active_at: t0 - 86400000 } }, { cid: 'art', name: 'art-and-sprites', unread: true }, { cid: 'bugs', name: 'bug-reports' }, { cid: 'lounge', name: 'Lounge', type: 'voice', category: 'Voice' }],
-      px: [{ cid: 'px-general', name: 'general' }, { cid: 'px-art', name: 'pixel-art' }],
+      px: [{ cid: 'px-general', name: 'general' }, { cid: 'px-art', name: 'pixel-art' }, { cid: 'px-status', name: 'wall-status', type: 'dynamic', config: { mode: 'ui' } }, { cid: 'px-feed', name: 'wall-feed', type: 'dynamic', config: { mode: 'chat' } }],
       ls: [{ cid: 'ls-general', name: 'general' }, { cid: 'ls-share', name: 'share-your-loops', unread: true }],
     },
     messages: [
@@ -2228,8 +2669,81 @@ function demoApi(c, path) {
     { id: 'f1', channel: 'farchan', created_at: Date.now() - 50 * 60000, author: { id: 'l:4@chat.camp.example', username: 'robin@chat.camp.example', display_name: 'Robin', remote: true }, body: 'hi from my own homeserver! this DM lives on chat.camp.example, end-to-end encrypted' },
     { id: 'f2', channel: 'farchan', created_at: Date.now() - 48 * 60000, author: { id: 'Dipish', username: 'Dipish' }, body: 'it works from Hammi Chat too :)' },
   ], has_more: false };
+  if (m && m[1] === 'whats-new') return { messages: demoWhatsNew(), has_more: false };
+  if (m && m[1] === 'px-feed') return { messages: [
+    { id: 'pf1', channel: 'px-feed', created_at: Date.now() - 9 * 60000, author: { username: 'Pixel Wall', webhook: true, bridge: 'pixelwall' }, app: { plugin: true, style: 'event' }, body: 'nova painted 25 pixels near the top left' },
+    { id: 'pf2', channel: 'px-feed', created_at: Date.now() - 4 * 60000, author: { username: 'Pixel Wall', webhook: true }, body: 'Someone bought a pack of 100.', app: { ui: [{ type: 'row', children: [{ type: 'badge', text: 'pack 100', tone: 'accent', icon: 'package' }, { type: 'time', at: Date.now() - 4 * 60000, style: 'relative' }] }] } },
+  ], has_more: false };
   if (m) return { messages: m[1] === 'general' ? D.messages : [{ id: 'x' + m[1], channel: m[1], created_at: Date.now() - 3600000, author: { username: 'nova' }, body: 'this is a demo channel. sign in with Nookara to see real servers.' }], has_more: false };
   return {};
+}
+function demoWhatsNew() {
+  const t = Date.now() - 40 * 60000, mk = (i, who, body, extra = {}) => ({ id: 'w' + i, channel: 'whats-new', created_at: t + i * 180000, author: { id: who, username: who }, body, ...extra });
+  return [
+    mk(1, 'nova', 'look at this clip from last night https://clips.nookara.cc/c/a1B2c3D4e5'),
+    mk(2, 'pixelfox', 'new devlog is up https://www.youtube.com/watch?v=dQw4w9WgXcQ'),
+    mk(3, 'starbyte', 'come hang out on my server too https://ember.nookara.cc/invite/campfire9'),
+    mk(4, 'mothwing', 'the Loopsprout page has a new demo https://hammi.ca/loopsprout/'),
+    mk(5, 'helperbot', '', { author: { id: 'b:1', username: 'helperbot', bot: true }, embeds: [{ title: 'Server rules', color: 0xff5a1f, description: 'Be kind, no spam, and keep game spoilers in **#spoilers**.', fields: [{ name: 'Moderators', value: 'nova, Dipish', inline: true }, { name: 'Since', value: '2026', inline: true }], footer: { text: 'helperbot' } }] }),
+    mk(6, 'helperbot', 'Pizza night on Friday! What do you want?', { author: { id: 'b:1', username: 'helperbot', bot: true }, app: { bot: true, ui: [
+      { type: 'radio', id: 'size', label: 'Size', required: true, options: [{ value: 's', label: 'Small' }, { value: 'l', label: 'Large', hint: 'for two' }] },
+      { type: 'checkboxes', id: 'top', label: 'Toppings', max: 3, options: ['Cheese', 'Mushrooms', 'Olives', 'Pineapple'] },
+      { type: 'row', children: [{ type: 'button', id: 'order', label: 'Order', icon: 'check', style: 'primary' }, { type: 'button', url: 'https://hammi.ca', label: 'Menu' }] },
+    ] } }),
+    mk(7, 'helperbot', 'Pick your roles:', { author: { id: 'b:1', username: 'helperbot', bot: true }, components: [{ type: 1, components: [{ type: 3, custom_id: 'roles', placeholder: 'pick a role', options: [{ label: 'Artist', value: 'art' }, { label: 'Musician', value: 'music' }, { label: 'Coder', value: 'code' }] }] }] }),
+  ];
+}
+// a plugin page and its answers, for the demo
+function demoDyn(cid) {
+  const now = Date.now(), plugin = { iid: 'g1', name: 'Pixel Wall', icon: location.origin + '/img/logo/hammi-icon.svg', app: { id: 'pixelwall', name: 'Pixel Wall plugin' } };
+  if (cid === 'px-feed') return { rev: 3, plugin, online: true, view: { mode: 'chat', readonly: true, notice: { tone: 'accent', text: 'Live from wall.hammi.ca. Only the plugin writes here.' }, header: [{ type: 'row', children: [{ type: 'stat', label: 'pixels today', value: '1,204', delta: '+18%', tone: 'success' }, { type: 'stat', label: 'painters', value: '37' }] }] }, logs: {} };
+  const lines = ['started', 'canvas loaded (128x64)', 'nova bought 25', 'snapshot saved', 'mothwing bought 5'].map((text, i) => ({ seq: i + 1, t: now - (5 - i) * 61000, text, label: i === 3 ? 'SAVE' : 'INFO', tone: i === 3 ? 'success' : undefined }));
+  return { rev: 7, plugin, online: true, logs: { events: { lines, has_more: true } }, view: { mode: 'ui', settings: true, title: 'Pixel Wall status', body: [
+    { type: 'grid', columns: 3, children: [
+      { type: 'stat', label: 'pixels painted', value: '8,192', delta: '+4.2%', tone: 'success', icon: 'palette', values: [3, 5, 4, 7, 6, 9, 12, 11, 14] },
+      { type: 'stat', label: 'painters online', value: '12', icon: 'users', values: [4, 6, 9, 8, 12, 10, 12] },
+      { type: 'stat', label: 'uptime', value: '14 d', icon: 'server' },
+    ] },
+    { type: 'card', title: 'Pixels per hour', icon: 'bar-chart', children: [{ type: 'chart', kind: 'bar', labels: ['18', '19', '20', '21', '22', '23'], series: [{ name: 'painted', values: [40, 85, 120, 96, 150, 70] }, { name: 'bought', values: [10, 25, 30, 22, 50, 15], tone: 'neutral' }] }] },
+    { type: 'grid', columns: 2, children: [
+      { type: 'card', title: 'Colours used', children: [{ type: 'chart', kind: 'pie', height: 'small', labels: ['orange', 'grey', 'white', 'blue'], series: [{ name: 'share', values: [42, 25, 20, 13] }] }] },
+      { type: 'card', title: 'Server', badges: [{ text: 'online', tone: 'success' }], children: [
+        { type: 'fields', items: [{ label: 'Canvas', value: '128 × 64', icon: 'image' }, { label: 'Price', value: '1 credit / pixel', icon: 'coins' }, { label: 'Started', value: [{ text: '14 days ago' }] }] },
+        { type: 'progress', label: 'Wall filled', value: 61, max: 100 },
+        { type: 'time', label: 'Next snapshot', at: now + 7 * 60000 + 12000, style: 'countdown', icon: 'timer' },
+      ] },
+    ] },
+    { type: 'card', title: 'Give free pixels', icon: 'gift', children: [{ type: 'form', id: 'grant', children: [
+      { type: 'row', align: 'start', children: [
+        { type: 'select', id: 'who', label: 'Who', required: true, source: 'members', options: [{ value: 'v:2', label: 'nova' }, { value: 'v:3', label: 'pixelfox' }, { value: 'v:4', label: 'mothwing' }] },
+        { type: 'number', id: 'n', label: 'Pixels', min: 1, max: 500, value: 25 },
+      ] },
+      { type: 'input', id: 'note', label: 'Note', placeholder: 'optional, shown to them', max_length: 120 },
+      { type: 'toggle', id: 'dm', label: 'Tell them in a DM', value: true },
+      { type: 'row', justify: 'end', children: [{ type: 'button', id: 'give', label: 'Give', style: 'primary', icon: 'send', confirm: { title: 'Give pixels?', text: 'They can paint them right away.' } }] },
+    ] }] },
+    { type: 'heading', text: 'Events', level: 3 },
+    { type: 'log', id: 'events' },
+  ] } };
+}
+async function demoAct(body) {
+  await new Promise(r => setTimeout(r, 400));
+  if (body.id === '$settings') return { ok: true, toast: 'The plugin would open its settings for you here.' };
+  if (body.id === 'order' && !(body.values?.top || []).length) return { ok: false, errors: { top: 'Pick at least one topping.' } };
+  return { ok: true, toast: { text: `Done (demo): ${body.id}`, tone: 'success' }, reset: true };
+}
+function demoCmds() {
+  return { bots: [{ id: 'b:1', username: 'helperbot', online: true }], commands: [
+    { id: '1', bot: 'b:1', type: 1, name: 'remind', description: 'Remind you of something', options: [{ type: 3, name: 'what', description: 'What to remind you of', required: true }, { type: 4, name: 'minutes', description: 'In how many minutes', required: true, min_value: 1 }, { type: 5, name: 'dm', description: 'Remind me in a DM' }] },
+    { id: '2', bot: 'b:1', type: 1, name: 'role', description: 'Roles', options: [{ type: 1, name: 'give', description: 'Give someone a role', options: [{ type: 6, name: 'user', description: 'Who', required: true }, { type: 3, name: 'role', description: 'Which role', required: true, choices: [{ name: 'Artist', value: 'art' }, { name: 'Coder', value: 'code' }] }] }] },
+  ] };
+}
+function demoCard(url) {
+  if (/clips\.nookara\.cc/.test(url)) return { type: 'glint', url, title: 'Orbit Climb speedrun', user: 'nova', game: 'Orbit Climb', duration: 47, views: 1830, likes: 212, thumb: location.origin + '/img/orbit-climb.png', video: '', width: 16, height: 9 };
+  if (/youtube\.com/.test(url)) return { type: 'youtube', id: 'dQw4w9WgXcQ', url, title: 'Loose Thread devlog #4', channel: 'pixelfox' };
+  if (/invite\//.test(url)) return { type: 'invite', code: 'campfire9', server: { sid: 'cf', name: 'Campfire', member_count: 128, online: 14 }, people: [{ username: 'starbyte' }, { username: 'lumen' }] };
+  if (/hammi\.ca\/loopsprout/.test(url)) return { site: 'hammi.ca', title: 'Loopsprout: make loops in your browser', description: 'A little music maker: drums, bass and melody in a grid, right in the browser.', url, color: 0xff5a1f };
+  return null;
 }
 function demoDm(user) {
   const t = Date.now() - 30 * 60000;

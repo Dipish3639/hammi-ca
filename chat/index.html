@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=0.7.0">
+<link rel="stylesheet" href="app.css?v=0.8.0">
 <script>try{var t=JSON.parse(localStorage.getItem("hammichat_settings")||"{}").theme;if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body>
@@ -74,6 +74,7 @@
   <div class="set"><span>Compact lines</span><div class="sk"><span class="led"></span><button class="k black" data-tog="compact">cmp</button></div></div>
   <div class="set"><span>Key clicks<small>sound when you press keys</small></span><div class="sk"><span class="led"></span><button class="k black" data-tog="click">clk</button></div></div>
   <div class="set"><span>Unread lights blink</span><div class="sk"><span class="led"></span><button class="k black" data-tog="blink">blk</button></div></div>
+  <div class="set"><span>Link previews<small>cards for links in messages</small></span><div class="sk"><span class="led"></span><button class="k black" data-tog="prev">lnk</button></div></div>
   <div class="set"><span>Sign my messages<small>prove they came from you</small></span><div class="sk"><span class="led"></span><button class="k black" data-tog="sign">sig</button></div></div>
   <div class="set"><span>Desktop notifications<small>mentions and DMs</small></span><div class="sk"><span class="led"></span><button class="k black" data-tog="notify">ntf</button></div></div>
 </div>
@@ -151,12 +152,22 @@
     <div class="ask-actions"><button type="button" class="k grey" id="cap-close">close</button></div>
   </div>
 </div>
+<div class="overlay" id="dyov" hidden>
+  <div class="box dybox">
+    <h4 class="boxh"><span id="dyov-tag"></span><b id="dyov-title"></b></h4>
+    <div id="dyov-body"></div>
+    <div class="ask-actions"><button type="button" class="k grey" id="dyov-close">close</button></div>
+  </div>
+</div>
+<div id="toast" role="status" hidden></div>
 <div class="overlay" id="keydlg" hidden>
   <div class="box keysbox" id="keys-body"></div>
 </div>
 
 <script src="/account/hammi-account.js?v=3"></script>
-<script src="e2ee.js?v=0.7.0"></script>
-<script src="app.js?v=0.7.0"></script>
+<script src="e2ee.js?v=0.8.0"></script>
+<script src="dyicons.js?v=0.8.0"></script>
+<script src="dynui.js?v=0.8.0"></script>
+<script src="app.js?v=0.8.0"></script>
 </body>
 </html>
