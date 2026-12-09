@@ -40,7 +40,6 @@ The focus (since 2026-12-03) is **apps and tools first**. Games are equal citize
 | `pcb/` | PCB designer test build (schematic, board, autorouter, DRC, Gerber export, 3D, Build mode with Arduino firmware). **Unlinked on purpose** and `noindex`. Only link it from the hub when Jakob says so. |
 | `loopsprout/` | Loopsprout, a browser music maker (single HTML file; source on Jakob's PC). |
 | `orbit-climb/` | Orbit Climb, a first-person 3D parkour game (three.js 0.128 from jsdelivr; single HTML file, source on Jakob's PC). |
-| `static-shift/` | **Static Shift**, a tower defense game: shape-shifting towers (Prism/Pulse/Arc), static charge that chains and stuns, screen static that grows as the base takes damage. Plain `index.html` + `style.css` + `game.js`, no dependencies, sound made in code. Best score in `localStorage` (`ss-best`, `ss-muted`, `ss-help`). `window.__ss` is a test hook used for automated play-throughs. |
 | `loose-thread/` | Loose Thread, a top-down loop-and-cinch browser game. Jakob makes the art from an art kit. |
 | `music/`, `printer-music/`, `budget/` | Redirect pages only, to `/loopsprout/`, `/pm-1/` and `/bu-1/`. Keep them so old links work. |
 | `img/` | Tile/post images and `img/logo/` (outline pill-H logo, favicons, app icons). |
@@ -117,7 +116,6 @@ Server source copies are kept in the project's shared files and on side branches
 - **12-03** `6bc69fe`, `a5dbf76` Account customisation (key-colour + mark avatars, pronouns, status, public profiles, theme synced to the account) and owner-only extras.
 - **12-04** `47e616d`, `b1ad44f` Swipe added as hub tile 13, then sign-in with hammi.ca accounts and friends on the account page.
 - **12-04** `9fca64c` LV-1 web added, then `3be9772` **removed** the same day at Jakob's request, along with its sync Worker and `lv.hammi.ca`. Don't re-add it.
-- **12-09** Static Shift added at `/static-shift/` as play tile 13 (House Edge widened to `s6` so the play rows stay full; Swipe and SL-1 renumbered 14 and 15).
 
 ## 4. How to deploy
 
