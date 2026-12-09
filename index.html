@@ -306,6 +306,9 @@
   .scr canvas { padding: 0 0 64px; image-rendering: pixelated; }
   .scr .ov { position: absolute; top: 0; left: 0; right: 0; display: flex; gap: 10px; padding: 10px 14px; font: 400 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--g-mute); }
   .scr .ov .lit { color: var(--orange); } .scr .ov .r { margin-left: auto; }
+  .mk-p { fill: none; stroke: var(--g-ink); stroke-width: 6; stroke-linecap: round; } .mk-o { fill: var(--orange); }
+  .scr svg.mk { position: absolute; inset: 0; width: 100%; height: 100%; padding: 7% 7% 21%; }
+  .shot svg.mk { display: block; width: 100%; aspect-ratio: 3 / 2; padding: 7%; }
   .scr .tx { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: 10px; padding: 18px 20px 76px; }
   .scr .bg { font: 500 92px/1 var(--mono); letter-spacing: -.07em; color: var(--g-ink); } .scr .bg small { font-size: 32px; color: var(--g-mute); margin-left: 2px; letter-spacing: 0; }
   .scr .nt { font: 300 20px/1.3 var(--sans); color: var(--g-ink); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
@@ -377,6 +380,7 @@
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="sl1" viewBox="0 0 170 100"><rect class="mk-p" x="17" y="12" width="30" height="76" rx="15"/><rect class="mk-p" x="55" y="12" width="30" height="76" rx="15"/><rect class="mk-p" x="93" y="12" width="30" height="76" rx="15"/><circle class="mk-o" cx="32" cy="50" r="7"/><circle class="mk-o" cx="70" cy="50" r="7"/><circle class="mk-o" cx="108" cy="50" r="7"/><path class="mk-p" d="M148 34V74"/><circle class="mk-o" cx="148" cy="23" r="10"/></symbol></svg>
 
 <div class="backdrop" aria-hidden="true">
   <div class="ruler"></div><div class="ruler v"></div>
@@ -479,7 +483,7 @@
         </a>
         <a class="cell s6" href="/vibed-slots/">
           <span class="dim"><b>14</b><span>make</span><span class="ln"></span><span>browser · game ideas</span><b>● new</b></span>
-          <span class="display scr"><span class="tx"><span class="bg">spin</span><span class="sm">genre · mechanic · random word</span></span>
+          <span class="display scr"><svg class="mk" aria-hidden="true"><use href="#sl1"/></svg>
             <span class="lab"><span><h3>SL-1 Idea slots</h3><span class="kd"><span class="led on"></span>Pull a lever, get a game idea to build</span></span><span class="k orange">Spin</span></span></span>
         </a>
     </div>
@@ -494,6 +498,7 @@
         <div>
           <p class="meta"><span class="tag new">New</span><span class="tag">Tool</span><span class="tag">Browser</span><span class="tag">Game ideas</span></p>
           <h3><a href="/vibed-slots/">SL-1: a slot machine for game ideas</a></h3>
+          <a class="display shot" href="/vibed-slots/" tabindex="-1" aria-hidden="true"><svg class="mk"><use href="#sl1"/></svg></a>
           <p>Pull the lever and three wheels spin, then stop one after another on a game genre, a game mechanic and a random word. Roguelike, time rewind, lantern: now go and make that.</p>
           <ul class="changes">
             <li>Drag the lever, press spin or hit space. Hold any wheel to keep its word and re-spin the others.</li>
