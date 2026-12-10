@@ -11,58 +11,56 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=0.8.0">
+<link rel="stylesheet" href="app.css?v=0.9.0">
 <script>try{var t=JSON.parse(localStorage.getItem("hammichat_settings")||"{}").theme;if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body>
 <div class="backdrop" aria-hidden="true">
-  <div class="ruler"></div><div class="ruler v"></div>
   <svg class="big" viewBox="0 0 100 100"><rect x="20" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width=".4"/><rect x="64" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width=".4"/><circle cx="50" cy="50" r="9" fill="none" stroke="currentColor" stroke-width=".4"/><path d="M50 30v40M30 50h40" stroke="currentColor" stroke-width=".15" stroke-dasharray="1 1"/></svg>
-  <span class="cross" style="left:18px;bottom:18px"></span><span class="cross" style="right:18px;bottom:18px"></span>
-  <span class="coord" style="left:44px;bottom:22px">h1</span><span class="coord" style="right:44px;bottom:22px">h8 · hc-1</span>
-  <span class="dimline" style="left:50%;bottom:22px;transform:translateX(-50%)">ø 24 · grid</span>
 </div>
 <div class="app" id="app">
-  <header class="top">
-    <button class="k black phone" id="btn-left" title="Servers and channels">≡</button>
-    <div class="brand"><a class="word" href="/" title="hammi.ca"><svg viewBox="0 0 100 100" aria-hidden="true"><rect x="20" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="4"/><rect x="64" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="4"/><circle cx="50" cy="50" r="9" fill="#ff5a1f"/></svg>hammi chat</a><span class="spec" id="spec"><b>hc-1</b> · multi-server chat</span></div>
-    <div class="tiers">
-      <div class="tier opt"><span class="led" id="fr-led"></span><button class="k2 k" id="btn-friends" title="Friends, on Nookara and other homeservers"><span class="t">friends</span><span class="b" id="fr-state">·</span></button></div>
-      <div class="tier opt"><span class="led" id="dm-led"></span><button class="k2 k" id="btn-dms" title="Encrypted DMs"><span class="t">dms</span><span class="b" id="dm-state">…</span></button></div>
-      <div class="tier"><span class="led" id="set-led"></span><button class="k2 k" id="btn-settings" aria-expanded="false" title="Settings"><span class="t">settings</span><span class="b">system</span></button></div>
-      <div class="tier opt"><span class="led" id="me-led"></span><button class="k2 k" id="st-me" title="Account"><span class="t" id="me-name">sign in</span><span class="b" id="me-state">offline</span></button></div>
+  <div class="navw" id="navw">
+    <nav class="railwrap" aria-label="Servers">
+      <a class="home k black" href="/" title="hammi.ca"><svg viewBox="0 0 100 100" aria-hidden="true"><rect x="20" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="5"/><rect x="64" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="50" cy="50" r="10" fill="#ff5a1f"/></svg></a>
+      <span class="rsep"></span>
+      <div class="rail" id="rail"></div>
+      <span class="spec" id="spec">hc-1</span>
+    </nav>
+    <div class="side">
+      <nav class="col left" id="left" aria-label="Channels and messages"></nav>
+      <div class="mepanel">
+        <button class="me" id="st-me" title="Account and profile"><span class="av" id="me-av">?</span><span class="led" id="me-led"></span><span class="who"><b id="me-name">sign in</b><small id="me-state">offline</small></span></button>
+        <button class="ib" id="btn-friends" title="Friends, on Nookara and other homeservers"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg><span class="led" id="fr-led"></span><span class="bd" id="fr-state">·</span></button>
+        <button class="ib" id="btn-dms" title="Encrypted DMs"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span class="led" id="dm-led"></span><span class="bd" id="dm-state">…</span></button>
+        <button class="ib" id="btn-settings" aria-expanded="false" title="Settings"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span class="led" id="set-led"></span></button>
+      </div>
     </div>
-    <button class="k black phone" id="btn-right" title="Members">☰</button>
-  </header>
+  </div>
 
-  <main class="grid" id="body">
-    <div class="railwrap"><span class="br"><span class="vlabel">servers</span></span><nav class="rail" id="rail" aria-label="Servers"></nav></div>
-    <nav class="col left" id="left" aria-label="Channels and messages"></nav>
-    <section class="display">
-      <div class="dh"><span class="ch" id="st-channel"></span><span class="tp" id="st-server">not connected</span>
-        <div class="seg"><span class="lit" id="st-sign"></span><span class="bl" id="st-e2ee"></span><span id="st-count"></span><span class="clock" id="clock">--:--</span></div></div>
-      <div class="log" id="log" role="log" aria-live="polite"></div>
-      <button class="jumpdown" id="jumpdown" data-act="jumpdown" hidden>newest ↓</button>
-      <div class="typing" id="typing"></div>
-      <div class="replybar reqbar" id="reqbar" hidden></div>
-      <div class="replybar" id="replybar" hidden></div>
-    </section>
-    <aside class="col right" id="right" aria-label="Members"></aside>
-  </main>
-
-  <footer class="bottom">
-    <div class="sp0"></div>
-    <div class="sp keyhints" id="keys"><span><b>ctrl k</b> jump</span><span><b>alt ↑↓</b> channels</span><span><b>↑</b> edit last</span><span><b>/help</b> commands</span></div>
+  <section class="display" id="body">
+    <div class="dh">
+      <button class="ib phone" id="btn-left" title="Servers and channels"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+      <span class="ch" id="st-channel"></span><span class="tp" id="st-server">not connected</span>
+      <div class="seg"><span class="lit" id="st-sign"></span><span class="bl" id="st-e2ee"></span><span id="st-count"></span><span class="clock" id="clock">--:--</span></div>
+      <button class="ib" id="btn-right" title="Members"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></button>
+    </div>
+    <div class="log" id="log" role="log" aria-live="polite"></div>
+    <button class="jumpdown" id="jumpdown" data-act="jumpdown" hidden>newest ↓</button>
+    <div class="replybar reqbar" id="reqbar" hidden></div>
+    <div class="replybar" id="replybar" hidden></div>
     <form class="prompt" id="prompt" autocomplete="off">
       <div class="tray" id="tray" hidden></div>
-      <button type="button" class="k black tool" id="btn-attach" title="Attach files or images" aria-label="Attach files"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5l-7.6 7.6a4.6 4.6 0 0 1-6.5-6.5l8-8a3.1 3.1 0 0 1 4.4 4.4l-8 8a1.5 1.5 0 0 1-2.2-2.2l7.3-7.3"/></svg></button>
-      <button type="button" class="k black tool" id="btn-gif" title="Find a GIF" aria-label="Find a GIF"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5.5" width="19" height="13" rx="2"/><path d="M9.6 10.2a2 2 0 0 0-1.6-.7c-1.3 0-2 1.1-2 2.5s.7 2.5 2 2.5c1 0 1.6-.6 1.6-1.6V12H8.2"/><path d="M12.3 9.5v5"/><path d="M18 9.5h-2.6v5M15.4 12h2.2"/></svg></button>
+      <div class="slot">
+      <button type="button" class="tool" id="btn-attach" title="Attach files or images" aria-label="Attach files"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5l-7.6 7.6a4.6 4.6 0 0 1-6.5-6.5l8-8a3.1 3.1 0 0 1 4.4 4.4l-8 8a1.5 1.5 0 0 1-2.2-2.2l7.3-7.3"/></svg></button>
+      <button type="button" class="tool" id="btn-gif" title="Find a GIF" aria-label="Find a GIF"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5.5" width="19" height="13" rx="2"/><path d="M9.6 10.2a2 2 0 0 0-1.6-.7c-1.3 0-2 1.1-2 2.5s.7 2.5 2 2.5c1 0 1.6-.6 1.6-1.6V12H8.2"/><path d="M12.3 9.5v5"/><path d="M18 9.5h-2.6v5M15.4 12h2.2"/></svg></button>
       <input type="file" id="file-input" multiple hidden>
-      <label class="slot" for="input"><span class="lb" id="prompt-label">hammi</span><textarea id="input" rows="1" spellcheck="true" placeholder="message · /help for commands"></textarea></label>
+      <label class="lb" for="input" id="prompt-label">hammi</label><textarea id="input" rows="1" spellcheck="true" placeholder="message · /help for commands"></textarea>
+      </div>
       <button type="submit" class="k orange send" aria-label="Send">send</button>
     </form>
-    <div class="sp"></div>
-  </footer>
+    <div class="typing" id="typing"></div>
+  </section>
+  <aside class="col right" id="right" aria-label="Members"></aside>
 </div>
 
 <div class="sheet" id="sheet" hidden role="dialog" aria-label="Settings">
@@ -174,9 +172,9 @@
 </div>
 
 <script src="/account/hammi-account.js?v=3"></script>
-<script src="e2ee.js?v=0.8.0"></script>
-<script src="dyicons.js?v=0.8.0"></script>
-<script src="dynui.js?v=0.8.0"></script>
-<script src="app.js?v=0.8.0"></script>
+<script src="e2ee.js?v=0.9.0"></script>
+<script src="dyicons.js?v=0.9.0"></script>
+<script src="dynui.js?v=0.9.0"></script>
+<script src="app.js?v=0.9.0"></script>
 </body>
 </html>

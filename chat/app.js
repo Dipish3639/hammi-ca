@@ -7,7 +7,7 @@
 const NOOKARA = 'https://nookara.cc';
 const NOOKARA_WS = 'wss://nookara.cc';
 const APP_ID = 'app_8df4644bb50d66f71773'; // the Nookara app this client signs in with (My Account > Apps on nookara.cc)
-const CLIENT = { name: 'Hammi Chat', version: '0.8.0' };
+const CLIENT = { name: 'Hammi Chat', version: '0.9.0' };
 const LS = { token: 'hammichat_token', user: 'hammichat_user', sessions: 'hammichat_sessions', last: 'hammichat_last', extra: 'hammichat_extra_instances' };
 
 // ───────────────────────── small helpers ─────────────────────────
@@ -916,6 +916,7 @@ function renderStatus() {
   $('btn-dms').classList.toggle('on', st === 'ready'); $('dm-led').classList.toggle('on', st === 'ready');
   const anyOpen = [...S.insts.values()].some(c => c.status === 'open') || S.home.status === 'open' || S.demo;
   $('me-name').textContent = S.me || 'sign in';
+  $('me-av').outerHTML = avHtml(S.myInfo || S.insts.values().next().value?.user || {}, S.me || '?', 'me', '', 'me-av');
   $('me-state').textContent = S.me ? (S.myStatus && S.myStatus !== 'online' ? ({ idle: 'idle', dnd: 'dnd', invisible: 'hidden' })[S.myStatus] : S.demo ? 'demo' : anyOpen ? 'online' : 'connecting') : (S.token ? 'connecting' : 'offline');
   $('me-led').classList.toggle('on', !!S.me && anyOpen);
   document.title = (Object.values(S.unread).some(Boolean) ? '* ' : '') + (channel ? channel.replace(' ', '') + ' · ' : '') + 'Hammi Chat';
@@ -939,6 +940,16 @@ const prevLit = new Set();
 // a server's (or homeserver's) picture: absolute https only, relative paths are on the server itself
 const iconOf = (origin, ...urls) => { for (const u of urls) { if (typeof u !== 'string' || !u) continue; if (/^https:\/\//i.test(u) || /^http:\/\/localhost[:/]/.test(u)) return u; if (u.startsWith('/') && !u.startsWith('//')) return origin + u; } return ''; };
 // the key's face: the picture when there is one (initials stay underneath if it can't load)
+// a person's picture, or their initials on a key colour
+const AV_TONES = [['#2d2d2d', '#eaeae6'], ['#4a4a4c', '#eaeae6'], ['#ff5a1f', '#fff'], ['#c9c9c5', '#2b2b2a'], ['#3c9eff', '#fff'], ['#8d8d8a', '#161616']];
+const picUrl = (x, origin) => (typeof x !== 'string' || !x ? '' : /^https:\/\//i.test(x) ? x : x.startsWith('/') && !x.startsWith('//') ? (origin || NOOKARA) + x : '');
+function avHtml(u, name, cls = '', origin = '', id = '') {
+  const f = u ? S.faces[String(u.nookara_id || u.velora_id || '')] : null;
+  const src = u ? [u.pfp_url, u.pfp, u.avatar_url, u.avatar, u.icon_url, f?.pfp_url, f?.pfp, f?.avatar_url].map(x => picUrl(x, origin)).find(Boolean) : '';
+  let h = 0; for (const ch of String(name || '?')) h = (h * 31 + ch.codePointAt(0)) >>> 0;
+  const [bg, ink] = AV_TONES[h % AV_TONES.length];
+  return `<span class="av ${cls}"${id ? ` id="${id}"` : ''} style="--av:${bg};--avi:${ink}" aria-hidden="true">${src ? `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<i>${esc(initials(name))}</i></span>`;
+}
 const keyFace = (icon, nm) => (icon ? `<img src="${esc(icon)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentElement.classList.remove('img');this.remove()"><span class="ini">${esc(initials(nm))}</span>` : esc(initials(nm)));
 function renderLeft() {
   const keys = [], out = [];
@@ -973,25 +984,25 @@ function renderLeft() {
   keys.push(`<div class="pad"><button class="k grey" data-act="add" title="Add an Ember server">+</button></div>`);
   if (here) {
     const { c, s, d, nm } = here;
-    out.push(`<h3 class="legend"><span class="ttl">${esc(nm)}</span><span class="line"></span><span class="n">${(d?.channels || []).length}</span></h3>`);
+    out.push(`<h3 class="shead"><span class="ttl">${esc(nm)}</span><span class="n">${hostOf(c.origin)}</span></h3>`);
     if (d) for (const g of orderedChannels(d)) {
       if (g.name) out.push(`<div class="grp">${esc(g.name)}</div>`);
       for (const ch of g.list) {
         const vk = `c|${c.origin}|${ch.cid}`, on = vkeyOf(S.view) === vk;
         const voice = ch.type === 'voice', link = ch.type === 'link';
-        if (link && /^https?:\/\//i.test(ch.config?.url || '')) { out.push(`<a class="row" href="${esc(ch.config.url)}" target="_blank" rel="noopener noreferrer" title="${esc(ch.config.url)}"><span class="led"></span><span class="nm">↗ ${esc(ch.name)}</span></a>`); continue; }
-        if (voice || link || ch.type === 'roles') { out.push(`<div class="row static" title="${voice ? 'Voice channels need the full Ember app' : 'This kind of channel needs the full Ember app'}"><span class="led"></span><span class="nm">${voice ? '◖ ' : '◇ '}${esc(ch.name)}</span></div>`); continue; }
+        if (link && /^https?:\/\//i.test(ch.config?.url || '')) { out.push(`<a class="row" href="${esc(ch.config.url)}" target="_blank" rel="noopener noreferrer" title="${esc(ch.config.url)}"><span class="led"></span><span class="hs0">↗</span><span class="nm">${esc(ch.name)}</span></a>`); continue; }
+        if (voice || link || ch.type === 'roles') { out.push(`<div class="row static" title="${voice ? 'Voice channels need the full Ember app' : 'This kind of channel needs the full Ember app'}"><span class="led"></span><span class="hs0">${voice ? '◖' : '◇'}</span><span class="nm">${esc(ch.name)}</span></div>`); continue; }
         if (ch.type === 'forum') {
           const fk = `f|${c.origin}|${ch.cid}`, fon = vkeyOf(S.view) === fk || (S.view.kind === 'channel' && d.channels.find(x => x.cid === S.view.cid)?.forum === ch.cid);
           const hot = postsOf(c.origin, s.sid, ch.cid).some(p => S.unread[`c|${c.origin}|${p.cid}`] || p.unread);
-          out.push(`<button class="row ${fon ? 'on' : hot ? 'hot' : ''}" data-act="forum" data-o="${esc(c.origin)}" data-s="${esc(s.sid)}" data-c="${esc(ch.cid)}" title="Forum: posts"><span class="led${fon || hot ? ' on' : ''}"></span><span class="nm">▤ ${esc(ch.name)}</span></button>`);
+          out.push(`<button class="row ${fon ? 'on' : hot ? 'hot' : ''}" data-act="forum" data-o="${esc(c.origin)}" data-s="${esc(s.sid)}" data-c="${esc(ch.cid)}" title="Forum: posts"><span class="led${fon || hot ? ' on' : ''}"></span><span class="hs0">▤</span><span class="nm">${esc(ch.name)}</span></button>`);
           continue;
         }
-        out.push(`<button class="row ${on ? 'on' : S.unread[vk] ? 'hot' : ''}" data-act="channel" data-o="${esc(c.origin)}" data-s="${esc(s.sid)}" data-c="${esc(ch.cid)}"><span class="led${on || S.unread[vk] ? ' on' : ''}"></span><span class="nm">${ch.type === 'dynamic' ? '◇ ' : ''}${esc(ch.name)}</span>${S.mentions[vk] ? `<span class="men">@${S.mentions[vk]}</span>` : ''}</button>`);
+        out.push(`<button class="row ${on ? 'on' : S.unread[vk] ? 'hot' : ''}" data-act="channel" data-o="${esc(c.origin)}" data-s="${esc(s.sid)}" data-c="${esc(ch.cid)}"><span class="led${on || S.unread[vk] ? ' on' : ''}"></span><span class="hs0">${ch.type === 'dynamic' ? '◇' : '#'}</span><span class="nm">${esc(ch.name)}</span>${S.mentions[vk] ? `<span class="men">@${S.mentions[vk]}</span>` : ''}</button>`);
       }
     }
     out.push('<div class="gap"></div>');
-  } else if (!S.insts.size) out.push(`<h3 class="legend"><span class="ttl">servers</span><span class="line"></span></h3><div class="empty">None yet. Press + or type /add &lt;address&gt;.</div><div class="gap"></div>`);
+  } else if (!S.insts.size) out.push(`<h3 class="shead"><span class="ttl">servers</span></h3><div class="empty">None yet. Press + or type /add &lt;address&gt;.</div><div class="gap"></div>`);
   const reqN = S.nkf.incoming.length + S.far.incoming.length + (S.dmRequests || []).length;
   if (!S.demo || reqN) out.push(`<button class="row" data-act="friends" title="Friends and requests, on Nookara and other homeservers"><span class="led${reqN ? ' on' : ''}"></span><span class="nm">friends</span>${reqN ? `<span class="men">${reqN} new</span>` : ''}</button><div class="gap"></div>`);
   out.push(`<h3 class="legend"><span class="ttl">direct</span><span class="line"></span><button class="add" data-act="newdm" title="Message someone">+</button></h3>`);
@@ -1005,14 +1016,14 @@ function renderLeft() {
       const other = sdm.group ? null : (sdm.members || []).find(m => HC.normId(m.id) !== HC.myStable());
       const lit = other && ['online', 'idle', 'dnd', 'blue'].includes(S.farPresence[HC.normId(other.id)]);
       const flag = (sdm.members || []).some(m => m.flag && HC.normId(m.id) !== HC.myStable());
-      out.push(`<button class="row ${on ? 'on' : un ? 'hot' : ''}" data-act="sdm" data-id="${esc(sdm.id)}" title="${esc((sdm.members || []).map(m => m.handle || m.id).join(', '))} · on ${esc(sdm.host)}"><span class="led${lit ? ' on blue' : ''}"></span><span class="nm">${esc(dmTitle(sdm))}</span>${flag ? '<span class="flag">!</span>' : ''}<small class="hs">${esc(sdm.host)}</small>${un ? `<span class="men">${sdm.mention ? '@' : '●'}</span>` : ''}</button>`);
+      out.push(`<button class="row ${on ? 'on' : un ? 'hot' : ''}" data-act="sdm" data-id="${esc(sdm.id)}" title="${esc((sdm.members || []).map(m => m.handle || m.id).join(', '))} · on ${esc(sdm.host)}">${avHtml(other, dmTitle(sdm), 'sm')}<span class="led dot${lit ? ' on blue' : ''}"></span><span class="nm">${esc(dmTitle(sdm))}</span>${flag ? '<span class="flag">!</span>' : ''}<small class="hs">${esc(sdm.host)}</small>${un ? `<span class="men">${sdm.mention ? '@' : '●'}</span>` : ''}</button>`);
       continue;
     }
     const vk = `d|${d.username.toLowerCase()}`, on = vkeyOf(S.view) === vk;
-    out.push(`<button class="row ${on ? 'on' : S.unread[vk] ? 'hot' : ''}" data-act="dm" data-u="${esc(d.username)}" title="${esc(d.username)} is ${isOnline(d) ? 'online' : 'offline'}"><span class="led${isOnline(d) ? ' on blue' : ''}"></span><span class="nm">${esc(d.username)}</span>${S.unread[vk] && !on ? '<span class="men">●</span>' : ''}</button>`);
+    out.push(`<button class="row ${on ? 'on' : S.unread[vk] ? 'hot' : ''}" data-act="dm" data-u="${esc(d.username)}" title="${esc(d.username)} is ${isOnline(d) ? 'online' : 'offline'}">${avHtml(d, d.username, 'sm')}<span class="led dot${isOnline(d) ? ' on blue' : ''}"></span><span class="nm">${esc(d.username)}</span>${S.unread[vk] && !on ? '<span class="men">●</span>' : ''}</button>`);
   }
   $('rail').innerHTML = keys.join('');
-  $('left').innerHTML = `<div class="mrail">${keys.join('')}</div>` + out.join('');
+  $('left').innerHTML = out.join('');
   renderStatus();
 }
 
@@ -1029,7 +1040,7 @@ function renderRight() {
     out.push(`<h3 class="legend"><span class="ttl">${dm?.group ? 'people' : 'talking to'}</span><span class="line"></span></h3>`);
     for (const m of dm?.members || []) {
       const me = HC.normId(m.id) === mine, st = me ? 'online' : S.farPresence[HC.normId(m.id)];
-      out.push(`<div class="row static mrow" title="${esc(m.handle || m.id)}"><span class="led${['online', 'idle', 'dnd', 'blue'].includes(st) ? ' on blue' : ''}"></span><span class="who2"><span>${esc(farName(m))}${me ? ' <small class="role">you</small>' : ''}</span><small>${esc(String(m.handle || m.id).replace('@', '~'))}</small>${me ? '' : flagChip(m.flag)}</span></div>`);
+      out.push(`<div class="row static mrow" title="${esc(m.handle || m.id)}">${avHtml(m, farName(m), 'sm')}<span class="led dot${['online', 'idle', 'dnd', 'blue'].includes(st) ? ' on blue' : ''}"></span><span class="who2"><span>${esc(farName(m))}${me ? ' <small class="role">you</small>' : ''}</span><small>${esc(String(m.handle || m.id).replace('@', '~'))}</small>${me ? '' : flagChip(m.flag)}</span></div>`);
     }
     if ((dm?.members || []).some(m => m.flag && HC.normId(m.id) !== mine)) out.push('<div class="empty warnbox">Someone here has a warning flag. Check everything they tell you, or don\'t talk to them.</div>');
     const st = HC?.status();
@@ -1045,10 +1056,10 @@ function renderRight() {
       const role = m => (m.owner || m.is_owner ? 'owner' : m.admin || m.is_admin ? 'admin' : m.moderator || m.is_mod ? 'mod' : m.bot ? 'bot' : '');
       const hasPresence = mem.some(m => 'online' in m || m.presence || m.status);
       const on = hasPresence ? mem.filter(isOnline) : mem, off = hasPresence ? mem.filter(m => !isOnline(m)) : [];
-      const row = (m, lit) => { const act = presenceOf(m.username)?.activity?.name || presenceOf(m.username)?.custom_status || ''; return `<button class="row mrow" data-act="pcardm" data-u="${esc(m.remote || String(m.username).includes('@') ? m.handle || m.username : m.username)}" title="Message ${esc(m.username)}"><span class="led${lit ? ' on' : ''}"></span><span class="who2"><span>${nameHtml(m, name(m), m.color)} ${tagChip(m)}${role(m) ? `<small class="role">${role(m)}</small>` : ''}</span>${flagChip(m.flag)}${act && lit ? `<small>${esc(String(act).slice(0, 40))}</small>` : ''}</span></button>`; };
-      out.push(`<h3 class="legend"><span class="ttl">${hasPresence ? 'online' : 'members'}</span><span class="line"></span><span class="n">${String(on.length).padStart(2, '0')}</span></h3>`);
+      const row = (m, lit) => { const act = presenceOf(m.username)?.activity?.name || presenceOf(m.username)?.custom_status || ''; return `<button class="row mrow${lit || !hasPresence ? '' : ' off'}" data-act="pcardm" data-u="${esc(m.remote || String(m.username).includes('@') ? m.handle || m.username : m.username)}" title="Message ${esc(m.username)}">${avHtml(m, name(m), 'sm', v.origin)}<span class="led dot${lit ? ' on' : ''}"></span><span class="who2"><span>${nameHtml(m, name(m), m.color)} ${tagChip(m)}${role(m) ? `<small class="role">${role(m)}</small>` : ''}</span>${flagChip(m.flag)}${act && lit ? `<small>${esc(String(act).slice(0, 40))}</small>` : ''}</span></button>`; };
+      out.push(`<h3 class="legend"><span class="ttl">${hasPresence ? 'online' : 'members'} — ${on.length}</span><span class="line"></span></h3>`);
       for (const m of on.slice(0, 300)) out.push(row(m, hasPresence));
-      if (off.length) { out.push(`<div class="gap"></div><h3 class="legend"><span class="ttl">offline</span><span class="line"></span><span class="n">${String(off.length).padStart(2, '0')}</span></h3>`); for (const m of off.slice(0, 300)) out.push(row(m, false)); }
+      if (off.length) { out.push(`<div class="gap"></div><h3 class="legend"><span class="ttl">offline — ${off.length}</span><span class="line"></span></h3>`); for (const m of off.slice(0, 300)) out.push(row(m, false)); }
     }
   } else if (v.kind === 'dm') {
     out.push(`<h3 class="legend"><span class="ttl">talking to</span><span class="line"></span></h3><div class="row static"><span class="led${isOnline(S.dms.find(d => d.username === v.user) || {}) ? ' on blue' : ''}"></span>${esc(v.user)}</div><div class="gap"></div>`);
@@ -1212,11 +1223,13 @@ function renderLog(stick) {
   else if (b?.loaded) out.push(line('sys', S.view.dm ? `Start of your messages with ${esc(dmTitle(sdmById(S.view.dm)))}` : S.view.kind === 'dm' ? `Start of your messages with ${esc(S.view.user)}` : `Start of #${esc(chanName(S.view.origin, S.view.cid))}`));
   if (b?.loading && !b.list.length) out.push(line('sys', 'Loading…'));
   const all = [...(b?.list || []), ...sysLines.filter(x => x.view === vk)].sort((x, y) => (x.pending || x.failed ? 1 : 0) - (y.pending || y.failed ? 1 : 0) || toMs(x.created_at) - toMs(y.created_at));
-  let lastDay = null;
+  let lastDay = null, prev = null;
   for (const m of all) {
     const day = dayOf(m.created_at);
     if (lastDay && day !== lastDay) out.push(`<div class="day">${esc(new Date(toMs(m.created_at)).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' }))}</div>`);
+    if (lastDay !== day) prev = null;
     lastDay = day;
+    if (m.sysText || m.system || m.app?.style === 'event') prev = null;
     if (m.sysText) { out.push(line(m.cls, esc(m.sysText), m.created_at)); continue; }
     if (m.system) { out.push(line('sys', esc(m.body || ''), m.created_at)); continue; }
     if (m.app?.style === 'event') { out.push(line('sys', `${DynUI.icon(m.app.icon || 'circle', 12)} ${esc(m.body || '')}`, m.created_at)); continue; }
@@ -1274,7 +1287,14 @@ function renderLog(stick) {
     if (m.failed) tx += ` <span class="ed">[not sent: ${esc(m.failed)}]</span>`;
     const tag = (m.author?.bot ? '<span class="tag">bot</span>' : m.author?.webhook ? '<span class="tag">hook</span>' : m.author?.system ? '<span class="tag">server</span>' : '') + tagChip(m.author);
     const acts = m.pending || m.failed || m.ephemeral ? '' : `<span class="acts"><button data-act="reply" data-id="${esc(m.id)}" title="Reply">reply</button>${S.view.kind === 'channel' ? `<button data-act="react" data-id="${esc(m.id)}" title="React">+:)</button><button data-act="pin" data-id="${esc(m.id)}" title="${m.pinned ? 'Unpin' : 'Pin'}">${m.pinned ? 'unpin' : 'pin'}</button>` : ''}${mine ? `<button data-act="edit" data-id="${esc(m.id)}">edit</button><button data-act="del" data-id="${esc(m.id)}">del</button>` : ''}</span>`;
-    out.push(`<div class="l${mine ? ' self' : ''}${m.pending ? ' pending' : ''}${m.failed ? ' failed' : ''}${mention ? ' mention' : ''}" data-id="${esc(m.id)}"><span class="ts">${hhmm(m.created_at)}</span><button class="nk" data-act="pcard" data-id="${esc(m.id)}" data-u="${esc(m.author?.remote ? m.author.handle || m.author.username || '' : m.author?.username || '')}" title="${esc(String(m.author?.handle || m.author?.username || '').replace('@', '~'))}">${nameHtml(m.author, who, m.author?.color)}</button><span class="tx">${tag}${tx}</span>${acts}</div>`);
+    // messages from the same person close together share one header, as in most chat apps
+    const ak = m.alias?.name ? 'a:' + m.alias.name : String(m.author?.id ?? m.author?.username ?? '?');
+    const t = toMs(m.created_at), cont = !!prev && prev.ak === ak && t - prev.t < 7 * 60000 && !rp && !m.interaction?.name;
+    prev = { ak, t };
+    const nmBtn = `<button class="nk" data-act="pcard" data-id="${esc(m.id)}" data-u="${esc(m.author?.remote ? m.author.handle || m.author.username || '' : m.author?.username || '')}" title="${esc(String(m.author?.handle || m.author?.username || '').replace('@', '~'))}">${nameHtml(m.author, who, m.author?.color)}</button>`;
+    const left = cont ? `<span class="ts">${hhmm(m.created_at)}</span>` : `<button class="avb" data-act="pcard" data-id="${esc(m.id)}" tabindex="-1" aria-hidden="true">${avHtml(m.alias?.avatar ? { avatar: m.alias.avatar } : m.author, who, '', S.view.origin)}</button>`;
+    const head = cont ? '' : `<div class="mh">${nmBtn}${tag}<span class="ts">${hhmm(m.created_at)}</span></div>`;
+    out.push(`<div class="l msg${cont ? ' cont' : ''}${mine ? ' self' : ''}${m.pending ? ' pending' : ''}${m.failed ? ' failed' : ''}${mention ? ' mention' : ''}" data-id="${esc(m.id)}">${left}<div class="mb">${head}<span class="tx">${tx}</span></div>${acts}</div>`);
   }
   if (dyn?.plugin && !dyn.online) out.push(line('sys', `${esc(dyn.plugin.name)} is offline, so it won't see what you write now.${dyn.last_seen ? ` Last here ${esc(ago(dyn.last_seen))}.` : ''}`));
   setLog(log, out.join(''));
@@ -2269,6 +2289,7 @@ async function openProfile() {
   catch (e) { profMsg("Couldn't load your profile: " + (PROF_ERR[e.message] || e.message)); return; }
   const a = d.account || d.user || d, p = d.profile || {};
   prof.base = { display_name: a.display_name || '', bio: p.bio || '', pronouns: p.pronouns || '', website: p.website || '', color: p.color || '', pfp: p.pfp || '', banner: p.banner || '', bio_limit: p.bio_limit || a.bio_limit || d.bio_limit };
+  if (prof.base.pfp) { S.myInfo = { ...(S.myInfo || {}), pfp: prof.base.pfp }; renderStatus(); }
   $('pf-name').value = prof.base.display_name; $('pf-pronouns').value = prof.base.pronouns; $('pf-bio').value = prof.base.bio; $('pf-web').value = prof.base.website;
   prof.color = /^#[0-9a-f]{6}$/i.test(prof.base.color) ? prof.base.color : null;
   prof.status = S.myStatus || 'online';
@@ -2780,9 +2801,16 @@ $('cap').addEventListener('keydown', e => { if (e.key === 'Escape') capDone?.(nu
 $('log').addEventListener('scroll', () => { if ($('log').scrollTop < 40 && S.msgs[vkeyOf(S.view)]?.hasMore) loadMessages(S.view, true); });
 
 // phone drawers
-function closeDrawers() { $('left').classList.remove('open'); $('right').classList.remove('open'); }
-$('btn-left').addEventListener('click', () => { $('right').classList.remove('open'); $('left').classList.toggle('open'); });
-$('btn-right').addEventListener('click', () => { $('left').classList.remove('open'); $('right').classList.toggle('open'); });
+function closeDrawers() { $('navw').classList.remove('open'); $('right').classList.remove('open'); }
+const phoneSize = () => matchMedia('(max-width: 820px)').matches;
+$('btn-left').addEventListener('click', () => { $('right').classList.remove('open'); $('navw').classList.toggle('open'); });
+// the member list: a drawer on phones, a column that can be put away on wider screens
+$('btn-right').addEventListener('click', () => {
+  if (phoneSize()) { $('navw').classList.remove('open'); $('right').classList.toggle('open'); return; }
+  SET.mem = !(SET.mem ?? !matchMedia('(max-width: 1100px)').matches); applySettings();
+});
+$('navw').addEventListener('click', e => { if (e.target.closest('[data-act="channel"], [data-act="dm"], [data-act="sdm"], [data-act="forum"]')) setTimeout(closeDrawers, 0); });
+$('prompt').addEventListener('mousedown', e => { if (e.target.classList.contains('slot')) { e.preventDefault(); $('input').focus(); } });
 $('btn-dms').addEventListener('click', () => { if (S.demo) { sys('Encrypted DMs need a real sign-in.'); return; } openKeys(); });
 $('st-me').addEventListener('click', () => { if (!S.me) { showLogin(); return; } openProfile(); });
 $('log').addEventListener('click', closeDrawers);
@@ -2801,6 +2829,7 @@ function applySettings() {
   root.classList.toggle('blue', SET.accent === 'blue');
   root.style.setProperty('--fs', SET.fs + 'px'); $('fs').value = SET.fs; $('fs-val').textContent = SET.fs + ' px';
   const app = $('app'); app.classList.toggle('no-ts', !SET.ts); app.classList.toggle('compact', SET.compact); app.classList.toggle('blinky', SET.blink);
+  const mem = SET.mem ?? !matchMedia('(max-width: 1100px)').matches; app.classList.toggle('nomem', !mem); $('btn-right').classList.toggle('on', mem);
   document.querySelectorAll('[data-set] .sk').forEach(el => { const g = el.closest('[data-set]').dataset.set, v = el.querySelector('button').dataset.v; el.querySelector('.led').classList.toggle('on', (SET[g] || 'auto') === v); });
   document.querySelectorAll('[data-tog]').forEach(b => b.previousElementSibling.classList.toggle('on', !!SET[b.dataset.tog]));
   store.set('hammichat_settings', SET);
@@ -2856,6 +2885,7 @@ async function start() {
     const d = await nk('/bonfire/session');
     S.session = d;
     S.me = d.username || d.user?.username || d.account?.username || S.me;
+    S.myInfo = d.user || d.account || d;
   } catch (e) {
     if (!S.token) return;
     // the token is only treated as dead when Nookara rejects it everywhere, not when one route says no
