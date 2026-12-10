@@ -191,7 +191,7 @@ const BEATS={
   soft:['x.....x.','....x...','........','x.x.x.x.'], lofi:['x....x..','..x...x.','........','xxxxxxxx'],
   trap:['x..x....','........','....x...','xxxxxxxx'], disco:['x.x.x.x.','..x...x.','..x...x.','.x.x.x.x']
 };
-const PROGS=[[0,5,3,4],[0,4,5,3],[5,3,0,4],[0,3,4,3],[0,5,2,6],[0,2,3,4],[0,6,5,4],[3,4,0,5],[0,3,0,4],[5,6,0,0]];
+const PROGS=[[0,5,3,4],[0,4,5,3],[5,3,0,4],[0,3,4,3],[0,5,2,6],[0,2,3,4],[0,6,5,4],[3,4,0,5],[0,3,0,4],[5,6,0,0],[0,4,3,4],[0,3,5,4],[5,4,3,4],[0,2,5,3]];
 const BASS_PATTERNS=[[0,4],[0,3,6],[0,2,4,6],[0,3,4,7],[0,6],[0,1,4,5]];
 
 const grid=(r,c)=>Array.from({length:r},()=>Array(c).fill(false));
@@ -199,7 +199,7 @@ const uid=()=>'t'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 function beatGrid(name){return BEATS[name].map(p=>Array.from({length:STEPS},(_,i)=>p[i%8]==='x'))}
 function bassGrid(chords,moodKey,pattern,hops=0){
   const g=grid(ROWS,STEPS),offs=pattern||MOODS[moodKey].bass;
-  for(let b=0;b<4;b++){const d=chords[b];
+  for(let b=0;b<4;b++){const d=chords[b]%7;
     offs.forEach((o,i)=>{const next=offs[i+1]??8,len=Math.max(1,Math.min(next-o,3));const row=d+(Math.random()<hops&&i>0?7:0);
       for(let k=0;k<len;k++)g[row][b*8+o+k]=true})}
   return g;
@@ -234,9 +234,18 @@ const selTrack=()=>state.tracks.find(t=>t.id===state.sel)||state.tracks[0];
 
 const M=()=>MOODS[state.mood];
 const semi=(m,i)=>m.mode[i%7]+12*Math.floor(i/7);
-const chordSemis=(m,d)=>[0,2,4].map(k=>semi(m,d+k));
-function quality(m,d){const s=chordSemis(m,d);return s[2]-s[0]===6?'dim':s[1]-s[0]===3?'min':'maj'}
-function chordLabel(m,d){const q=quality(m,d),r=ROMAN[d];return NAMES[(m.root+m.mode[d])%12]+(q==='min'?'m':q==='dim'?'°':'')+'  ·  '+(q==='maj'?r:r.toLowerCase())}
+// chord value c = degree (c%7) + 7*flavour: triad, 7th, sus2, sus4, add9 (old saves are plain triads)
+const FLAV=[[0,2,4],[0,2,4,6],[0,1,4],[0,3,4],[0,2,4,8]],FLAV_NAMES=['Triads','7ths','Sus2','Sus4','Add9'];
+const chordSemis=(m,c)=>FLAV[c/7|0].map(k=>semi(m,c%7+k));
+const chordTones=c=>FLAV[c/7|0].map(k=>(c%7+k)%7);
+function quality(m,d){const s=chordSemis(m,d%7);return s[2]-s[0]===6?'dim':s[1]-s[0]===3?'min':'maj'}
+function chordLabel(m,c){const d=c%7,f=c/7|0,s=chordSemis(m,c),q=quality(m,d),r=ROMAN[d];let x;
+  if(f===0)x=q==='min'?'m':q==='dim'?'°':'';
+  else if(f===1)x=s[3]-s[0]===11?(q==='maj'?'maj7':'mMaj7'):q==='dim'?'m7♭5':q==='min'?'m7':'7';
+  else if(f===2){if(s[1]-s[0]!==2||s[2]-s[0]!==7)return null;x='sus2'}
+  else if(f===3){if(s[1]-s[0]!==5||s[2]-s[0]!==7)return null;x='sus4'}
+  else{if(s[3]-s[0]!==14||q==='dim')return null;x=(q==='min'?'m':'')+'add9'}
+  return NAMES[(m.root+m.mode[d])%12]+x+'  ·  '+(q==='maj'?r:r.toLowerCase())}
 function rowsFor(m,inst){const I=INST[inst]||{},scale=I.bassy?ALL7:m.melody,base=m.root+(I.oct||0),out=[];
   for(let o=0;out.length<ROWS;o++)for(const d of scale)if(out.length<ROWS)out.push({deg:d,midi:base+12*o+m.mode[d]});return out}
 const noteName=n=>NAMES[((n%12)+12)%12]+(Math.floor(n/12)-1);
@@ -333,7 +342,7 @@ function renderBoard(){
   board.style.setProperty('--tc',tr.color);
   el('sec','Chords');
   for(let b=0;b<4;b++){const c=el('chordcell'),sel=document.createElement('select');sel.id='chord'+b;sel.setAttribute('aria-label','Chord for bar '+(b+1));
-    sel.innerHTML=ROMAN.map((_,d)=>`<option value="${d}">${chordLabel(m,d)}</option>`).join('');sel.value=state.chords[b];
+    sel.innerHTML=FLAV.map((_,f)=>`<optgroup label="${FLAV_NAMES[f]}">`+ROMAN.map((_,d)=>{const c=f*7+d,l=chordLabel(m,c);return l?`<option value="${c}">${l}</option>`:''}).join('')+'</optgroup>').join('');sel.value=state.chords[b];
     sel.onchange=()=>{state.chords[b]=+sel.value;refreshFit();save()};c.appendChild(sel)}
   el('spacer');
   if(tr.type==='audio'){renderClipPanel(tr);return}
@@ -368,7 +377,7 @@ function refreshCells(){
 }
 function refreshFit(){
   const tr=selTrack();if(tr.type!=='notes')return;const rows=rowsFor(M(),tr.inst);
-  for(let b=0;b<4;b++){const d=state.chords[b],tones=[d,(d+2)%7,(d+4)%7];for(let r=0;r<ROWS;r++)for(let s=b*8;s<b*8+8;s++)cells[r][s].classList.toggle('fit',tones.includes(rows[r].deg))}
+  for(let b=0;b<4;b++){const tones=chordTones(state.chords[b]);for(let r=0;r<ROWS;r++)for(let s=b*8;s<b*8+8;s++)cells[r][s].classList.toggle('fit',tones.includes(rows[r].deg))}
 }
 function setNow(s){if(cur>=0&&cols[cur])cols[cur].forEach(c=>c.classList.remove('now'));cur=s;if(s>=0&&cols[s])cols[s].forEach(c=>c.classList.add('now'));
   if(cursorEl){cursorEl.hidden=s<0;cursorEl.style.left=(s/STEPS*100)+'%'}}
@@ -437,7 +446,7 @@ function sparkMelody(){
   const tr=selTrack();if(tr.type!=='notes')return;const m=M();
   if(INST[tr.inst].bassy){tr.grid=bassGrid(state.chords,state.mood,BASS_PATTERNS[Math.floor(Math.random()*BASS_PATTERNS.length)],.3);refreshCells();save();return}
   const rows=rowsFor(m,tr.inst);tr.grid=grid(ROWS,STEPS);let prev=6+Math.floor(Math.random()*3),s=0;
-  while(s<STEPS){const d=state.chords[s>>3],tones=[d,(d+2)%7,(d+4)%7],p=s%8===0?.95:s%2===0?.6:.22;
+  while(s<STEPS){const tones=chordTones(state.chords[s>>3]),p=s%8===0?.95:s%2===0?.6:.22;
     if(Math.random()<p){const fit=Math.random()<.8,ok=r=>!fit||tones.includes(rows[r].deg);
       let cands=[];for(let r=0;r<ROWS;r++)if(Math.abs(r-prev)<=3&&ok(r))cands.push(r);
       if(!cands.length){for(let r=0;r<ROWS;r++)if(ok(r))cands.push(r);cands.sort((a,b)=>Math.abs(a-prev)-Math.abs(b-prev));cands=cands.slice(0,1)}
@@ -453,7 +462,7 @@ function sparkBeat(){
   refreshCells();save();
 }
 function newChords(){const m=M(),ok=PROGS.filter(p=>p.every(d=>quality(m,d)!=='dim')&&p.join()!==state.chords.join());
-  state.chords=[...ok[Math.floor(Math.random()*ok.length)]];renderBoard();save()}
+  state.chords=ok[Math.floor(Math.random()*ok.length)].map(d=>Math.random()<.3?d+7:d);renderBoard();save()}
 
 /* ---------- voice: record / upload / pitch → notes ---------- */
 const vmsg=(t,bad)=>{$('voiceMsg').textContent=t;$('voiceMsg').classList.toggle('bad',!!bad)};
