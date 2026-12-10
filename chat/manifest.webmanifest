@@ -1,0 +1,16 @@
+{
+  "name": "Hammi Chat",
+  "short_name": "Hammi Chat",
+  "description": "Chat for Ember servers, from hammi.ca.",
+  "id": "/chat/",
+  "start_url": "/chat/",
+  "scope": "/chat/",
+  "display": "standalone",
+  "background_color": "#1a1a1b",
+  "theme_color": "#1a1a1b",
+  "icons": [
+    { "src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

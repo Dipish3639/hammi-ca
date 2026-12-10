@@ -8,10 +8,15 @@
 <meta name="theme-color" content="#dcdcd9" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1a1a1b" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="/img/logo/hammi-icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Hammi Chat">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=0.9.0">
+<link rel="stylesheet" href="app.css?v=0.10.0">
 <script>try{var t=JSON.parse(localStorage.getItem("hammichat_settings")||"{}").theme;if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body>
@@ -19,12 +24,14 @@
   <svg class="big" viewBox="0 0 100 100"><rect x="20" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width=".4"/><rect x="64" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width=".4"/><circle cx="50" cy="50" r="9" fill="none" stroke="currentColor" stroke-width=".4"/><path d="M50 30v40M30 50h40" stroke="currentColor" stroke-width=".15" stroke-dasharray="1 1"/></svg>
 </div>
 <div class="app" id="app">
+  <div class="tbar"><a class="tbrand" href="/" title="hammi.ca"><svg viewBox="0 0 100 100" aria-hidden="true"><rect x="20" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="5"/><rect x="64" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="50" cy="50" r="10" fill="#ff5a1f"/></svg><span>hammi chat</span></a><span class="tbt" id="tb-title">hammi chat</span><span class="tbr" id="tb-right">hc-1</span></div>
   <div class="navw" id="navw">
     <nav class="railwrap" aria-label="Servers">
-      <a class="home k black" href="/" title="hammi.ca"><svg viewBox="0 0 100 100" aria-hidden="true"><rect x="20" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="5"/><rect x="64" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="50" cy="50" r="10" fill="#ff5a1f"/></svg></a>
+      <div class="pad"><button class="home k black" data-act="home" title="Friends and direct messages"><svg viewBox="0 0 100 100" aria-hidden="true"><rect x="20" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="5"/><rect x="64" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="50" cy="50" r="10" fill="#ff5a1f"/></svg></button><span class="led" id="home-led"></span></div>
+      <div class="dmrail" id="dmrail"></div>
       <span class="rsep"></span>
       <div class="rail" id="rail"></div>
-      <span class="spec" id="spec">hc-1</span>
+      <div class="pad"><button class="k grey disc" data-act="discover" title="Discover servers"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m16.24 7.76-2.12 6.36-6.36 2.12 2.12-6.36z"/></svg></button></div>
     </nav>
     <div class="side">
       <nav class="col left" id="left" aria-label="Channels and messages"></nav>
@@ -41,8 +48,8 @@
     <div class="dh">
       <button class="ib phone" id="btn-left" title="Servers and channels"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
       <span class="ch" id="st-channel"></span><span class="tp" id="st-server">not connected</span>
-      <div class="seg"><span class="lit" id="st-sign"></span><span class="bl" id="st-e2ee"></span><span id="st-count"></span><span class="clock" id="clock">--:--</span></div>
-      <button class="ib" id="btn-right" title="Members"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></button>
+      <div class="seg"><span class="lit" id="st-sign"></span><span class="bl" id="st-e2ee"></span><span id="st-count"></span><span class="clock" id="clock">--:--</span></div><span class="dhx" id="dh-tabs"></span>
+      <button class="ib" id="btn-pins" data-act="pins" title="Pinned messages"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg></button><button class="ib" id="btn-right" title="Members"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></button><form class="hsearch" id="hsearch"><input id="hs-input" placeholder="search" autocomplete="off" aria-label="Search this server"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></form>
     </div>
     <div class="log" id="log" role="log" aria-live="polite"></div>
     <button class="jumpdown" id="jumpdown" data-act="jumpdown" hidden>newest ↓</button>
@@ -51,10 +58,11 @@
     <form class="prompt" id="prompt" autocomplete="off">
       <div class="tray" id="tray" hidden></div>
       <div class="slot">
-      <button type="button" class="tool" id="btn-attach" title="Attach files or images" aria-label="Attach files"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5l-7.6 7.6a4.6 4.6 0 0 1-6.5-6.5l8-8a3.1 3.1 0 0 1 4.4 4.4l-8 8a1.5 1.5 0 0 1-2.2-2.2l7.3-7.3"/></svg></button>
-      <button type="button" class="tool" id="btn-gif" title="Find a GIF" aria-label="Find a GIF"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5.5" width="19" height="13" rx="2"/><path d="M9.6 10.2a2 2 0 0 0-1.6-.7c-1.3 0-2 1.1-2 2.5s.7 2.5 2 2.5c1 0 1.6-.6 1.6-1.6V12H8.2"/><path d="M12.3 9.5v5"/><path d="M18 9.5h-2.6v5M15.4 12h2.2"/></svg></button>
+      <button type="button" class="tool" id="btn-attach" title="Attach files or images" aria-label="Attach files"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 12h8M12 8v8"/></svg></button>
       <input type="file" id="file-input" multiple hidden>
       <label class="lb" for="input" id="prompt-label">hammi</label><textarea id="input" rows="1" spellcheck="true" placeholder="message · /help for commands"></textarea>
+      <button type="button" class="tool" id="btn-gif" title="Find a GIF" aria-label="Find a GIF"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5.5" width="19" height="13" rx="2"/><path d="M9.6 10.2a2 2 0 0 0-1.6-.7c-1.3 0-2 1.1-2 2.5s.7 2.5 2 2.5c1 0 1.6-.6 1.6-1.6V12H8.2"/><path d="M12.3 9.5v5"/><path d="M18 9.5h-2.6v5M15.4 12h2.2"/></svg></button>
+      <button type="button" class="tool" id="btn-emo" title="Emoji" aria-label="Emoji"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01M15 9h.01"/></svg></button>
       </div>
       <button type="submit" class="k orange send" aria-label="Send">send</button>
     </form>
@@ -63,22 +71,16 @@
   <aside class="col right" id="right" aria-label="Members"></aside>
 </div>
 
-<div class="sheet" id="sheet" hidden role="dialog" aria-label="Settings">
-  <h4><span>settings</span><b>system</b></h4>
-  <div class="set"><span>Mode</span><div class="opts" data-set="theme"><div class="sk"><span class="led"></span><button class="k grey" data-v="light">light</button></div><div class="sk"><span class="led"></span><button class="k black" data-v="dark">dark</button></div><div class="sk"><span class="led"></span><button class="k black" data-v="auto">auto</button></div></div></div>
-  <div class="set"><span>Accent<small>key and light colour</small></span><div class="opts" data-set="accent"><div class="sk"><span class="led"></span><button class="k orange" data-v="orange">orng</button></div><div class="sk"><span class="led"></span><button class="k black blu" data-v="blue">blue</button></div></div></div>
-  <div class="set"><span>Text size<small id="fs-val">14 px</small></span><input class="fader" id="fs" type="range" min="12" max="18" step="1" value="14" aria-label="Text size"></div>
-  <div class="set"><span>Timestamps</span><div class="sk"><span class="led"></span><button class="k black" data-tog="ts">ts</button></div></div>
-  <div class="set"><span>Compact lines</span><div class="sk"><span class="led"></span><button class="k black" data-tog="compact">cmp</button></div></div>
-  <div class="set"><span>Key clicks<small>sound when you press keys</small></span><div class="sk"><span class="led"></span><button class="k black" data-tog="click">clk</button></div></div>
-  <div class="set"><span>Unread lights blink</span><div class="sk"><span class="led"></span><button class="k black" data-tog="blink">blk</button></div></div>
-  <div class="set"><span>Link previews<small>cards for links in messages</small></span><div class="sk"><span class="led"></span><button class="k black" data-tog="prev">lnk</button></div></div>
-  <div class="set"><span>Sign my messages<small>prove they came from you</small></span><div class="sk"><span class="led"></span><button class="k black" data-tog="sign">sig</button></div></div>
-  <div class="set"><span>Desktop notifications<small>mentions and DMs</small></span><div class="sk"><span class="led"></span><button class="k black" data-tog="notify">ntf</button></div></div>
-</div>
-
-<div class="overlay" id="profile" hidden>
-  <form class="box profbox" id="prof-form" autocomplete="off">
+<div class="setv" id="sheet" hidden role="dialog" aria-label="Settings">
+  <nav class="setnav" id="setnav">
+    <div class="setme"><span class="av me" id="set-av">?</span><span class="who"><b id="set-name">you</b><button type="button" data-page="profile">edit profile ✎</button></span></div>
+    <label class="psearch"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="set-q" placeholder="search" autocomplete="off"></label>
+    <h6>user settings</h6><button type="button" data-page="account"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span>my account</span></button><button type="button" data-page="profile"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg><span>profile</span></button><button type="button" data-page="privacy"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span>privacy & dm keys</span></button><button type="button" data-page="notify"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span>notifications</span></button><h6>app settings</h6><button type="button" data-page="look"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 2a10 10 0 0 0 0 20z" fill="currentColor"/></svg><span>appearance</span></button><button type="button" data-page="chat"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span>chat</span></button><button type="button" data-page="install"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg><span>install app</span></button><button type="button" data-page="keys"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg><span>keybinds</span></button><button type="button" data-page="about"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg><span>about</span></button><span class="nsep"></span><button type="button" class="danger" data-act="setout"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg><span>log out</span></button>
+    <small class="setver" id="set-ver2"></small>
+  </nav>
+  <div class="setmain"><button type="button" class="setx" data-act="setclose" title="Close (esc)">✕<small>esc</small></button><div class="spages">
+<section class="spage" data-p="account"><h2>my account</h2><div class="acard" id="set-account"></div></section>
+<section class="spage" data-p="profile" id="profile"><h2>profile</h2><div class="profwrap"><form class="box profbox" id="prof-form" autocomplete="off">
     <h4 class="boxh"><span>profile</span><b id="prof-user"></b></h4>
     <div class="banner" id="prof-banner"><div class="pfp" id="prof-pfp"></div></div>
     <div class="pics">
@@ -105,8 +107,17 @@
     <label class="fld"><span>custom status</span><input id="pf-custom" maxlength="128" placeholder="what are you up to?"></label>
     <p class="ask-err" id="pf-msg"></p>
     <div class="ask-actions"><button type="button" class="k grey" id="pf-signout">sign out</button><span class="grow"></span><button type="button" class="k grey" id="pf-close">close</button><button type="submit" class="k orange" id="pf-save">save</button></div>
-  </form>
+  </form><aside class="pprev" id="pf-preview"></aside></div></section>
+<section class="spage" data-p="privacy"><h2>privacy &amp; dm keys</h2><div class="ptext" id="set-e2ee"></div><button type="button" class="k orange kb" data-act="openkeys">manage dm keys</button><h3>messages</h3><div class="set"><span>Sign my messages<small>prove they came from you</small></span><div class="sk"><span class="led"></span><button class="k black" data-tog="sign">sig</button></div></div><div class="set"><span>Link previews<small>cards for links in messages</small></span><div class="sk"><span class="led"></span><button class="k black" data-tog="prev">lnk</button></div></div><p class="ptext">Link previews ask Nookara or the server to fetch the page, so the site sees that server, not you.</p></section>
+<section class="spage" data-p="notify"><h2>notifications</h2><div class="set"><span>Desktop notifications<small>mentions and DMs</small></span><div class="sk"><span class="led"></span><button class="k black" data-tog="notify">ntf</button></div></div><div class="set"><span>Ping sound<small>a short beep for new messages</small></span><div class="sk"><span class="led"></span><button class="k black" data-tog="ping">png</button></div></div><div class="set"><span>Ping for<small>which messages make a sound</small></span><div class="opts" data-set="pingon"><div class="sk"><span class="led"></span><button class="k black" data-v="all">all</button></div><div class="sk"><span class="led"></span><button class="k black" data-v="mentions">@ + dm</button></div></div></div><div class="set"><span>Notify when closed<small>push from Nookara, even with Hammi Chat closed</small></span><div class="sk"><span class="led"></span><button class="k black" data-tog="push">psh</button></div></div><p class="ptext" id="push-note"></p><div class="set"><span>Unread lights blink</span><div class="sk"><span class="led"></span><button class="k black" data-tog="blink">blk</button></div></div></section>
+<section class="spage" data-p="look"><h2>appearance</h2><div class="set"><span>Mode</span><div class="opts" data-set="theme"><div class="sk"><span class="led"></span><button class="k grey" data-v="light">light</button></div><div class="sk"><span class="led"></span><button class="k black" data-v="dark">dark</button></div><div class="sk"><span class="led"></span><button class="k black" data-v="auto">auto</button></div></div></div><div class="set"><span>Accent<small>key and light colour</small></span><div class="opts" data-set="accent"><div class="sk"><span class="led"></span><button class="k orange" data-v="orange">orng</button></div><div class="sk"><span class="led"></span><button class="k black blu" data-v="blue">blue</button></div></div></div><div class="set"><span>Text size<small id="fs-val">14 px</small></span><input class="fader" id="fs" type="range" min="12" max="18" step="1" value="14" aria-label="Text size"></div><div class="set"><span>Timestamps</span><div class="sk"><span class="led"></span><button class="k black" data-tog="ts">ts</button></div></div><div class="set"><span>Compact lines</span><div class="sk"><span class="led"></span><button class="k black" data-tog="compact">cmp</button></div></div></section>
+<section class="spage" data-p="chat"><h2>chat</h2><div class="set"><span>Key clicks<small>sound when you press keys</small></span><div class="sk"><span class="led"></span><button class="k black" data-tog="click">clk</button></div></div><div class="set"><span>Link previews<small>cards for links in messages</small></span><div class="sk"><span class="led"></span><button class="k black" data-tog="prev">lnk</button></div></div><h3>commands</h3><p class="ptext">Type /help in any channel for the full list: /dm, /add, /join, /poll, /search, /pins, /run and more.</p></section>
+<section class="spage" data-p="install"><h2>install app</h2><p class="ptext">Hammi Chat works as an app: its own window, a dock or home screen icon, and notifications.</p><button type="button" class="k orange kb" data-act="install" id="set-install">install hammi chat</button><p class="ptext" id="install-note"></p></section>
+<section class="spage" data-p="keys"><h2>keybinds</h2><dl class="kbl"><div><dt>ctrl k</dt><dd>jump to a channel, server or person</dd></div><div><dt>alt ↑ ↓</dt><dd>previous / next channel</dd></div><div><dt>↑</dt><dd>edit your last message</dd></div><div><dt>esc</dt><dd>close a window, stop replying</dd></div><div><dt>shift enter</dt><dd>new line</dd></div><div><dt>/help</dt><dd>all commands</dd></div></dl></section>
+<section class="spage" data-p="about"><h2>about</h2><p class="ptext">Hammi Chat is hammi.ca's own client for Ember, the open chat protocol. It runs in your browser and talks only to Nookara and the servers you join.</p><p class="ptext mono" id="set-ver"></p><p class="ptext"><a href="/">hammi.ca</a> · <a href="https://nookara.cc" target="_blank" rel="noopener">nookara</a></p></section>
+</div></div>
 </div>
+
 <div class="overlay" id="ask" hidden>
   <form class="box askbox" id="ask-form" autocomplete="off">
     <h4 class="boxh"><span id="ask-title"></span><b id="ask-tag"></b></h4>
@@ -117,12 +128,18 @@
     <div class="ask-actions"><button type="button" class="k grey" id="ask-cancel">cancel</button><button type="submit" class="k orange" id="ask-ok">ok</button></div>
   </form>
 </div>
-<div class="overlay" id="gifs" hidden>
-  <div class="box gifbox">
-    <h4 class="boxh"><span>gifs</span><b>powered by klipy</b></h4>
-    <input id="gif-input" placeholder="search gifs" autocomplete="off">
+<div class="pop" id="gifs" hidden role="dialog" aria-label="GIFs and emoji">
+  <div class="poptabs" id="pop-tabs"><button type="button" data-ptab="gif">gifs</button><button type="button" data-ptab="emoji">emoji</button><span class="grow"></span><b class="popsrc" id="pop-src">klipy</b></div>
+  <div class="ppane" id="pp-gif">
+    <label class="psearch"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="gif-input" placeholder="search klipy" autocomplete="off"></label>
+    <div id="gif-tiles" class="gtiles"></div>
     <div id="gif-grid"></div>
     <div class="gifnote" id="gif-note"></div>
+  </div>
+  <div class="ppane" id="pp-emoji" hidden>
+    <label class="psearch"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="emo-input" placeholder="find the perfect emoji" autocomplete="off"></label>
+    <div class="emobody"><nav class="emocats" id="emo-cats"></nav><div class="emogrid" id="emo-grid"></div></div>
+    <div class="emofoot" id="emo-foot"></div>
   </div>
 </div>
 <div class="overlay" id="jump" hidden>
@@ -172,9 +189,10 @@
 </div>
 
 <script src="/account/hammi-account.js?v=3"></script>
-<script src="e2ee.js?v=0.9.0"></script>
-<script src="dyicons.js?v=0.9.0"></script>
-<script src="dynui.js?v=0.9.0"></script>
-<script src="app.js?v=0.9.0"></script>
+<script src="e2ee.js?v=0.10.0"></script>
+<script src="dyicons.js?v=0.10.0"></script>
+<script src="dynui.js?v=0.10.0"></script>
+<script src="emoji.js?v=0.10.0"></script>
+<script src="app.js?v=0.10.0"></script>
 </body>
 </html>

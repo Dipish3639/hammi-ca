@@ -7,7 +7,7 @@
 const NOOKARA = 'https://nookara.cc';
 const NOOKARA_WS = 'wss://nookara.cc';
 const APP_ID = 'app_8df4644bb50d66f71773'; // the Nookara app this client signs in with (My Account > Apps on nookara.cc)
-const CLIENT = { name: 'Hammi Chat', version: '0.9.0' };
+const CLIENT = { name: 'Hammi Chat', version: '0.10.0' };
 const LS = { token: 'hammichat_token', user: 'hammichat_user', sessions: 'hammichat_sessions', last: 'hammichat_last', extra: 'hammichat_extra_instances' };
 
 // ───────────────────────── small helpers ─────────────────────────
@@ -17,7 +17,7 @@ const store = {
   get(k, d = null) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
-const SET = Object.assign({ theme: 'auto', accent: 'orange', fs: 14, ts: true, compact: false, click: false, blink: true, sign: true, notify: false, prev: true }, store.get('hammichat_settings', {}));
+const SET = Object.assign({ theme: 'auto', accent: 'orange', fs: 14, ts: true, compact: false, click: false, blink: true, sign: true, notify: false, prev: true, ping: true, pingon: 'mentions', push: false }, store.get('hammichat_settings', {}));
 const COLORS = ['#ff4f97', '#57d6e8', '#a184ff', '#f7a6cf', '#ff7ab0', '#8fdcf0', '#c3adff'];
 const nameColor = n => COLORS[[...String(n || '?').toLowerCase()].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % COLORS.length];
 const hostOf = o => { try { return new URL(o).host; } catch { return String(o); } };
@@ -518,7 +518,7 @@ function onHomeFrame(m) {
       const n = m.nonce || msg.nonce;
       if (n && settleDm(n, nm)) return;
       pushMsg(vk, nm);
-      if (m.type === 'im_received') { setTyping(vk, other, false); if (vkeyOf(S.view) !== vk || document.hidden) { S.unread[vk] = true; notify(other, nm.body || 'sent a message'); } else markDmRead(other); }
+      if (m.type === 'im_received') { setTyping(vk, other, false); if (vkeyOf(S.view) !== vk || document.hidden) { S.unread[vk] = true; ping('dm'); notify(other, nm.body || 'sent a message'); } else markDmRead(other); }
       loadDMs();
     })(); return; }
     case 'im_ack': if (m.message) imToMsg(m.message).then(nm => settleDm(m.nonce, nm)); return;
@@ -536,7 +536,7 @@ function onHomeFrame(m) {
       const id = typeof m.dm === 'string' ? m.dm : m.dm?.id, dm = sdmById(id);
       if (!dm) { loadSocialSoon(); return; }
       dm.updated_at = Date.now();
-      if (S.view.dm !== id || document.hidden) { dm.unread = (dm.unread || 0) + Math.max(1, Number(m.count) || 1); dm.mention ||= !!m.mention; notify(dmTitle(dm), `${m.sender?.display_name ? m.sender.display_name + ' ' : ''}sent a message`); }
+      if (S.view.dm !== id || document.hidden) { dm.unread = (dm.unread || 0) + Math.max(1, Number(m.count) || 1); dm.mention ||= !!m.mention; ping('dm'); notify(dmTitle(dm), `${m.sender?.display_name ? m.sender.display_name + ' ' : ''}sent a message`); }
       renderLeft();
       return;
     }
@@ -579,6 +579,7 @@ function addMessage(c, m) {
   setTyping(vk, m.author?.username, false);
   if (mine) return;
   const here = vk === vkeyOf(S.view) && !document.hidden;
+  ping(mentionsMe(c, m) ? 'mention' : 'msg', here);
   if (here) { sendInst(c, { type: 'chat_read', channel: m.channel, message_id: m.id }); return; }
   S.unread[vk] = true;
   if (mentionsMe(c, m)) { S.mentions[vk] = (S.mentions[vk] || 0) + 1; notify(`${m.author?.username} in #${chanName(c.origin, m.channel)}`, m.body); }
@@ -809,7 +810,7 @@ function go(v, { save = true } = {}) {
   S.view = v; S.editing = null; setReply(null);
   const vk = vkeyOf(v);
   S.unread[vk] = false; S.mentions[vk] = 0;
-  if (save && v.kind !== 'home') store.set(LS.last, v);
+  if (save && !['home', 'discover'].includes(v.kind)) store.set(LS.last, v);
   closeDrawers();
   if (v.kind === 'channel') {
     const c = S.insts.get(v.origin);
@@ -820,7 +821,7 @@ function go(v, { save = true } = {}) {
     if (v.dm) { const dm = sdmById(v.dm); if (dm?.unread || dm?.mention) { dm.unread = 0; dm.mention = false; nk(`/api/v2/social/dms/${encodeURIComponent(v.dm)}/read`, { method: 'POST' }).catch(() => {}); } if (HC.status() !== 'ready' && HC.status() !== 'loading') e2eeHint(); }
   } else if (v.kind === 'forum') loadPosts(v); else if (v.kind === 'dm') { loadMessages(v); if (!S.demo) { markDmRead(v.user); if (HC.status() !== 'ready' && HC.status() !== 'loading') e2eeHint(); } }
   render(); renderReq();
-  $('input').focus({ preventScroll: true });
+  if (!isPlace()) $('input').focus({ preventScroll: true });
 }
 async function openSdm(id) {
   const dm = sdmById(id);
@@ -919,6 +920,13 @@ function renderStatus() {
   $('me-av').outerHTML = avHtml(S.myInfo || S.insts.values().next().value?.user || {}, S.me || '?', 'me', '', 'me-av');
   $('me-state').textContent = S.me ? (S.myStatus && S.myStatus !== 'online' ? ({ idle: 'idle', dnd: 'dnd', invisible: 'hidden' })[S.myStatus] : S.demo ? 'demo' : anyOpen ? 'online' : 'connecting') : (S.token ? 'connecting' : 'offline');
   $('me-led').classList.toggle('on', !!S.me && anyOpen);
+  if (v.kind === 'home') { channel = 'friends'; $('st-channel').innerHTML = `${ic('users', 18)} friends`; $('st-server').textContent = ''; $('st-count').textContent = ''; }
+  if (v.kind === 'discover') { channel = 'discover'; $('st-channel').innerHTML = `${ic('compass', 18)} discover`; $('st-server').textContent = 'ember servers'; $('st-count').textContent = ''; }
+  const app = $('app'); app.classList.toggle('nochat', isPlace()); app.classList.toggle('noright', v.kind === 'discover');
+  $('dh-tabs').innerHTML = v.kind === 'home' ? homeTabs() : '';
+  $('btn-pins').hidden = $('hsearch').hidden = !(v.kind === 'channel' && !v.dm);
+  $('btn-right').hidden = isPlace();
+  $('tb-title').textContent = v.kind === 'channel' && !v.dm ? (S.detail[skey(v.origin, v.sid)]?.server?.name || hostOf(v.origin)) : v.kind === 'discover' ? 'discover' : v.kind === 'home' ? 'friends' : 'direct messages';
   document.title = (Object.values(S.unread).some(Boolean) ? '* ' : '') + (channel ? channel.replace(' ', '') + ' · ' : '') + 'Hammi Chat';
 }
 const presenceOf = name => { const p = S.presence[name]; return p && p.chat === false ? null : p; };
@@ -942,7 +950,7 @@ const iconOf = (origin, ...urls) => { for (const u of urls) { if (typeof u !== '
 // the key's face: the picture when there is one (initials stay underneath if it can't load)
 // a person's picture, or their initials on a key colour
 const AV_TONES = [['#2d2d2d', '#eaeae6'], ['#4a4a4c', '#eaeae6'], ['#ff5a1f', '#fff'], ['#c9c9c5', '#2b2b2a'], ['#3c9eff', '#fff'], ['#8d8d8a', '#161616']];
-const picUrl = (x, origin) => (typeof x !== 'string' || !x ? '' : /^https:\/\//i.test(x) ? x : x.startsWith('/') && !x.startsWith('//') ? (origin || NOOKARA) + x : '');
+const picUrl = (x, origin) => (typeof x !== 'string' || !x ? '' : /^(https:\/\/|blob:)/i.test(x) ? x : x.startsWith('/') && !x.startsWith('//') ? (origin || NOOKARA) + x : '');
 function avHtml(u, name, cls = '', origin = '', id = '') {
   const f = u ? S.faces[String(u.nookara_id || u.velora_id || '')] : null;
   const src = u ? [u.pfp_url, u.pfp, u.avatar_url, u.avatar, u.icon_url, f?.pfp_url, f?.pfp, f?.avatar_url].map(x => picUrl(x, origin)).find(Boolean) : '';
@@ -1002,10 +1010,10 @@ function renderLeft() {
       }
     }
     out.push('<div class="gap"></div>');
-  } else if (!S.insts.size) out.push(`<h3 class="shead"><span class="ttl">servers</span></h3><div class="empty">None yet. Press + or type /add &lt;address&gt;.</div><div class="gap"></div>`);
-  const reqN = S.nkf.incoming.length + S.far.incoming.length + (S.dmRequests || []).length;
-  if (!S.demo || reqN) out.push(`<button class="row" data-act="friends" title="Friends and requests, on Nookara and other homeservers"><span class="led${reqN ? ' on' : ''}"></span><span class="nm">friends</span>${reqN ? `<span class="men">${reqN} new</span>` : ''}</button><div class="gap"></div>`);
-  out.push(`<h3 class="legend"><span class="ttl">direct</span><span class="line"></span><button class="add" data-act="newdm" title="Message someone">+</button></h3>`);
+  }
+  if (!here && S.view.kind !== 'discover') {
+  out.push(homeSide());
+  out.push(`<h3 class="legend"><span class="ttl">direct messages</span><span class="line"></span><button class="add" data-act="newdm" title="Message someone">+</button></h3>`);
   if (!S.dms.length && !S.sdms.length) out.push(`<div class="empty">No DMs yet. Type /dm &lt;name&gt;, or name@their.homeserver for someone on another one.</div>`);
   // Nookara DMs and DMs on other homeservers, newest first
   const at = x => toMs(x.updated_at || x.last_message?.sent_at || x.last_message?.created_at || 0);
@@ -1022,6 +1030,11 @@ function renderLeft() {
     const vk = `d|${d.username.toLowerCase()}`, on = vkeyOf(S.view) === vk;
     out.push(`<button class="row ${on ? 'on' : S.unread[vk] ? 'hot' : ''}" data-act="dm" data-u="${esc(d.username)}" title="${esc(d.username)} is ${isOnline(d) ? 'online' : 'offline'}">${avHtml(d, d.username, 'sm')}<span class="led dot${isOnline(d) ? ' on blue' : ''}"></span><span class="nm">${esc(d.username)}</span>${S.unread[vk] && !on ? '<span class="men">●</span>' : ''}</button>`);
   }
+  } else if (S.view.kind === 'discover') out.push(discoverSide());
+  $('dmrail').innerHTML = railDms();
+  document.querySelector('.home').classList.toggle('on', !here);
+  document.querySelector('.disc').classList.toggle('orange', S.view.kind === 'discover'); document.querySelector('.disc').classList.toggle('grey', S.view.kind !== 'discover');
+  $('home-led').classList.toggle('on', S.dms.some(d => S.unread[`d|${d.username.toLowerCase()}`]) || S.sdms.some(d => d.unread) || !!(S.nkf.incoming.length + S.far.incoming.length));
   $('rail').innerHTML = keys.join('');
   $('left').innerHTML = out.join('');
   renderStatus();
@@ -1035,15 +1048,19 @@ const FLAGS = { spam: 'Spam', scam: 'Potential scammer', impersonation: 'Imperso
 const flagChip = f => (f && typeof f === 'object' ? `<span class="flag" title="${esc((f.label || FLAGS[f.type] || 'Flagged') + (f.domain ? ` (flagged by ${f.domain})` : '') + (f.reason ? ': ' + f.reason : ''))}">! ${esc(f.label || FLAGS[f.type] || 'flagged')}</span>` : '');
 function renderRight() {
   const v = S.view, out = [];
+  if (v.kind === 'home') { $('right').innerHTML = activeNow(); return; }
+  if (v.kind === 'discover') { $('right').innerHTML = ''; return; }
   if (v.dm) {
     const dm = sdmById(v.dm), mine = HC.myStable();
+    const other = dm?.group ? null : (dm?.members || []).find(m => HC.normId(m.id) !== mine);
+    if (other) out.push(dmPanel(String(other.handle || '').endsWith('@nookara.cc') ? String(other.handle).split('@')[0] : other.handle || farName(other), other));
     out.push(`<h3 class="legend"><span class="ttl">${dm?.group ? 'people' : 'talking to'}</span><span class="line"></span></h3>`);
     for (const m of dm?.members || []) {
       const me = HC.normId(m.id) === mine, st = me ? 'online' : S.farPresence[HC.normId(m.id)];
       out.push(`<div class="row static mrow" title="${esc(m.handle || m.id)}">${avHtml(m, farName(m), 'sm')}<span class="led dot${['online', 'idle', 'dnd', 'blue'].includes(st) ? ' on blue' : ''}"></span><span class="who2"><span>${esc(farName(m))}${me ? ' <small class="role">you</small>' : ''}</span><small>${esc(String(m.handle || m.id).replace('@', '~'))}</small>${me ? '' : flagChip(m.flag)}</span></div>`);
     }
     if ((dm?.members || []).some(m => m.flag && HC.normId(m.id) !== mine)) out.push('<div class="empty warnbox">Someone here has a warning flag. Check everything they tell you, or don\'t talk to them.</div>');
-    const st = HC?.status();
+    const st = S.demo ? "ready" : HC?.status();
     out.push(`<div class="gap"></div><h3 class="legend"><span class="ttl">encryption</span><span class="line"></span></h3><div class="empty">${st === 'ready' ? `End-to-end encrypted. ${esc(dm?.host || 'The host')} only keeps sealed messages.` : st === 'locked' ? 'Locked here. Type /unlock to read this DM.' : st === 'none' ? 'Not set up yet. Type /unlock.' : 'checking…'}</div>`);
     out.push(`<div class="gap"></div><button class="row" data-act="sdm-leave" data-id="${esc(v.dm)}"><span class="led"></span><span class="nm">leave this DM</span></button>`);
   } else if (v.kind === 'forum') {
@@ -1056,14 +1073,21 @@ function renderRight() {
       const role = m => (m.owner || m.is_owner ? 'owner' : m.admin || m.is_admin ? 'admin' : m.moderator || m.is_mod ? 'mod' : m.bot ? 'bot' : '');
       const hasPresence = mem.some(m => 'online' in m || m.presence || m.status);
       const on = hasPresence ? mem.filter(isOnline) : mem, off = hasPresence ? mem.filter(m => !isOnline(m)) : [];
-      const row = (m, lit) => { const act = presenceOf(m.username)?.activity?.name || presenceOf(m.username)?.custom_status || ''; return `<button class="row mrow${lit || !hasPresence ? '' : ' off'}" data-act="pcardm" data-u="${esc(m.remote || String(m.username).includes('@') ? m.handle || m.username : m.username)}" title="Message ${esc(m.username)}">${avHtml(m, name(m), 'sm', v.origin)}<span class="led dot${lit ? ' on' : ''}"></span><span class="who2"><span>${nameHtml(m, name(m), m.color)} ${tagChip(m)}${role(m) ? `<small class="role">${role(m)}</small>` : ''}</span>${flagChip(m.flag)}${act && lit ? `<small>${esc(String(act).slice(0, 40))}</small>` : ''}</span></button>`; };
-      out.push(`<h3 class="legend"><span class="ttl">${hasPresence ? 'online' : 'members'} — ${on.length}</span><span class="line"></span></h3>`);
-      for (const m of on.slice(0, 300)) out.push(row(m, hasPresence));
+      const roleCol = m => { const rs = S.detail[skey(v.origin, v.sid)]?.roles || [], mine = (m.roles || []).map(r => (typeof r === 'object' ? r.rid || r.id : r)); return rs.filter(r => mine.includes(r.rid) && /^#[0-9a-f]{6}$/i.test(r.color || '')).sort((a, b) => (b.position ?? 0) - (a.position ?? 0))[0]?.color; };
+      const row = (m, lit) => { const act = presenceOf(m.username)?.activity?.name || presenceOf(m.username)?.custom_status || ''; return `<button class="row mrow${lit || !hasPresence ? '' : ' off'}" data-act="pcardm" data-u="${esc(m.remote || String(m.username).includes('@') ? m.handle || m.username : m.username)}" title="Message ${esc(m.username)}">${avHtml(m, name(m), 'sm', v.origin)}<span class="led dot${lit ? ' on' : ''}"></span><span class="who2"><span>${nameHtml(m, name(m), m.color || roleCol(m))} ${tagChip(m)}${role(m) ? `<small class="role">${role(m)}</small>` : ''}</span>${flagChip(m.flag)}${act && lit ? `<small>${esc(String(act).slice(0, 40))}</small>` : ''}</span></button>`; };
+      // members grouped under their highest role that is shown apart (hoisted), then the rest
+      const roles = (S.detail[skey(v.origin, v.sid)]?.roles || []).filter(r => r.hoist || r.hoisted || r.separate).sort((a, b) => (b.position ?? 0) - (a.position ?? 0));
+      const rolesOf = m => (m.roles || []).map(r => (typeof r === 'object' ? r.rid || r.id : r));
+      const groups = roles.map(r => ({ r, list: [] })), rest = [];
+      for (const m of on.slice(0, 300)) { const g = groups.find(x => rolesOf(m).includes(x.r.rid)); (g ? g.list : rest).push(m); }
+      for (const g of groups.filter(x => x.list.length)) { out.push(`<h3 class="legend"><span class="ttl"${/^#[0-9a-f]{6}$/i.test(g.r.color || '') ? ` style="color:${g.r.color}"` : ''}>${esc(g.r.name)} — ${g.list.length}</span><span class="line"></span></h3>`); for (const m of g.list) out.push(row(m, hasPresence)); out.push('<div class="gap"></div>'); }
+      if (rest.length) out.push(`<h3 class="legend"><span class="ttl">${hasPresence ? 'online' : 'members'} — ${rest.length}</span><span class="line"></span></h3>`);
+      for (const m of rest) out.push(row(m, hasPresence));
       if (off.length) { out.push(`<div class="gap"></div><h3 class="legend"><span class="ttl">offline — ${off.length}</span><span class="line"></span></h3>`); for (const m of off.slice(0, 300)) out.push(row(m, false)); }
     }
   } else if (v.kind === 'dm') {
-    out.push(`<h3 class="legend"><span class="ttl">talking to</span><span class="line"></span></h3><div class="row static"><span class="led${isOnline(S.dms.find(d => d.username === v.user) || {}) ? ' on blue' : ''}"></span>${esc(v.user)}</div><div class="gap"></div>`);
-    const st = HC?.status();
+    out.push(dmPanel(v.user, S.dms.find(d => d.username === v.user) || { username: v.user }));
+    const st = S.demo ? "ready" : HC?.status();
     out.push(`<h3 class="legend"><span class="ttl">encryption</span><span class="line"></span></h3><div class="empty">${st === 'ready' ? 'DMs are end-to-end encrypted on this device.' : st === 'locked' ? 'Locked here. Press DMS or type /unlock to read encrypted DMs.' : st === 'none' ? 'Not set up yet. Press DMS or type /unlock.' : 'checking…'}</div>`);
   } else out.push('<h3 class="legend"><span class="ttl">members</span><span class="line"></span></h3><div class="empty">pick a channel</div>');
   $('right').innerHTML = out.join('');
@@ -1213,6 +1237,8 @@ function renderLog(stick) {
   const meIds = [c?.user?.id, S.me].filter(Boolean);
   const out = [];
   if (S.view.kind === 'forum') { renderForum(log); return; }
+  if (S.view.kind === 'home') { setLog(log, homePageHtml()); log.scrollTop = 0; $('jumpdown').hidden = true; return; }
+  if (S.view.kind === 'discover') { setLog(log, discoverHtml()); $('jumpdown').hidden = true; return; }
   const dch = isDyn(S.view) ? chanOf(S.view.origin, S.view.sid, S.view.cid) : null, dyn = dch ? dynOf(S.view) : null;
   if (dch && showsPage(dch, dyn)) { setLog(log, dynPageHtml(S.view, dch, dyn)); $('jumpdown').hidden = true; return; }
   if (dyn) out.push(dynStripHtml(S.view, dyn));
@@ -1220,7 +1246,11 @@ function renderLog(stick) {
     out.push(line('sys', `Welcome to Hammi Chat${S.me ? ', ' + esc(S.me) : ''}. Pick a channel on the left, or press Ctrl+K.`));
     out.push(line('sys', '/help lists the commands. /add &lt;address&gt; adds an Ember server, /join &lt;invite&gt; joins one, /friends shows your friends on every homeserver.'));
   } else if (b?.hasMore) out.push(`<button class="more" data-act="older">load older messages</button>`);
-  else if (b?.loaded) out.push(line('sys', S.view.dm ? `Start of your messages with ${esc(dmTitle(sdmById(S.view.dm)))}` : S.view.kind === 'dm' ? `Start of your messages with ${esc(S.view.user)}` : `Start of #${esc(chanName(S.view.origin, S.view.cid))}`));
+  else if (b?.loaded) {
+    const v = S.view;
+    if (v.dm || v.kind === 'dm') { const nm = v.dm ? dmTitle(sdmById(v.dm)) : v.user; out.push(`<div class="welcome">${avHtml(v.kind === 'dm' ? S.dms.find(d => d.username === v.user) || { username: v.user } : null, nm)}<h2>${esc(nm)}</h2><p>This is the beginning of your direct messages with <b>${esc(nm)}</b>.</p></div>`); }
+    else { const nm = chanName(v.origin, v.cid); out.push(`<div class="welcome"><span class="wic">#</span><h2>welcome to #${esc(nm)}</h2><p>This is the start of the #${esc(nm)} channel.</p></div>`); }
+  }
   if (b?.loading && !b.list.length) out.push(line('sys', 'Loading…'));
   const all = [...(b?.list || []), ...sysLines.filter(x => x.view === vk)].sort((x, y) => (x.pending || x.failed ? 1 : 0) - (y.pending || y.failed ? 1 : 0) || toMs(x.created_at) - toMs(y.created_at));
   let lastDay = null, prev = null;
@@ -1286,14 +1316,15 @@ function renderLog(stick) {
     if (m.ephemeral) tx += ' <span class="ed">(only you can see this)</span>';
     if (m.failed) tx += ` <span class="ed">[not sent: ${esc(m.failed)}]</span>`;
     const tag = (m.author?.bot ? '<span class="tag">bot</span>' : m.author?.webhook ? '<span class="tag">hook</span>' : m.author?.system ? '<span class="tag">server</span>' : '') + tagChip(m.author);
-    const acts = m.pending || m.failed || m.ephemeral ? '' : `<span class="acts"><button data-act="reply" data-id="${esc(m.id)}" title="Reply">reply</button>${S.view.kind === 'channel' ? `<button data-act="react" data-id="${esc(m.id)}" title="React">+:)</button><button data-act="pin" data-id="${esc(m.id)}" title="${m.pinned ? 'Unpin' : 'Pin'}">${m.pinned ? 'unpin' : 'pin'}</button>` : ''}${mine ? `<button data-act="edit" data-id="${esc(m.id)}">edit</button><button data-act="del" data-id="${esc(m.id)}">del</button>` : ''}</span>`;
+    const chan = S.view.kind === 'channel';
+    const acts = m.pending || m.failed || m.ephemeral ? '' : `<span class="acts">${chan ? recentEmo().slice(0, 3).map(x => `<button data-act="qreact" data-id="${esc(m.id)}" data-e="${esc(x)}" title="React ${esc(x)}">${x}</button>`).join('') + `<button data-act="react" data-id="${esc(m.id)}" title="Add reaction">${ic('smile-plus')}</button>` : ''}<button data-act="reply" data-id="${esc(m.id)}" title="Reply">${ic('reply')}</button>${chan ? `<button data-act="pin" data-id="${esc(m.id)}" title="${m.pinned ? 'Unpin' : 'Pin'}">${ic('pin')}</button>` : ''}${mine ? `<button data-act="edit" data-id="${esc(m.id)}" title="Edit">${ic('pencil')}</button><button class="warn" data-act="del" data-id="${esc(m.id)}" title="Delete">${ic('trash-2')}</button>` : ''}</span>`;
     // messages from the same person close together share one header, as in most chat apps
     const ak = m.alias?.name ? 'a:' + m.alias.name : String(m.author?.id ?? m.author?.username ?? '?');
     const t = toMs(m.created_at), cont = !!prev && prev.ak === ak && t - prev.t < 7 * 60000 && !rp && !m.interaction?.name;
     prev = { ak, t };
     const nmBtn = `<button class="nk" data-act="pcard" data-id="${esc(m.id)}" data-u="${esc(m.author?.remote ? m.author.handle || m.author.username || '' : m.author?.username || '')}" title="${esc(String(m.author?.handle || m.author?.username || '').replace('@', '~'))}">${nameHtml(m.author, who, m.author?.color)}</button>`;
     const left = cont ? `<span class="ts">${hhmm(m.created_at)}</span>` : `<button class="avb" data-act="pcard" data-id="${esc(m.id)}" tabindex="-1" aria-hidden="true">${avHtml(m.alias?.avatar ? { avatar: m.alias.avatar } : m.author, who, '', S.view.origin)}</button>`;
-    const head = cont ? '' : `<div class="mh">${nmBtn}${tag}<span class="ts">${hhmm(m.created_at)}</span></div>`;
+    const head = cont ? '' : `<div class="mh">${nmBtn}${tag}<span class="ts">${todayStamp(m.created_at)}</span></div>`;
     out.push(`<div class="l msg${cont ? ' cont' : ''}${mine ? ' self' : ''}${m.pending ? ' pending' : ''}${m.failed ? ' failed' : ''}${mention ? ' mention' : ''}" data-id="${esc(m.id)}">${left}<div class="mb">${head}<span class="tx">${tx}</span></div>${acts}</div>`);
   }
   if (dyn?.plugin && !dyn.online) out.push(line('sys', `${esc(dyn.plugin.name)} is offline, so it won't see what you write now.${dyn.last_seen ? ` Last here ${esc(ago(dyn.last_seen))}.` : ''}`));
@@ -1587,34 +1618,10 @@ async function addFriend(raw) {
     return true;
   } catch (e) { friendMsg(`couldn't send it: ${socialErr(e)}`); return false; }
 }
-function friendMsg(t, ok) { if ($('friends').hidden) { sys(t, ok ? 'sys' : 'err'); return; } const e = $('fr-msg'); e.textContent = t || ''; e.classList.toggle('pf-ok', !!ok); }
-function openFriends() { $('friends').hidden = false; renderFriends(); loadSocial(); $('fr-add')?.focus(); }
-function closeFriends() { $('friends').hidden = true; input.focus(); }
-function renderFriends() {
-  const box = $('fr-body'), keep = $('fr-add')?.value || '', msg = $('fr-msg')?.textContent || '', ok = $('fr-msg')?.classList.contains('pf-ok');
-  const rows = [], sec = (t, n) => rows.push(`<h3 class="legend"><span class="ttl">${t}</span><span class="line"></span><span class="n">${String(n).padStart(2, '0')}</span></h3>`);
-  const row = (led, who, sub, btns, flag = null) => `<div class="frow"><span class="led${led ? ' on blue' : ''}"></span><span class="who2"><span>${esc(who)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}${flagChip(flag)}</span><span class="fbtns">${btns}</span></div>`;
-  const b = (act, label, data, cls = 'black') => `<button class="k ${cls} sm" data-act="${act}" ${Object.entries(data).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ')}>${label}</button>`;
-  const handle = p => String(p.handle || p.id || '').replace('@', '~');
-  const inc = [...S.nkf.incoming.map(r => row(false, r.from_username || r.username || '?', 'nookara', b('fr-acc', 'accept', { id: r.id }, 'orange') + b('fr-dec', 'decline', { id: r.id }))), ...S.far.incoming.map(p => row(false, farName(p), handle(p) + (p.message ? ` · "${p.message}"` : ''), b('far-acc', 'accept', { id: p.id }, 'orange') + b('far-del', 'decline', { id: p.id }), p.flag))];
-  const reqs = (S.dmRequests || []).map(r => row(false, r.username, Number(r.messages) ? `wants to message you (${r.messages} ${Number(r.messages) === 1 ? 'message' : 'messages'})` : 'wants to message you', b('dm', 'read', { u: r.username }) + b('dmr-yes', 'accept', { id: r.id, u: r.username }, 'orange') + b('dmr-no', 'decline', { id: r.id, u: r.username })));
-  if (inc.length) { sec('requests', inc.length); rows.push(...inc); rows.push('<div class="gap"></div>'); }
-  if (reqs.length) { sec('message requests', reqs.length); rows.push(...reqs); rows.push('<div class="gap"></div>'); }
-  const on = st => ['online', 'idle', 'dnd', 'blue'].includes(st);
-  const fr = [...S.nkf.friends.map(f => ({ on: isOnline({ username: f.friend_username }), html: row(isOnline({ username: f.friend_username }), f.friend_username, 'nookara', b('dm', 'msg', { u: f.friend_username }) + b('fr-rm', 'remove', { u: f.friend_username })) })),
-    ...S.far.friends.map(p => ({ on: on(S.farPresence[HC.normId(p.id)]), html: row(on(S.farPresence[HC.normId(p.id)]), farName(p), handle(p), b('dm', 'msg', { u: p.handle || '' }) + b('far-del', 'remove', { id: p.id }) + b('far-block', 'block', { id: p.id }), p.flag) }))].sort((x, y) => y.on - x.on);
-  sec('friends', fr.length);
-  rows.push(...(fr.length ? fr.map(x => x.html) : ['<div class="empty">No friends yet. Add someone above: a Nookara name, or name@homeserver for someone on another Ember homeserver.</div>']));
-  const out = [...S.nkf.outgoing.map(r => row(false, r.to_username || r.username || '?', 'nookara · waiting', b('fr-cancel', 'cancel', { id: r.id }))), ...S.far.outgoing.map(p => row(false, farName(p), handle(p) + ' · waiting', b('far-del', 'cancel', { id: p.id })))];
-  if (out.length) { rows.push('<div class="gap"></div>'); sec('sent', out.length); rows.push(...out); }
-  if (S.far.blocked.length) { rows.push('<div class="gap"></div>'); sec('blocked', S.far.blocked.length); rows.push(...S.far.blocked.map(p => row(false, farName(p), handle(p), b('far-unblock', 'unblock', { id: p.id })))); }
-  box.innerHTML = `<h4 class="boxh"><span>friends</span><b>${S.nkf.friends.length + S.far.friends.length}</b></h4>
-    <form class="fradd" id="fr-form"><input id="fr-add" placeholder="name, or name@homeserver" autocomplete="off" spellcheck="false"><button type="submit" class="k orange sm">add</button></form>
-    <p class="ask-err" id="fr-msg"></p><div class="frlist">${rows.join('')}</div>
-    <div class="ask-actions"><button type="button" class="k grey" data-act="fr-close">close</button></div>`;
-  $('fr-add').value = keep; friendMsg(msg, ok);
-  $('fr-form').onsubmit = async e => { e.preventDefault(); const v = $('fr-add').value.trim(); if (v && await addFriend(v)) $('fr-add').value = ''; };
-}
+function friendMsg(t, ok) { const e = $('fr-msg'); if (!e) { if (t) toast(t, !!ok); return; } e.textContent = t || ''; e.classList.toggle('pf-ok', !!ok); }
+function openFriends() { S.ftab = S.nkf.incoming.length + S.far.incoming.length ? 'pending' : 'online'; go({ kind: 'home' }); loadSocial(); }
+function closeFriends() { /* the friends list is a page now */ }
+function renderFriends() { if (S.view.kind !== 'home') { renderLeft(); return; } const keep = $('fr-add')?.value || '', msg = $('fr-msg')?.textContent || '', ok = $('fr-msg')?.classList.contains('pf-ok'); renderStatus(); renderLog(); renderRight(); renderLeft(); if ($('fr-add')) $('fr-add').value = keep; friendMsg(msg, ok); }
 async function friendAct(a, d) {
   const enc = encodeURIComponent;
   try {
@@ -2214,6 +2221,7 @@ $('keydlg').addEventListener('keydown', e => {
 async function loadEmojis() {
   const lists = await Promise.all([nk('/chat/emojis').catch(() => null), ...[...S.insts.values()].filter(c => c.status === 'open').map(c => api(c, '/emojis').catch(() => null))]);
   for (const d of lists) for (const sv of d?.servers || []) for (const e of sv.emojis || []) if (e.url && !S.emojiUrls[e.eid]) S.emojiUrls[e.eid] = e.url;
+  S.emojiSets = lists.flatMap(d => (d?.servers || []).map(sv => ({ name: String(sv.name || 'server'), icon: /^https:\/\//.test(sv.icon_url || '') ? sv.icon_url : '', emojis: (sv.emojis || []).filter(e => e.url && e.name && e.eid) })));
 }
 
 // ───────────────────────── jump (Ctrl+K) ─────────────────────────
@@ -2282,7 +2290,8 @@ function drawColor() { $('pf-color').parentElement.classList.toggle('none', !pro
 const bioLimit = () => prof.base?.bio_limit || 200;
 function bioCount() { const n = [...$('pf-bio').value].length; $('pf-bio-n').textContent = `${n} / ${bioLimit()}`; }
 async function openProfile() {
-  $('profile').hidden = false; $('prof-user').textContent = S.me || ''; profMsg('loading…');
+  profOpen = true; if ($('sheet').hidden || S.page !== 'profile') openSettings('profile');
+  $('prof-user').textContent = S.me || ''; profMsg('loading…');
   prof.media = {};
   let d;
   try { d = S.demo ? { account: { username: S.me, display_name: 'Dipish' }, profile: { bio: 'I make hammi.ca and its games.', pronouns: '', website: 'https://hammi.ca', color: '#ff5a1f', name_font: { name: 'Space Mono' }, name_effect: 'shimmer' }, pro: true } : await nk('/account/me'); }
@@ -2299,10 +2308,10 @@ async function openProfile() {
   prof.lookBase = { name_font: fn || null, name_effect: p.name_effect || null, color_gradient: p.color_gradient && !p.color_gradient.locked ? { angle: p.color_gradient.angle ?? 90, stops: [...p.color_gradient.stops] } : null };
   prof.look = JSON.parse(JSON.stringify(prof.lookBase));
   prof.video = p.video_bg || null; prof.videoBusy = false;
-  drawPics(); drawStatus(); drawColor(); bioCount(); drawLook(); profMsg('');
+  drawPics(); drawStatus(); drawColor(); bioCount(); drawLook(); profMsg(''); drawProfPreview();
   $('pf-name').focus();
 }
-function closeProfile() { Object.values(prof.media).forEach(m => m?.preview && URL.revokeObjectURL(m.preview)); prof.media = {}; $('profile').hidden = true; }
+function closeProfile() { Object.values(prof.media).forEach(m => m?.preview && URL.revokeObjectURL(m.preview)); prof.media = {}; profOpen = false; toggleSettings(false); }
 async function saveProfile() {
   const name = $('pf-name').value.trim(), bio = $('pf-bio').value, web = $('pf-web').value.trim();
   if ([...bio].length > bioLimit()) { profMsg(`Your bio can be at most ${bioLimit()} characters.`); return; }
@@ -2328,13 +2337,13 @@ async function saveProfile() {
       if (prof.status !== (S.myStatus || 'online')) { S.home.ws?.readyState === 1 && S.home.ws.send(JSON.stringify({ type: 'set_status', status: prof.status, persist: true })); S.myStatus = prof.status; }
     } else { S.myStatus = prof.status; S.myCustom = $('pf-custom').value.trim(); }
     profMsg(S.demo ? 'Demo mode: nothing was saved.' : 'Saved.', true);
-    if (!S.demo) setTimeout(() => { if (!$('profile').hidden) openProfile(); }, 600);
+    if (!S.demo) setTimeout(() => { if (!$('sheet').hidden && S.page === 'profile') openProfile(); }, 600);
   } catch (e) { profMsg("Couldn't save: " + (PROF_ERR[e.message] || e.message)); }
   finally { $('pf-save').disabled = false; renderStatus(); }
 }
 $('prof-form').addEventListener('submit', e => { e.preventDefault(); saveProfile(); });
 $('pf-close').addEventListener('click', closeProfile);
-$('profile').addEventListener('click', e => { if (e.target.id === 'profile') closeProfile(); });
+$('prof-form').addEventListener('input', () => setTimeout(drawProfPreview)); $('prof-form').addEventListener('click', () => setTimeout(drawProfPreview));
 $('profile').addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); closeProfile(); } });
 $('pf-signout').addEventListener('click', () => ask({ title: 'account', tag: S.me, text: `Signed in as ${S.me}. Sign out?`, input: false, ok: 'sign out' }).then(y => { if (y) { closeProfile(); signOut(); } }));
 $('pf-status').addEventListener('click', e => { const b = e.target.closest('[data-st]'); if (b) { prof.status = b.dataset.st; drawStatus(); } });
@@ -2665,15 +2674,12 @@ input.addEventListener('paste', e => { const f = [...(e.clipboardData?.files || 
 }
 // GIF search (Klipy, through Nookara)
 const gif = { q: null, page: 1, more: false, busy: false, timer: 0, list: [] };
-function openGifs() {
-  if (S.view.kind === 'home') { sys('pick a channel or DM first, then add a GIF', 'err'); return; }
-  $('gifs').hidden = false; $('gif-input').value = ''; $('gif-input').focus(); searchGifs('');
-}
-function closeGifs() { $('gifs').hidden = true; input.focus(); }
+function openGifs() { if (!$('gifs').hidden && P.tab === 'gif' && P.mode === 'compose') { closePop(); return; } openPop('gif'); }
+function closeGifs() { closePop(); input.focus(); }
 async function searchGifs(q, next = false) {
   if (gif.busy && next) return;
   const page = next ? gif.page + 1 : 1;
-  gif.busy = true; gif.q = q;
+  gif.busy = true; gif.q = q; $('gif-tiles').hidden = true;
   const note = $('gif-note');
   if (S.demo) { $('gif-grid').innerHTML = ''; note.textContent = 'GIF search needs a real sign-in.'; gif.busy = false; return; }
   if (!next) note.textContent = 'loading…';
@@ -2690,7 +2696,7 @@ async function searchGifs(q, next = false) {
   } finally { gif.busy = false; }
 }
 $('btn-gif').addEventListener('click', openGifs);
-$('gif-input').addEventListener('input', e => { clearTimeout(gif.timer); const q = e.target.value.trim(); gif.timer = setTimeout(() => searchGifs(q), 300); });
+$('gif-input').addEventListener('input', e => { clearTimeout(gif.timer); const q = e.target.value.trim(); if (!q) { gif.q = null; drawTiles(); return; } gif.timer = setTimeout(() => searchGifs(q), 300); });
 $('gif-input').addEventListener('keydown', e => { if (e.key === 'Escape') closeGifs(); });
 $('gif-grid').addEventListener('scroll', e => { const el = e.currentTarget; if (gif.more && el.scrollHeight - el.scrollTop - el.clientHeight < 200) searchGifs(gif.q, true); });
 $('gif-grid').addEventListener('click', e => {
@@ -2775,7 +2781,19 @@ document.addEventListener('click', e => {
   else if (a === 'e2ee-link') unlockWith('link');
   else if (a === 'e2ee-setup') unlockWith('setup');
   else if (a === 'e2ee-close') closeKeys();
-  else if (a === 'react') { const id = b.dataset.id; ask({ title: 'react', tag: 'emoji', text: 'React with which emoji?', value: '👍', ok: 'react' }).then(em => { if (em) react(id, em); }); }
+  else if (a === 'react') openPop('emoji', 'react', b, b.dataset.id);
+  else if (a === 'qreact') { useEmo(b.dataset.e); react(b.dataset.id, b.dataset.e); }
+  else if (a === 'home') go({ kind: 'home' });
+  else if (a === 'discover') { go({ kind: 'discover' }); if (!S.disc.d) loadDiscover(S.disc.q); }
+  else if (a === 'jump') openJump();
+  else if (a === 'ftab') { S.ftab = b.dataset.t; renderStatus(); renderLog(); if (S.ftab === 'add') $('fr-add')?.focus(); }
+  else if (a === 'djoin') joinListed(S.disc.idx?.[Number(b.dataset.i)]);
+  else if (a === 'dmcard') { const u = b.dataset.u; openCard(S.dms.find(d => d.username === u) || { username: u }, { dmView: true }); }
+  else if (a === 'openkeys') { if (S.demo) toast('DM keys need a real sign-in', false); else openKeys(); }
+  else if (a === 'setout') { toggleSettings(false); if (S.demo) location.search = ''; else signOut(); }
+  else if (a === 'setclose') toggleSettings(false);
+  else if (a === 'install') { if (installEvt) { installEvt.prompt(); installEvt.userChoice.finally(() => { installEvt = null; drawInstall(); }); } }
+  else if (a === 'pins') pinsCmd();
 });
 // remember the last channel per server
 addEventListener('beforeunload', () => { const v = S.view; if (v.kind === 'channel') store.set('hammichat_lastch:' + skey(v.origin, v.sid), v.cid); });
@@ -2835,11 +2853,35 @@ function applySettings() {
   store.set('hammichat_settings', SET);
 }
 function toggleSettings(open = $('sheet').hidden) {
+  if (!open) profOpen = false; else if (!$('sheet').hidden === open) return;
   $('sheet').hidden = !open; $('btn-settings').classList.toggle('on', open); $('set-led').classList.toggle('on', open); $('btn-settings').setAttribute('aria-expanded', open);
 }
-$('btn-settings').addEventListener('click', () => toggleSettings());
+$('btn-settings').addEventListener('click', () => ($('sheet').hidden ? openSettings(S.page === 'profile' ? 'account' : S.page) : toggleSettings(false)));
+$('setnav').addEventListener('click', e => { const b = e.target.closest('[data-page]'); if (b) showPage(b.dataset.page); });
+$('set-q').addEventListener('input', e => { const q = e.target.value.trim().toLowerCase(); document.querySelectorAll('#setnav > [data-page]').forEach(b => { b.hidden = !!q && !b.textContent.toLowerCase().includes(q) && !document.querySelector(`#sheet .spage[data-p="${b.dataset.page}"]`)?.textContent.toLowerCase().includes(q); }); });
+// the GIF / emoji popover
+$('btn-emo').addEventListener('click', e => { if (!$('gifs').hidden && P.tab === 'emoji' && P.mode === 'compose') { closePop(); return; } openPop('emoji'); });
+$('pop-tabs').addEventListener('click', e => { const b = e.target.closest('[data-ptab]'); if (b) showTab(b.dataset.ptab); });
+$('gif-tiles').addEventListener('click', e => { const b = e.target.closest('[data-gtile]'); if (!b) return; const q = b.dataset.gtile === 'trending' ? '' : b.dataset.gtile; $('gif-input').value = q; searchGifs(q); });
+$('emo-input').addEventListener('input', e => { P.q = e.target.value; drawEmoji(); });
+$('emo-cats').addEventListener('click', e => { const b = e.target.closest('[data-ecat]'); if (!b) return; P.q = ''; $('emo-input').value = ''; drawEmoji(); const h = document.getElementById('ec-' + b.dataset.ecat.replace(/\W/g, '_')); if (h) $('emo-grid').scrollTop = h.offsetTop - $('emo-grid').offsetTop; });
+$('emo-grid').addEventListener('click', e => { const b = e.target.closest('[data-emo]'); if (b) pickEmoji(b.dataset.emo); });
+$('emo-grid').addEventListener('mouseover', e => { const b = e.target.closest('[data-emo]'); if (b) $('emo-foot').innerHTML = `<span class="big">${b.innerHTML}</span><b>:${esc(b.dataset.n.replace(/ /g, '_'))}:</b>`; });
+$('gifs').addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); closePop(); input.focus(); } if (e.key === 'Enter' && e.target.id === 'emo-input') { const b = $('emo-grid').querySelector('[data-emo]'); if (b) { e.preventDefault(); pickEmoji(b.dataset.emo); } } });
+document.addEventListener('pointerdown', e => { if (!$('gifs').hidden && !e.target.closest('#gifs, #btn-gif, #btn-emo, [data-act="react"]')) closePop(); });
+// header search, friends search and add, directory search
+$('hsearch').addEventListener('submit', e => { e.preventDefault(); const q = $('hs-input').value.trim(); if (q) searchCmd(q); });
+document.addEventListener('submit', e => {
+  if (e.target.id === 'fr-form') { e.preventDefault(); const v = $('fr-add').value.trim(); if (v) addFriend(v).then(ok => { if (ok && $('fr-add')) $('fr-add').value = ''; }); }
+  if (e.target.id === 'disc-form') { e.preventDefault(); loadDiscover($('disc-q').value.trim()); }
+});
+let discT = 0;
+document.addEventListener('input', e => {
+  if (e.target.id === 'fr-q') { const q = e.target.value.trim().toLowerCase(); document.querySelectorAll('.frow2').forEach(r => { r.hidden = !!q && !r.dataset.name.includes(q); }); }
+  if (e.target.id === 'disc-q') { S.disc.q = e.target.value; renderLog(); clearTimeout(discT); discT = setTimeout(() => loadDiscover(S.disc.q.trim()), 500); }
+});
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('sheet').hidden) toggleSettings(false); });
-document.addEventListener('pointerdown', e => { if (!$('sheet').hidden && !e.target.closest('#sheet, #btn-settings')) toggleSettings(false); });
+
 $('sheet').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const grp = b.closest('[data-set]');
@@ -2848,6 +2890,8 @@ $('sheet').addEventListener('click', async e => {
     SET[b.dataset.tog] = !SET[b.dataset.tog];
     if (b.dataset.tog === 'notify' && SET.notify && 'Notification' in window && Notification.permission !== 'granted') { const p = await Notification.requestPermission().catch(() => 'denied'); if (p !== 'granted') { SET.notify = false; sys('Notifications are blocked in this browser.', 'err'); } }
   }
+  if (b.dataset.tog === 'push') { drawPushNote(SET.push ? 'turning on…' : ''); setPush(SET.push).then(() => drawPushNote(), x => { SET.push = false; applySettings(); drawPushNote(`Couldn't turn it on: ${x.message}`); }); }
+  if (b.dataset.page) showPage(b.dataset.page);
   applySettings(); renderStatus(); if (['ts', 'compact', 'prev'].includes(b.dataset.tog)) renderLog();
 });
 $('fs').addEventListener('input', e => { SET.fs = +e.target.value; applySettings(); });
@@ -2868,7 +2912,8 @@ applySettings();
 // notifications for mentions and DMs while the tab is in the background
 function notify(title, body) {
   if (!SET.notify || !document.hidden || !('Notification' in window) || Notification.permission !== 'granted') return;
-  try { new Notification(title, { body: String(body || '').slice(0, 140), tag: 'hammi-chat' }); } catch { /* fine */ }
+  const o = { body: String(body || '').slice(0, 140), tag: 'hammi-chat', icon: 'icon.png' };
+  swReady.then(r => (r ? r.showNotification(title, o) : new Notification(title, o))).catch(() => {});
 }
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
@@ -2959,9 +3004,9 @@ function demoApi(c, path) {
   const D = demoData();
   if (path === '/servers') return { servers: D.servers };
   let m = /^\/servers\/([^/]+)$/.exec(path);
-  if (m) return { server: D.servers.find(s => s.sid === m[1]), categories: ['Voice'], channels: D.channels[m[1]] || [] };
+  if (m) return { server: D.servers.find(s => s.sid === m[1]), categories: ['Text channels', 'Voice'], channels: D.channels[m[1]] || [], roles: [{ rid: 'r1', name: 'founders', hoist: true, color: '#ff5a1f', position: 3 }, { rid: 'r2', name: 'crew', hoist: true, color: '#3c9eff', position: 2 }] };
   m = /^\/servers\/([^/]+)\/members$/.exec(path);
-  if (m) return { members: [{ username: 'Dipish', owner: true, online: true }, { username: 'nova', moderator: true, online: true }, { username: 'pixelfox', online: true }, { username: 'starbyte', online: true }, { username: 'helperbot', bot: true, online: true }, { username: 'mothwing', online: false }, { username: 'quietcomet', online: false }, { username: 'lumen', online: false }] };
+  if (m) return { members: [{ username: 'Dipish', owner: true, online: true, roles: ['r1'] }, { username: 'nova', moderator: true, online: true, roles: ['r2'] }, { username: 'pixelfox', online: true }, { username: 'starbyte', online: true }, { username: 'helperbot', bot: true, online: true }, { username: 'mothwing', online: false }, { username: 'quietcomet', online: false }, { username: 'lumen', online: false }] };
   if (/\/posts/.test(path)) return { posts: [], more: false };
   m = /^\/channels\/([^/?]+)\/messages/.exec(path);
   if (m && m[1] === 'farchan') return { messages: [
@@ -3063,12 +3108,265 @@ function startDemo() {
   S.nkf = { friends: [{ friend_username: 'nova' }, { friend_username: 'mothwing' }], incoming: [{ id: 1, from_username: 'lumen' }], outgoing: [] };
   S.far = { friends: [{ id: 'l:4@chat.camp.example', handle: 'robin@chat.camp.example', display_name: 'Robin' }], incoming: [{ id: 'l:9@sketchy.example', handle: 'freegems@sketchy.example', display_name: 'FREE GEMS', message: 'click my link', flag: { type: 'scam', label: 'Potential scammer', domain: 'nookara.cc' } }], outgoing: [], blocked: [] };
   S.unread['d|pixelfox'] = true;
+  S.presence.nova = { status: 'online', activity: { name: 'Orbit Climb' } };
   loadServers(c).then(() => {
     go({ kind: 'channel', origin: DEMO_ORIGIN, sid: 'hc', cid: 'general' }, { save: false });
     setTimeout(() => setTyping(`c|${DEMO_ORIGIN}|general`, 'nova', true), 600);
     sys('Demo mode: nothing you type leaves this page. Sign in with Nookara for the real thing.');
   });
 }
+
+
+// ───────────────────────── 0.10: home, friends page, discover, pickers, settings pages, ping, app install, push ─────────────────────────
+Object.assign(DY_ICONS, {
+  smile: '<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01M15 9h.01"/>',
+  'smile-plus': '<path d="M22 11v1a10 10 0 1 1-9-10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01M15 9h.01"/><path d="M16 5h6M19 2v6"/>',
+  reply: '<path d="m9 17-5-5 5-5"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/>',
+  compass: '<circle cx="12" cy="12" r="10"/><path d="m16.24 7.76-2.12 6.36-6.36 2.12 2.12-6.36z"/>',
+  'more-vertical': '<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>',
+  leaf: '<path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>',
+  apple: '<path d="M12 20.94c1.5 0 2.75 1.06 4 1.06 3 0 6-8 6-12.22A4.91 4.91 0 0 0 17 5c-2.22 0-4 1.44-5 2-1-.56-2.78-2-5-2a4.9 4.9 0 0 0-5 4.78C2 14 5 22 8 22c1.25 0 2.5-1.06 4-1.06Z"/><path d="M10 2c1 .5 2 2 2 5"/>',
+  check2: '<path d="M20 6 9 17l-5-5"/>',
+});
+const ic = (n, s = 16) => DynUI.icon(n, s);
+const todayStamp = t => { const d = new Date(toMs(t)), now = new Date(), y = new Date(now - 86400000); const hm = hhmm(t); if (d.toDateString() === now.toDateString()) return `today ${hm}`; if (d.toDateString() === y.toDateString()) return `yesterday ${hm}`; return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getFullYear()).slice(2)} ${hm}`; };
+const isPlace = k => ['home', 'discover'].includes(S.view.kind);
+
+// ── the rail: unread DMs under the home key, as the sender's picture ──
+function railDms() {
+  const out = [];
+  for (const d of S.dms) { const vk = `d|${d.username.toLowerCase()}`; if (S.unread[vk] && vkeyOf(S.view) !== vk) out.push(`<div class="pad"><button class="k black img dmk" data-act="dm" data-u="${esc(d.username)}" title="${esc(d.username)}">${avHtml(d, d.username)}<span class="men">${Number(d.unread) > 1 ? d.unread : '●'}</span></button></div>`); }
+  for (const dm of S.sdms) { const vk = `c|${dm.host_origin}|${dm.channel}`; if ((dm.unread || S.unread[vk]) && vkeyOf(S.view) !== vk) { const other = dm.group ? null : (dm.members || []).find(m => HC.normId(m.id) !== HC.myStable()); out.push(`<div class="pad"><button class="k black img dmk" data-act="sdm" data-id="${esc(dm.id)}" title="${esc(dmTitle(dm))}">${avHtml(other, dmTitle(dm))}<span class="men">${dm.mention ? '@' : Number(dm.unread) > 1 ? dm.unread : '●'}</span></button></div>`); } }
+  return out.slice(0, 8).join('');
+}
+// the channel pane when no server is open: friends, discover, and the DMs
+function homeSide() {
+  const v = S.view, reqN = S.nkf.incoming.length + S.far.incoming.length + (S.dmRequests || []).length;
+  const out = [`<button class="findc" data-act="jump">find or start a conversation</button>`];
+  out.push(`<button class="row big ${v.kind === 'home' ? 'on' : ''}" data-act="home">${ic('users', 18)}<span class="nm">friends</span>${reqN ? `<span class="cnt">${reqN}</span>` : ''}</button>`);
+  out.push(`<button class="row big ${v.kind === 'discover' ? 'on' : ''}" data-act="discover">${ic('compass', 18)}<span class="nm">discover</span></button>`);
+  out.push('<div class="gap"></div>');
+  return out.join('');
+}
+function discoverSide() {
+  return `<h3 class="shead"><span class="ttl">discover</span><span class="n">ember servers</span></h3><button class="row big on" data-act="discover">${ic('globe', 18)}<span class="nm">servers</span></button><button class="row big" data-act="home">${ic('users', 18)}<span class="nm">friends</span></button>`;
+}
+
+// ── home: the friends page ──
+S.ftab = 'online';
+function friendRows() {
+  const handle = p => String(p.handle || p.id || '').replace('@', '~');
+  const on = st => ['online', 'idle', 'dnd', 'blue'].includes(st);
+  const I = (act, icon, title, data, cls = '') => `<button class="fib ${cls}" data-act="${act}" title="${title}" ${Object.entries(data).map(([k, x]) => `data-${k}="${esc(x)}"`).join(' ')}>${ic(icon, 18)}</button>`;
+  const fr = [...S.nkf.friends.map(f => { const u = f.friend_username, p = presenceOf(u) || {}; return { name: u, on: isOnline({ username: u }), sub: isOnline({ username: u }) ? (p.custom_status || p.activity?.name || ({ idle: 'idle', dnd: 'do not disturb' })[p.status] || 'online') : 'offline', av: avHtml({ username: u }, u), btns: I('dm', 'message-circle', 'Message', { u }) + I('fr-rm', 'x', 'Remove friend', { u }, 'warn') }; }),
+    ...S.far.friends.map(p => { const o = on(S.farPresence[HC.normId(p.id)]); return { name: farName(p), on: o, sub: `${o ? 'online' : 'offline'} · ${handle(p)}`, av: avHtml(p, farName(p)), flag: p.flag, btns: I('dm', 'message-circle', 'Message', { u: p.handle || '' }) + I('far-block', 'shield', 'Block', { id: p.id }) + I('far-del', 'x', 'Remove friend', { id: p.id }, 'warn') }; })].sort((x, y) => y.on - x.on || x.name.localeCompare(y.name));
+  const pend = [...S.nkf.incoming.map(r => { const u = r.from_username || r.username || '?'; return { name: u, sub: 'incoming friend request', av: avHtml({ username: u }, u), btns: I('fr-acc', 'check2', 'Accept', { id: r.id }, 'ok') + I('fr-dec', 'x', 'Decline', { id: r.id }, 'warn') }; }),
+    ...S.far.incoming.map(p => ({ name: farName(p), sub: `incoming · ${handle(p)}${p.message ? ` · "${p.message}"` : ''}`, av: avHtml(p, farName(p)), flag: p.flag, btns: I('far-acc', 'check2', 'Accept', { id: p.id }, 'ok') + I('far-del', 'x', 'Decline', { id: p.id }, 'warn') })),
+    ...(S.dmRequests || []).map(r => ({ name: r.username, sub: Number(r.messages) ? `wants to message you (${r.messages})` : 'wants to message you', av: avHtml({ username: r.username }, r.username), btns: I('dm', 'message-circle', 'Read', { u: r.username }) + I('dmr-yes', 'check2', 'Accept', { id: r.id, u: r.username }, 'ok') + I('dmr-no', 'x', 'Decline', { id: r.id, u: r.username }, 'warn') })),
+    ...S.nkf.outgoing.map(r => { const u = r.to_username || r.username || '?'; return { name: u, sub: 'outgoing friend request', av: avHtml({ username: u }, u), btns: I('fr-cancel', 'x', 'Cancel', { id: r.id }, 'warn') }; }),
+    ...S.far.outgoing.map(p => ({ name: farName(p), sub: `outgoing · ${handle(p)}`, av: avHtml(p, farName(p)), btns: I('far-del', 'x', 'Cancel', { id: p.id }, 'warn') }))];
+  const blocked = S.far.blocked.map(p => ({ name: farName(p), sub: handle(p), av: avHtml(p, farName(p)), btns: I('far-unblock', 'unlock', 'Unblock', { id: p.id }) }));
+  return { fr, pend, blocked };
+}
+function homeTabs() {
+  const { pend, blocked } = friendRows();
+  const t = (k, label, n) => `<button class="htab${S.ftab === k ? ' on' : ''}" data-act="ftab" data-t="${k}">${label}${n ? `<span class="cnt">${n}</span>` : ''}</button>`;
+  return `<span class="dhsep"></span>${t('online', 'online')}${t('all', 'all')}${t('pending', 'pending', pend.filter(x => /incoming|wants/.test(x.sub)).length)}${blocked.length ? t('blocked', 'blocked') : ''}<button class="htab add${S.ftab === 'add' ? ' on' : ''}" data-act="ftab" data-t="add">add friend</button>`;
+}
+function homePageHtml() {
+  if (S.ftab === 'add') return `<div class="fpage"><h2 class="fh">add friend</h2><p class="fsub">Add someone by their Nookara name, or name@homeserver for someone on another Ember homeserver.</p><form class="fadd" id="fr-form"><input id="fr-add" data-key="fr-add" placeholder="name, or name@homeserver" autocomplete="off" spellcheck="false"><button type="submit" class="k orange">send request</button></form><p class="ask-err" id="fr-msg"></p></div>`;
+  const { fr, pend, blocked } = friendRows();
+  const list = S.ftab === 'online' ? fr.filter(x => x.on) : S.ftab === 'all' ? fr : S.ftab === 'pending' ? pend : blocked;
+  const label = { online: 'online', all: 'all friends', pending: 'pending', blocked: 'blocked' }[S.ftab];
+  const empty = { online: "No one's around to play with right now.", all: 'No friends yet. Press ADD FRIEND to find someone.', pending: 'No pending requests.', blocked: 'No one is blocked.' }[S.ftab];
+  return `<div class="fpage"><label class="psearch big">${ic('search', 15)}<input id="fr-q" placeholder="search" autocomplete="off"></label><p class="ask-err" id="fr-msg"></p>
+    <h4 class="fcount">${label} — ${list.length}</h4>
+    ${list.length ? list.map(x => `<div class="frow2" data-name="${esc(x.name.toLowerCase())}"><span class="fav">${x.av}${x.on ? '<span class="led on dot"></span>' : ''}</span><span class="who2"><b>${esc(x.name)}</b>${flagChip(x.flag)}<small>${esc(x.sub)}</small></span><span class="fbtns">${x.btns}</span></div>`).join('') : `<div class="fempty">${DynUI.icon('users', 40)}<p>${empty}</p></div>`}</div>`;
+}
+function activeNow() {
+  const live = S.nkf.friends.map(f => f.friend_username).filter(u => isOnline({ username: u })).map(u => ({ u, p: presenceOf(u) || {} })).filter(x => x.p.activity?.name || x.p.custom_status);
+  return `<h3 class="anh">active now</h3>${live.length ? live.map(({ u, p }) => `<div class="anc">${avHtml({ username: u }, u, 'sm')}<span><b>${esc(u)}</b><small>${esc(p.activity?.name || p.custom_status)}</small></span></div>`).join('') : '<div class="anc quiet"><b>It\'s quiet for now…</b><small>When a friend starts an activity, like playing a game or listening to music, it shows here.</small></div>'}`;
+}
+
+// ── DMs: the other person's profile beside the conversation ──
+const dmCard = new Map();
+function dmPanel(name, who) {
+  const k = String(name || '').toLowerCase();
+  let p = dmCard.get(k);
+  if (!p && !S.demo && name && !name.includes('@')) { dmCard.set(k, { loading: true }); nk(`/account/lookup/${encodeURIComponent(name)}`).then(d => { dmCard.set(k, d || {}); renderRight(); }, () => dmCard.set(k, {})); p = { loading: true }; }
+  if (S.demo && !p) { p = demoProfile(name); dmCard.set(k, p); }
+  p ||= {};
+  const big = p.display_name || who?.display_name || name;
+  const color = /^#[0-9a-f]{6}$/i.test(p.color || '') ? p.color : '';
+  const banner = absUrl(p.banner_url || p.banner || '');
+  const since = p.created_at ? new Date(toMs(p.created_at)).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
+  const look = p.private ? null : lookOf(hasLook(p) ? p : null);
+  return `<div class="dmp"><div class="dmpban"${color ? ` style="background:${color}"` : ''}>${banner ? `<img src="${esc(banner)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}</div>
+    <div class="dmpav">${avHtml({ ...(who || {}), pfp_url: p.pfp_url || p.pfp }, big)}<span class="led dot${isOnline({ username: name }) || ['online', 'idle', 'dnd', 'blue'].includes(S.farPresence[HC.normId(who?.id || '')]) ? ' on' : ''}"></span></div>
+    <div class="dmpb"><div class="dmpn">${nameHtml(null, big, color, look)}</div><div class="dmph">${esc(String(who?.handle || name).replace('@', '~'))}${p.pronouns ? ` · ${esc(p.pronouns)}` : ''}</div>
+    ${p.bio ? `<h5>about me</h5><div class="dmpbio">${fmt(String(p.bio).slice(0, 600), [], null)}</div>` : ''}
+    ${since ? `<h5>on nookara since</h5><div>${esc(since)}</div>` : ''}${p.loading ? '<div class="empty">loading…</div>' : ''}
+    <button class="k black kb" data-act="dmcard" data-u="${esc(name)}">view full profile</button></div></div>`;
+}
+
+// ── discover: Nookara's server directory ──
+S.disc = { q: '', d: null, err: false, busy: false };
+async function loadDiscover(q = '') {
+  S.disc.q = q; S.disc.busy = true; S.disc.err = false;
+  if (S.demo) { S.disc.d = { groups: [{ domain: 'nookara.cc', name: 'Nookara', communities: [{ name: 'hammi.ca hangout', description: 'Games, Pixel Wall and everything hammi.ca.', member_count: 128, tags: ['games', 'art'], address: 'hammi@nookara.cc' }, { name: 'Loopsprout jams', description: 'Share loops you made in Loopsprout.', member_count: 64, tags: ['music'] }, { name: 'Pixel artists', description: 'Sprites, tiles and palettes.', member_count: 412, tags: ['art'] }, { name: 'Ember dev', description: 'Building bots, plugins and clients for Ember.', member_count: 230, tags: ['code'] }] }, { domain: 'chat.camp.example', name: 'Camp', communities: [{ name: 'Campfire', description: 'A small homeserver for friends.', member_count: 12 }] }] }; S.disc.busy = false; renderLog(); return; }
+  const get = path => fetch(NOOKARA + path).then(r => (r.ok ? r.json() : Promise.reject(new Error(r.status))));
+  try {
+    let d = await get(`/bonfire/directory?group=homeserver&q=${encodeURIComponent(q)}&page=1`).catch(() => null);
+    const grouped = Array.isArray(d) ? d : Array.isArray(d?.groups) ? d.groups : null;
+    if (grouped) S.disc.d = { groups: grouped.filter(g => g?.homeserver && Array.isArray(g.communities)).map(g => ({ domain: String(g.homeserver.domain || ''), name: String(g.homeserver.name || g.homeserver.domain || ''), url: g.homeserver.url, icon_url: g.homeserver.icon_url, communities: g.communities.map(c => ({ ...c, url: c.url || g.homeserver.url })) })) };
+    else {
+      d = await get(`/bonfire/directory?q=${encodeURIComponent(q)}&page=1`);
+      const by = new Map();
+      for (const r of d?.results || []) { const h = hostOf(r.url || ''); if (!by.has(h)) by.set(h, { domain: h, name: h, communities: [] }); by.get(h).communities.push(r); }
+      S.disc.d = { groups: [...by.values()] };
+    }
+  } catch { S.disc.err = true; }
+  S.disc.busy = false; if (S.view.kind === 'discover') renderLog();
+}
+function discoverHtml() {
+  const D = S.disc, img = u => /^https:\/\//i.test(u || '');
+  let hue = s => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.codePointAt(0)) >>> 0; return h % 4; };
+  const groups = (D.d?.groups || []).map(g => ({ ...g, communities: g.communities.filter(c => !D.q || `${c.name} ${c.description} ${(c.tags || []).join(' ')}`.toLowerCase().includes(D.q.toLowerCase())) })).filter(g => g.communities.length);
+  let i = 0;
+  const cards = groups.map(g => `<section class="dsec"><h4 class="fcount">${esc(g.name)}${g.name !== g.domain ? ` · ${esc(g.domain)}` : ''} — ${g.communities.length}</h4><div class="dgrid">${g.communities.map(c => { const n = i++; S.disc.idx ||= []; S.disc.idx[n] = c; return `<div class="dcard"><div class="dban t${hue(c.name)}">${img(c.banner_url) ? `<img src="${esc(c.banner_url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<span class="dico">${img(c.icon_url) ? `<img src="${esc(c.icon_url)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<i>${esc(initials(c.name))}</i></span></div><div class="dbody"><b>${esc(c.name)}</b><p>${esc(String(c.description || '').slice(0, 180))}</p>${(c.tags || []).length ? `<div class="dtags">${c.tags.slice(0, 4).map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}<div class="dfoot"><span><span class="led on"></span>${Number(c.member_count) || 0} members</span><button class="k orange sm" data-act="djoin" data-i="${n}">${c.join_policy === 'request' ? 'ask to join' : 'join'}</button></div></div></div>`; }).join('')}</div></section>`).join('');
+  return `<div class="dpage"><div class="dhero"><svg class="dh-h" viewBox="0 0 100 100" aria-hidden="true"><rect x="20" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width=".6"/><rect x="64" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width=".6"/><circle cx="50" cy="50" r="9" fill="none" stroke="currentColor" stroke-width=".6"/></svg><span class="dk">directory · ember</span><h1>find your server<br>on ember</h1><p>Servers that list themselves on Nookara, grouped by the homeserver they live on.</p>
+    <form class="dsearch" id="disc-form"><label class="psearch big">${ic('search', 15)}<input id="disc-q" data-key="disc-q" placeholder="search servers" value="${esc(D.q)}" autocomplete="off"></label><button type="button" class="k grey" data-act="add">join by address or invite</button></form></div>
+    ${D.busy && !D.d ? '<div class="fempty"><p>loading the directory…</p></div>' : D.err ? '<div class="fempty"><p>Couldn\'t load the directory. Try again in a bit.</p></div>' : groups.length ? cards : '<div class="fempty"><p>No servers match that.</p></div>'}</div>`;
+}
+async function joinListed(c) {
+  if (!c) return;
+  if (c.invite_url) { joinInvite(c.invite_url); return; }
+  if (c.address && !c.url) { command('/add ' + c.address); return; }
+  const origin = (() => { try { return new URL(c.url).origin; } catch { return ''; } })();
+  if (!origin) { toast("that listing doesn't say where the server is", false); return; }
+  if (S.demo) { toast('joining needs a real sign-in', false); return; }
+  await addServer(origin);
+}
+
+// ── emoji ──
+const EMO_RECENT = 'hammichat_emoji_recent';
+const recentEmo = () => store.get(EMO_RECENT, ['👍', '❤️', '😂', '👀', '🔥', '✨', '🎉', '😭']);
+const useEmo = e => store.set(EMO_RECENT, [e, ...recentEmo().filter(x => x !== e)].slice(0, 24));
+const P = { mode: 'compose', tab: 'gif', id: null, q: '' };
+function emoSections() {
+  const secs = [{ key: 'recent', name: 'frequently used', icon: 'clock', list: recentEmo().map(c => [c, (window.EMOJI_NAMES || {})[c] || '']) }];
+  if (P.mode === 'compose') for (const set of S.emojiSets || []) if (set.emojis.length) secs.push({ key: 'srv:' + set.name, name: set.name, icon: null, img: set.icon, list: set.emojis.map(e => [`<:${e.name}:${e.eid}>`, e.name, e.url]) });
+  for (const [key, name, icon, list] of window.EMOJI || []) secs.push({ key, name, icon, list });
+  return secs;
+}
+function drawEmoji() {
+  const q = P.q.toLowerCase().trim(), secs = emoSections();
+  $('emo-cats').innerHTML = secs.map(s => `<button type="button" data-ecat="${esc(s.key)}" title="${esc(s.name)}">${s.img ? `<img src="${esc(s.img)}" alt="" referrerpolicy="no-referrer">` : s.icon ? ic(s.icon, 18) : `<i>${esc(initials(s.name))}</i>`}</button>`).join('');
+  const cell = ([c, n, url]) => `<button type="button" class="emo" data-emo="${esc(c)}" data-n="${esc(n || '')}" title=":${esc((n || '').replace(/ /g, '_'))}:">${url ? `<img src="${esc(url)}" alt="${esc(n)}" loading="lazy" referrerpolicy="no-referrer">` : c}</button>`;
+  if (q) { const hits = secs.slice(1).flatMap(s => s.list).filter(x => (x[1] || '').toLowerCase().includes(q)).slice(0, 160); $('emo-grid').innerHTML = hits.length ? `<div class="egrid">${hits.map(cell).join('')}</div>` : '<div class="fempty"><p>No emoji match that.</p></div>'; return; }
+  $('emo-grid').innerHTML = secs.map(s => `<h6 id="ec-${esc(s.key.replace(/\W/g, '_'))}">${esc(s.name)}</h6><div class="egrid">${s.list.map(cell).join('')}</div>`).join('');
+}
+function openPop(tab, mode = 'compose', anchor = null, id = null) {
+  if (mode === 'compose' && isPlace()) { toast('open a channel or DM first', false); return; }
+  P.mode = mode; P.tab = tab; P.id = id; P.q = '';
+  const pop = $('gifs'); pop.hidden = false; pop.classList.toggle('react', mode === 'react');
+  pop.style.left = pop.style.top = pop.style.right = pop.style.bottom = '';
+  if (anchor && !matchMedia('(max-width: 820px)').matches) { const r = anchor.getBoundingClientRect(), w = pop.offsetWidth, h = pop.offsetHeight; pop.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.right - w)) + 'px'; pop.style.top = Math.max(8, Math.min(innerHeight - h - 8, r.bottom + 6)) + 'px'; }
+  showTab(tab);
+}
+function showTab(tab) {
+  P.tab = tab;
+  $('pp-gif').hidden = tab !== 'gif'; $('pp-emoji').hidden = tab !== 'emoji';
+  $('pop-tabs').querySelectorAll('[data-ptab]').forEach(b => b.classList.toggle('on', b.dataset.ptab === tab));
+  $('pop-src').textContent = tab === 'gif' ? 'klipy' : P.mode === 'react' ? 'react' : 'emoji';
+  if (tab === 'gif') { $('gif-input').value = ''; drawTiles(); $('gif-input').focus(); }
+  else { $('emo-input').value = ''; drawEmoji(); $('emo-foot').innerHTML = ''; $('emo-input').focus(); }
+}
+const GIF_TILES = ['trending', 'hello', 'lol', 'love', 'yes', 'no', 'thank you', 'happy birthday', 'wow', 'sad'];
+function drawTiles() { $('gif-grid').innerHTML = ''; $('gif-note').textContent = ''; $('gif-tiles').hidden = false; $('gif-tiles').innerHTML = GIF_TILES.map((t, i) => `<button type="button" data-gtile="${esc(t)}" class="t${i % 4}"><span>${esc(t)}</span></button>`).join(''); }
+function closePop() { $('gifs').hidden = true; }
+function pickEmoji(e) {
+  useEmo(e);
+  if (P.mode === 'react') { closePop(); if (P.id) react(P.id, e); return; }
+  const el = input, a = el.selectionStart ?? el.value.length, b = el.selectionEnd ?? a;
+  el.value = el.value.slice(0, a) + e + el.value.slice(b); el.selectionStart = el.selectionEnd = a + e.length; autosize();
+}
+
+// ── a short ping for new messages (mentions and DMs by default) ──
+let pingCtx = null, lastPing = 0;
+function ping(kind, here) {
+  if (!SET.ping || (kind === 'msg' && SET.pingon !== 'all') || (here && !document.hidden) || Date.now() - lastPing < 900) return;
+  lastPing = Date.now();
+  try {
+    pingCtx ||= new AudioContext();
+    const t = pingCtx.currentTime, notes = kind === 'msg' ? [1320] : [1320, 1760];
+    notes.forEach((f, i) => { const o = pingCtx.createOscillator(), g = pingCtx.createGain(); o.type = 'triangle'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t + i * .09); g.gain.exponentialRampToValueAtTime(.12, t + i * .09 + .008); g.gain.exponentialRampToValueAtTime(.0001, t + i * .09 + .16); o.connect(g).connect(pingCtx.destination); o.start(t + i * .09); o.stop(t + i * .09 + .18); });
+  } catch { /* no sound */ }
+}
+
+// ── settings: one full window with pages ──
+S.page = 'account';
+function openSettings(page = S.page) { toggleSettings(true); showPage(page); }
+function showPage(page) {
+  S.page = page;
+  document.querySelectorAll('#sheet .spage').forEach(p => { p.hidden = p.dataset.p !== page; });
+  document.querySelectorAll('#setnav [data-page]').forEach(b => b.classList.toggle('on', b.dataset.page === page && !b.closest('.setme')));
+  $('set-av').outerHTML = avHtml(S.myInfo || {}, S.me || '?', 'me', '', 'set-av');
+  $('set-name').textContent = S.me || 'not signed in';
+  $('set-ver').textContent = $('set-ver2').textContent = `hammi chat ${CLIENT.version}`;
+  if (page === 'account') drawAccount();
+  if (page === 'privacy') { const st = S.demo ? 'ready' : HC?.status(); $('set-e2ee').textContent = { ready: 'Encrypted DMs are unlocked on this device.', locked: 'Encrypted DMs are locked on this device. Unlock them with your passcode or recovery code.', none: "Encrypted DMs aren't set up yet." }[st] || 'Checking…'; }
+  if (page === 'profile' && !profOpen) openProfile();
+  if (page === 'install') drawInstall();
+  if (page === 'notify') drawPushNote();
+}
+let profOpen = false;
+function drawAccount() {
+  const insts = [...S.insts.values()].filter(c => !c.hidden);
+  const r = (k, v, btn = '') => `<div class="arow"><span>${k}</span><b>${v}</b>${btn}</div>`;
+  $('set-account').innerHTML = `<div class="aban"></div><div class="ahead">${avHtml(S.myInfo || {}, S.me || '?')}<b>${esc(S.me || 'not signed in')}</b><button class="k orange sm" data-page="profile">edit profile</button></div><div class="abody">
+    ${r('username', esc(S.me || '–'))}${r('signed in with', S.demo ? 'demo mode' : 'nookara · hammi chat app')}${r('hammi.ca account', window.HammiAccount ? '<span id="acct-hammi">checking…</span>' : 'not available', '<a class="k black sm" href="/account/" target="_blank" rel="noopener">open</a>')}
+    ${r('servers', `${insts.reduce((n, c) => n + c.servers.length, 0)} on ${insts.length} ${insts.length === 1 ? 'host' : 'hosts'}`)}${r('dm keys', esc({ ready: 'unlocked here', locked: 'locked here', none: 'not set up' }[S.demo ? 'ready' : HC?.status()] || '…'), '<button class="k black sm" data-act="openkeys">manage</button>')}</div>
+    <div class="adanger"><div><b>sign out</b><small>Forget your sign-in on this device.</small></div><button class="k orange sm" data-act="setout">sign out</button></div>`;
+  if (window.HammiAccount && !S.demo) hammiMe().then(m => { const el = $('acct-hammi'); if (el) el.textContent = m?.username ? `@${m.username}` : 'not signed in'; }, () => {});
+  else if (S.demo) { const el = $('acct-hammi'); if (el) el.textContent = 'demo'; }
+}
+function drawProfPreview() {
+  const el = $('pf-preview'); if (!el || !prof.base) return;
+  const name = $('pf-name').value.trim() || S.me || '?', col = prof.color || '';
+  const pick = t => prof.media[t] === 'remove' ? '' : prof.media[t]?.preview || absUrl(prof.base?.[t]);
+  const pf = pick('pfp'), bn = pick('banner');
+  el.innerHTML = `<small class="ppk">preview</small><div class="dmp"><div class="dmpban"${col ? ` style="background:${col}"` : ''}>${bn ? `<img src="${esc(bn)}" alt="">` : ''}</div><div class="dmpav">${avHtml({ pfp_url: pf || '' }, name)}<span class="led dot on"></span></div>
+    <div class="dmpb"><div class="dmpn nk-play">${nameHtml(null, name, col, lookOf(prof.look || {}))}</div><div class="dmph">${esc(S.me || '')}${$('pf-pronouns').value.trim() ? ` · ${esc($('pf-pronouns').value.trim())}` : ''}</div>
+    ${$('pf-custom').value.trim() ? `<div class="pcbubble">${esc($('pf-custom').value.trim())}</div>` : ''}${$('pf-bio').value.trim() ? `<h5>about me</h5><div class="dmpbio">${fmt($('pf-bio').value.slice(0, 600), [], null)}</div>` : ''}<h5>status</h5><div>${esc({ online: 'online', idle: 'idle', dnd: 'do not disturb', invisible: 'invisible' }[prof.status] || 'online')}</div></div></div>`;
+}
+// install as an app
+let installEvt = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; if (S.page === 'install') drawInstall(); });
+function drawInstall() {
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  $('set-install').hidden = !!standalone || !installEvt;
+  $('install-note').textContent = standalone ? 'You are using the installed app.' : installEvt ? '' : /iPhone|iPad/.test(navigator.userAgent) ? 'On iPhone and iPad: press Share, then "Add to Home Screen".' : 'Your browser can install it from its menu ("Install Hammi Chat" or "Add to Home screen"). The button shows here when the browser offers it.';
+}
+// the service worker: works offline (the app shell) and shows push notifications
+const swReady = ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) ? navigator.serviceWorker.register('sw.js', { scope: './' }).catch(() => null) : Promise.resolve(null);
+const b64Bytes = b => { const s = atob((b + '='.repeat((4 - b.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(s, c => c.charCodeAt(0)); };
+async function setPush(on) {
+  const reg = await swReady;
+  if (!reg || !('PushManager' in window)) throw new Error("this browser can't do push notifications");
+  if (on) {
+    if ((await Notification.requestPermission()) !== 'granted') throw new Error('notifications are blocked for hammi.ca in your browser');
+    if (S.demo) return;
+    const { publicKey } = await nk('/push/vapid');
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64Bytes(publicKey) });
+    await nk('/push/subscribe', { method: 'POST', body: JSON.stringify({ subscription: sub.toJSON() }) });
+  } else {
+    const sub = await reg.pushManager.getSubscription();
+    if (sub) { if (!S.demo) await nk('/push/unsubscribe', { method: 'POST', body: JSON.stringify({ endpoint: sub.endpoint }) }).catch(() => {}); await sub.unsubscribe(); }
+  }
+}
+function drawPushNote(t) { const el = $('push-note'); if (el) el.textContent = t ?? (SET.push ? 'On for this device. Nookara sends the notification, so it works with Hammi Chat closed.' : ''); }
 
 // /notify asks for notification permission (it has to come from a key press or click)
 const _command = command;
