@@ -7,7 +7,7 @@
 const NOOKARA = 'https://nookara.cc';
 const NOOKARA_WS = 'wss://nookara.cc';
 const APP_ID = 'app_8df4644bb50d66f71773'; // the Nookara app this client signs in with (My Account > Apps on nookara.cc)
-const CLIENT = { name: 'Hammi Chat', version: '0.10.1' };
+const CLIENT = { name: 'Hammi Chat', version: '0.10.2' };
 const LS = { token: 'hammichat_token', user: 'hammichat_user', sessions: 'hammichat_sessions', last: 'hammichat_last', extra: 'hammichat_extra_instances' };
 
 // ───────────────────────── small helpers ─────────────────────────
@@ -17,7 +17,7 @@ const store = {
   get(k, d = null) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
-const SET = Object.assign({ theme: 'auto', accent: 'orange', fs: 14, ts: true, compact: false, click: false, blink: true, sign: true, notify: false, prev: true, ping: true, pingon: 'mentions', push: false }, store.get('hammichat_settings', {}));
+const SET = Object.assign({ theme: 'auto', accent: 'orange', fs: 14, ts: true, compact: false, click: false, blink: true, sign: true, notify: false, prev: true, mdprev: true, ping: true, pingon: 'mentions', push: false }, store.get('hammichat_settings', {}));
 const COLORS = ['#ff4f97', '#57d6e8', '#a184ff', '#f7a6cf', '#ff7ab0', '#8fdcf0', '#c3adff'];
 const nameColor = n => COLORS[[...String(n || '?').toLowerCase()].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % COLORS.length];
 const hostOf = o => { try { return new URL(o).host; } catch { return String(o); } };
@@ -499,6 +499,7 @@ function onHomeFrame(m) {
     case 'chat_ready': case 'ready':
       S.home.status = 'open'; S.home.retry = 0;
       if (m.you?.username) { S.me = m.you.username; store.set(LS.user, S.me); if (m.you.presence) S.presence[S.me] = m.you.presence; }
+      lastActive = 0; noteActive();
       renderStatus(); loadDMs(); rewatchPresence();
       return;
     case 'presence_bulk': for (const x of m.presences || []) S.presence[x.username] = x.presence; renderRight(); renderLeft(); return;
@@ -588,7 +589,8 @@ function addMessage(c, m) {
 function mentionsMe(c, m) {
   const names = [c.user?.username, S.me].filter(Boolean).map(n => n.toLowerCase());
   const b = String(m.body || '').toLowerCase();
-  return names.some(n => b.includes('@' + n)) || /@everyone|@here/.test(b) || (m.mentions || []).some(x => names.includes(String(x.username || x).toLowerCase()));
+  const rp = m.reply || (m.reply_to && typeof m.reply_to === 'object' ? m.reply_to : null);
+  return names.some(n => b.includes('@' + n)) || /@everyone|@here/.test(b) || (m.mentions || []).some(x => names.includes(String(x.username || x).toLowerCase())) || (!!rp && names.includes(String(rp.author?.username || rp.username || '').toLowerCase()));
 }
 function updateMessage(vk, id, fn) {
   const b = S.msgs[vk]; if (!b) return;
@@ -778,10 +780,37 @@ async function deleteMsg(id) {
     removeMessage(vkeyOf(v), id);
   } catch (e) { sys('delete failed: ' + e.message, 'err'); }
 }
+// reactions: PUT adds, DELETE takes away, keyed by the emoji (custom emoji as c:<eid>)
+const RX_CUSTOM = /^<(a?):(\w{1,32}):(e[0-9a-f]{10})>$/;
+const rxKey = e => { const m = RX_CUSTOM.exec(e); return m ? 'c:' + m[3] : e; };
+function rxEmoji(r) {
+  let e = typeof r.emoji === 'string' ? r.emoji : r.emoji?.id ? `<${r.emoji.animated ? 'a' : ''}:${r.emoji.name || 'emoji'}:${r.emoji.id}>` : (r.emoji?.name || '?');
+  const eid = r.emoji_id || (/^c:(e[0-9a-f]{10})$/.exec(e) || [])[1];
+  if (eid && !RX_CUSTOM.test(e)) e = `<:${String(e).replace(/^c:.*$/, '').replace(/[^\w]/g, '') || 'emoji'}:${eid}>`;
+  return e;
+}
+const rxMine = (r, origin) => !!r.me || (r.users || []).some(u => [S.insts.get(origin)?.user?.username, S.insts.get(origin)?.user?.id, S.me].filter(Boolean).map(String).includes(String(u?.username ?? u?.id ?? u)));
+// one emoji as html: the character, or the custom emoji's picture
+function emoHtml(e, origin, cls = 'emo') {
+  const m = RX_CUSTOM.exec(e);
+  if (!m) return esc(e);
+  return `<img class="${cls}" src="${esc(emojiSrc(m[3], m[1], origin))}" alt=":${esc(m[2])}:" title=":${esc(m[2])}:" referrerpolicy="no-referrer" onerror="this.replaceWith(this.alt)">`;
+}
 async function react(id, emoji) {
-  const v = S.view; if (v.kind !== 'channel' || S.demo) return;
-  try { await api(S.insts.get(v.origin), `/messages/${encodeURIComponent(id)}/reactions`, { method: 'POST', body: JSON.stringify({ emoji }) }); }
-  catch (e) { sys('reaction failed: ' + e.message, 'err'); }
+  const v = S.view; if (v.kind !== 'channel') return;
+  const vk = vkeyOf(v), msg = S.msgs[vk]?.list.find(x => x.id === id); if (!msg) return;
+  const key = rxKey(emoji), before = msg.reactions || [];
+  const cur = before.find(r => rxKey(rxEmoji(r)) === key), on = !(cur && rxMine(cur, v.origin));
+  if (on && !cur && before.length >= 20) { toast('20 different reactions is the most a message can have', false); return; }
+  const me = S.insts.get(v.origin)?.user?.username || S.me || 'you';
+  const after = cur ? before.map(r => r === cur ? { ...r, emoji: rxEmoji(r), me: on, count: Math.max(0, (r.count ?? (r.users || []).length) + (on ? 1 : -1)), users: on ? [...(r.users || []), me] : (r.users || []).filter(u => !rxMine({ users: [u] }, v.origin)) } : r).filter(r => r.count > 0) : [...before, { emoji, count: 1, users: [me], me: true }];
+  updateMessage(vk, id, x => ({ ...x, reactions: after }));
+  if (S.demo) return;
+  try { await api(S.insts.get(v.origin), `/messages/${encodeURIComponent(id)}/reactions/${encodeURIComponent(key)}`, { method: on ? 'PUT' : 'DELETE' }); }
+  catch (e) {
+    updateMessage(vk, id, x => ({ ...x, reactions: before }));
+    sys(e.message === 'too_many_reactions' ? 'That message already has 20 different reactions.' : 'reaction failed: ' + e.message, 'err');
+  }
 }
 
 // typing
@@ -1276,7 +1305,8 @@ function renderLog(stick) {
     if (m.app?.style === 'event') { out.push(line('sys', `${DynUI.icon(m.app.icon || 'circle', 12)} ${esc(m.body || '')}`, m.created_at)); continue; }
     const who = m.alias?.name || m.author?.nick || m.author?.display_name || m.author?.username || 'unknown';
     const mine = (m.author && (meIds.includes(m.author.id) || myNames.includes(String(m.author.username || '').toLowerCase())));
-    const mention = !mine && m.body && myNames.some(n => String(m.body).toLowerCase().includes('@' + n));
+    const rpTo = m.reply || (m.reply_to && typeof m.reply_to === 'object' ? m.reply_to : null);
+    const mention = !mine && ((m.body && myNames.some(n => String(m.body).toLowerCase().includes('@' + n))) || (!!rpTo && myNames.includes(String(rpTo.author?.username || rpTo.username || '').toLowerCase())));
     let tx = '';
     const rp = m.reply || (m.reply_to && typeof m.reply_to === 'object' ? m.reply_to : null);
     if (rp) { const rb = rp.gone ? 'Deleted message' : String(rp.body || rp.message || '') || (rp.attachments?.length || rp.has_attachments ? 'Attachment' : ''); tx += `<span class="rp${rp.gone ? ' gone' : ''}">↱ ${esc(rp.author?.display_name || rp.author?.username || rp.username || '?')}: ${esc(rb.slice(0, 140))}</span>`; }
@@ -1323,12 +1353,13 @@ function renderLog(stick) {
       name = fixName(name);
       tx += isImage(a) ? `<a class="att" href="${esc(url)}" target="_blank" rel="noopener noreferrer"><img src="${esc(url)}" alt="${esc(name)}" loading="lazy">${esc(name)} ${size(a.size)}</a>` : `<a class="att" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(name)} · ${size(a.size)}</a>`;
     }
-    if (m.reactions?.length) tx += ' <span class="rx">' + m.reactions.map(r => `${r.me ? '<b>' : ''}${esc(r.emoji?.name || r.emoji)} ${r.count ?? (r.users || []).length}${r.me ? '</b>' : ''}`).join('  ') + '</span>';
+    const rxs = (m.reactions || []).filter(r => (r.count ?? (r.users || []).length) > 0);
+    const rxHtml = !rxs.length ? '' : `<div class="rxs">${rxs.map(r => { const e = rxEmoji(r), n = r.count ?? (r.users || []).length, who = (r.users || []).map(u => u?.username || u).filter(u => typeof u === 'string'), nm = RX_CUSTOM.exec(e)?.[2] || (window.EMOJI_NAMES || {})[e] || e; return `<button type="button" class="rxc${rxMine(r, S.view.origin) ? ' on' : ''}" data-act="qreact" data-id="${esc(m.id)}" data-e="${esc(e)}" title="${esc((who.length ? who.slice(0, 8).join(', ') + (who.length > 8 ? ` and ${who.length - 8} more` : '') : n + (n === 1 ? ' person' : ' people')) + ' reacted with :' + String(nm).replace(/ /g, '_') + ':')}">${emoHtml(e, S.view.origin, 'rxe')}<b>${n}</b></button>`; }).join('')}${S.view.kind === 'channel' && !m.pending ? `<button type="button" class="rxc add" data-act="react" data-id="${esc(m.id)}" title="Add reaction">${ic('smile-plus', 15)}</button>` : ''}</div>`;
     if (m.ephemeral) tx += ' <span class="ed">(only you can see this)</span>';
     if (m.failed) tx += ` <span class="ed">[not sent: ${esc(m.failed)}]</span>`;
     const tag = (m.author?.bot ? '<span class="tag">bot</span>' : m.author?.webhook ? '<span class="tag">hook</span>' : m.author?.system ? '<span class="tag">server</span>' : '') + tagChip(m.author);
     const chan = S.view.kind === 'channel';
-    const acts = m.pending || m.failed || m.ephemeral ? '' : `<span class="acts">${chan ? recentEmo().slice(0, 3).map(x => `<button data-act="qreact" data-id="${esc(m.id)}" data-e="${esc(x)}" title="React ${esc(x)}">${x}</button>`).join('') + `<button data-act="react" data-id="${esc(m.id)}" title="Add reaction">${ic('smile-plus')}</button>` : ''}<button data-act="reply" data-id="${esc(m.id)}" title="Reply">${ic('reply')}</button>${chan ? `<button data-act="pin" data-id="${esc(m.id)}" title="${m.pinned ? 'Unpin' : 'Pin'}">${ic('pin')}</button>` : ''}${mine ? `<button data-act="edit" data-id="${esc(m.id)}" title="Edit">${ic('pencil')}</button><button class="warn" data-act="del" data-id="${esc(m.id)}" title="Delete">${ic('trash-2')}</button>` : ''}</span>`;
+    const acts = m.pending || m.failed || m.ephemeral ? '' : `<span class="acts">${chan ? recentEmo().slice(0, 3).map(x => `<button data-act="qreact" data-id="${esc(m.id)}" data-e="${esc(x)}" title="React">${emoHtml(x, S.view.origin, 'rxe')}</button>`).join('') + `<button data-act="react" data-id="${esc(m.id)}" title="Add reaction">${ic('smile-plus')}</button>` : ''}<button data-act="reply" data-id="${esc(m.id)}" title="Reply">${ic('reply')}</button>${chan ? `<button data-act="pin" data-id="${esc(m.id)}" title="${m.pinned ? 'Unpin' : 'Pin'}">${ic('pin')}</button>` : ''}${mine ? `<button data-act="edit" data-id="${esc(m.id)}" title="Edit">${ic('pencil')}</button><button class="warn" data-act="del" data-id="${esc(m.id)}" title="Delete">${ic('trash-2')}</button>` : ''}</span>`;
     // messages from the same person close together share one header, as in most chat apps
     const ak = m.alias?.name ? 'a:' + m.alias.name : String(m.author?.id ?? m.author?.username ?? '?');
     const t = toMs(m.created_at), cont = !!prev && prev.ak === ak && t - prev.t < 7 * 60000 && !rp && !m.interaction?.name;
@@ -1336,7 +1367,7 @@ function renderLog(stick) {
     const nmBtn = `<button class="nk" data-act="pcard" data-id="${esc(m.id)}" data-u="${esc(m.author?.remote ? m.author.handle || m.author.username || '' : m.author?.username || '')}" title="${esc(String(m.author?.handle || m.author?.username || '').replace('@', '~'))}">${nameHtml(m.author, who, m.author?.color)}</button>`;
     const left = cont ? `<span class="ts">${hhmm(m.created_at)}</span>` : `<button class="avb" data-act="pcard" data-id="${esc(m.id)}" tabindex="-1" aria-hidden="true">${avHtml(m.alias?.avatar ? { avatar: m.alias.avatar } : m.author, who, '', S.view.origin)}</button>`;
     const head = cont ? '' : `<div class="mh">${nmBtn}${tag}<span class="ts">${todayStamp(m.created_at)}</span></div>`;
-    out.push(`<div class="l msg${cont ? ' cont' : ''}${mine ? ' self' : ''}${m.pending ? ' pending' : ''}${m.failed ? ' failed' : ''}${mention ? ' mention' : ''}" data-id="${esc(m.id)}">${left}<div class="mb">${head}<span class="tx">${tx}</span></div>${acts}</div>`);
+    out.push(`<div class="l msg${cont ? ' cont' : ''}${mine ? ' self' : ''}${m.pending ? ' pending' : ''}${m.failed ? ' failed' : ''}${mention ? ' mention' : ''}" data-id="${esc(m.id)}">${left}<div class="mb">${head}<span class="tx">${tx}</span>${rxHtml}</div>${acts}</div>`);
   }
   if (dyn?.plugin && !dyn.online) out.push(line('sys', `${esc(dyn.plugin.name)} is offline, so it won't see what you write now.${dyn.last_seen ? ` Last here ${esc(ago(dyn.last_seen))}.` : ''}`));
   setLog(log, out.join(''));
@@ -1374,7 +1405,11 @@ const line = (cls, html, t = Date.now()) => `<div class="l ${cls}"><span class="
 function renderTyping() {
   const t = S.typing[vkeyOf(S.view)] || {}, now = Date.now();
   const names = Object.entries(t).filter(([, u]) => u > now).map(([n]) => n).filter(n => n !== S.me);
-  $('typing').textContent = !names.length ? '' : names.length > 3 ? 'Several people are typing…' : `${names.join(', ')} ${names.length > 1 ? 'are' : 'is'} typing…`;
+  const v = S.view, mem = v.kind === 'channel' ? S.members[skey(v.origin, v.sid)] || [] : [];
+  const who = n => mem.find(m => m.username === n) || S.dms.find(d => d.username === n) || { username: n };
+  const el = $('typing');
+  el.classList.toggle('on', !!names.length);
+  el.innerHTML = !names.length ? '' : `<span class="tyav">${names.slice(0, 3).map(n => avHtml(who(n), n, 'xs', v.origin)).join('')}</span><span class="tydots"><i></i><i></i><i></i></span><span class="tyt">${names.length > 3 ? '<b>several people</b> are typing' : `${names.map(n => `<b>${esc(n)}</b>`).join(', ')} ${names.length > 1 ? 'are' : 'is'} typing`}</span>`;
 }
 function setPromptLabel() {
   const v = S.view;
@@ -2727,7 +2762,7 @@ $('prompt').addEventListener('submit', e => {
   if (S.view.kind === 'forum') { sys('open a post to write in it, or start one with /post', 'err'); return; }
   if (isDyn(S.view)) { const ch = chanOf(S.view.origin, S.view.sid, S.view.cid), d = dynOf(S.view); if (showsPage(ch, d)) { toast('this channel is a page, not a chat', false); return; } if (d?.view?.readonly) { toast(`only ${d.plugin?.name || 'the plugin'} writes here`, false); return; } }
   if (text.length > 4000) { sys('messages can be at most 4000 characters', 'err'); return; }
-  input.value = ''; autosize();
+  input.value = ''; autosize(); S.pinned = true; requestAnimationFrame(keepDown);
   const body = text.startsWith('//') ? text.slice(1) : text;
   if (staged.length) sendFiles(body); else send(body);
 });
@@ -2793,7 +2828,7 @@ document.addEventListener('click', e => {
   else if (a === 'e2ee-setup') unlockWith('setup');
   else if (a === 'e2ee-close') closeKeys();
   else if (a === 'react') openPop('emoji', 'react', b, b.dataset.id);
-  else if (a === 'qreact') { useEmo(b.dataset.e); react(b.dataset.id, b.dataset.e); }
+  else if (a === 'qreact') { if (!b.classList.contains('on')) useEmo(b.dataset.e); react(b.dataset.id, b.dataset.e); }
   else if (a === 'home') go({ kind: 'home' });
   else if (a === 'discover') { go({ kind: 'discover' }); if (!S.disc.d) loadDiscover(S.disc.q); }
   else if (a === 'jump') openJump();
@@ -2822,6 +2857,13 @@ document.addEventListener('keydown', e => {
   else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest?.('input, textarea, select, [contenteditable]') && [...document.querySelectorAll('.overlay, .sheet')].every(o => o.hidden)) input.focus();
 });
 $('log').addEventListener('scroll', drawJumpDown);
+// stay pinned to the newest message while pictures, videos and cards finish loading (only when already at the bottom)
+S.pinned = true;
+$('log').addEventListener('scroll', () => { const l = $('log'); S.pinned = l.scrollHeight - l.scrollTop - l.clientHeight < 80; }, { passive: true });
+const keepDown = () => { if (S.pinned && !isPlace()) { const l = $('log'); l.scrollTop = l.scrollHeight; } };
+$('log').addEventListener('load', keepDown, true);
+$('log').addEventListener('loadedmetadata', keepDown, true);
+if ('ResizeObserver' in window) { new ResizeObserver(keepDown).observe($('log')); new MutationObserver(() => requestAnimationFrame(keepDown)).observe($('log'), { childList: true, subtree: true }); }
 $('btn-friends').addEventListener('click', openFriends);
 $('friends').addEventListener('click', e => { if (e.target.id === 'friends') closeFriends(); });
 $('friends').addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); closeFriends(); } });
@@ -3008,6 +3050,7 @@ function demoData() {
       mk(8, 'nova', 'What should the next hammi.ca thing be?', { poll: { answers: [{ id: 1, text: 'A rhythm game', votes: 5 }, { id: 2, text: 'More Pixel Wall tools', votes: 3 }, { id: 3, text: 'Orbit Climb levels', votes: 2 }], voters: 10, multiple: false, anonymous: false, ends_at: Date.now() + 5 * 3600000, closed_at: null, mine: [1] } }),
       mk(9, 'helperbot', 'Welcome! Press the box to get in, then pick a role.', { author: { id: 'b:1', username: 'helperbot', bot: true }, captcha: { user: null, ends_at: null, closed_at: null, outcome: null, solved: 14, mine: false }, components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Games', custom_id: 'r1' }, { type: 2, style: 2, label: 'Art', custom_id: 'r2' }, { type: 2, style: 5, label: 'Rules', url: 'https://hammi.ca/' }] }] }),
       mk(10, 'pixelfox', 'that shortcut is wild', { reply_to: { id: 'gone', author: { username: 'nova' }, body: '', gone: true } }),
+      mk(11, 'nova', 'found the shortcut, took me 20 tries', { reply: { author: { username: 'Dipish' }, body: 'haha yeah that one is on purpose. there is a shortcut on the left side' } }),
     ],
   };
 }
@@ -3266,15 +3309,15 @@ const useEmo = e => store.set(EMO_RECENT, [e, ...recentEmo().filter(x => x !== e
 const P = { mode: 'compose', tab: 'gif', id: null, q: '' };
 function emoSections() {
   const secs = [{ key: 'recent', name: 'frequently used', icon: 'clock', list: recentEmo().map(c => [c, (window.EMOJI_NAMES || {})[c] || '']) }];
-  if (P.mode === 'compose') for (const set of S.emojiSets || []) if (set.emojis.length) secs.push({ key: 'srv:' + set.name, name: set.name, icon: null, img: set.icon, list: set.emojis.map(e => [`<:${e.name}:${e.eid}>`, e.name, e.url]) });
+  if (P.mode === 'compose' || S.view.kind === 'channel') for (const set of S.emojiSets || []) if (set.emojis.length) secs.push({ key: 'srv:' + set.name, name: set.name, icon: null, img: set.icon, list: set.emojis.map(e => [`<:${e.name}:${e.eid}>`, e.name, e.url]) });
   for (const [key, name, icon, list] of window.EMOJI || []) secs.push({ key, name, icon, list });
   return secs;
 }
 function drawEmoji() {
   const q = P.q.toLowerCase().trim(), secs = emoSections();
   $('emo-cats').innerHTML = secs.map(s => `<button type="button" data-ecat="${esc(s.key)}" title="${esc(s.name)}">${s.img ? `<img src="${esc(s.img)}" alt="" referrerpolicy="no-referrer">` : s.icon ? ic(s.icon, 18) : `<i>${esc(initials(s.name))}</i>`}</button>`).join('');
-  const cell = ([c, n, url]) => `<button type="button" class="emo" data-emo="${esc(c)}" data-n="${esc(n || '')}" title=":${esc((n || '').replace(/ /g, '_'))}:">${url ? `<img src="${esc(url)}" alt="${esc(n)}" loading="lazy" referrerpolicy="no-referrer">` : c}</button>`;
-  if (q) { const hits = secs.slice(1).flatMap(s => s.list).filter(x => (x[1] || '').toLowerCase().includes(q)).slice(0, 160); $('emo-grid').innerHTML = hits.length ? `<div class="egrid">${hits.map(cell).join('')}</div>` : '<div class="fempty"><p>No emoji match that.</p></div>'; return; }
+  const cell = ([c, n, url]) => `<button type="button" class="emo" data-emo="${esc(c)}" data-n="${esc(n || '')}" title=":${esc((n || RX_CUSTOM.exec(c)?.[2] || '').replace(/ /g, '_'))}:">${!url && RX_CUSTOM.test(c) ? emoHtml(c, S.view.origin, '') : url ? `<img src="${esc(url)}" alt="${esc(n)}" loading="lazy" referrerpolicy="no-referrer">` : c}</button>`;
+  if (q) { const hits = secs.slice(1).flatMap(s => s.list).filter(x => (x[1] || '').toLowerCase().includes(q)).sort((a, b) => emoScore(a[1], q.replace(/ /g, '_')) - emoScore(b[1], q.replace(/ /g, '_')) || a[1].length - b[1].length).slice(0, 160); $('emo-grid').innerHTML = hits.length ? `<div class="egrid">${hits.map(cell).join('')}</div>` : '<div class="fempty"><p>No emoji match that.</p></div>'; return; }
   $('emo-grid').innerHTML = secs.map(s => `<h6 id="ec-${esc(s.key.replace(/\W/g, '_'))}">${esc(s.name)}</h6><div class="egrid">${s.list.map(cell).join('')}</div>`).join('');
 }
 function openPop(tab, mode = 'compose', anchor = null, id = null) {
@@ -3300,7 +3343,7 @@ function pickEmoji(e) {
   useEmo(e);
   if (P.mode === 'react') { closePop(); if (P.id) react(P.id, e); return; }
   const el = input, a = el.selectionStart ?? el.value.length, b = el.selectionEnd ?? a;
-  el.value = el.value.slice(0, a) + e + el.value.slice(b); el.selectionStart = el.selectionEnd = a + e.length; autosize();
+  el.value = el.value.slice(0, a) + e + el.value.slice(b); el.selectionStart = el.selectionEnd = a + e.length; autosize(); mdSync();
 }
 
 // ── a short ping for new messages (mentions and DMs by default) ──
@@ -3378,6 +3421,122 @@ async function setPush(on) {
   }
 }
 function drawPushNote(t) { const el = $('push-note'); if (el) el.textContent = t ?? (SET.push ? 'On for this device. Nookara sends the notification, so it works with Hammi Chat closed.' : ''); }
+
+// ── slash commands: a list above the message box while you type /… (Hammi Chat's own and the bots') ──
+const OWN_CMDS = [['help', '', 'all commands'], ['dm', 'name [text]', 'message someone'], ['friend', 'name', 'send a friend request'], ['friends', '', 'your friends and requests'], ['poll', 'question|a|b', 'make a poll'], ['search', 'words', 'search this server'], ['pins', '', 'pinned messages here'], ['commands', '', "the bots' commands here"], ['post', '', 'start a forum post'], ['me', 'action', 'say something in third person'], ['shrug', '[text]', '¯\\_(ツ)_/¯'], ['tag', '[off]', "wear this server's tag"], ['add', 'address', 'add an Ember server'], ['join', 'invite link', 'join a server from an invite'], ['remove', 'address', 'remove a server from your list'], ['reload', '', 'reload this channel'], ['unlock', '', 'read your encrypted DMs here'], ['lock', '', 'forget your DM keys here'], ['logout', '', 'sign out on this device']];
+const SC = { list: [], sel: 0, open: false, cmds: null };
+function slashItems(q) {
+  const v = S.view, out = [];
+  if (v.kind === 'channel' && !v.dm) {
+    const k = skey(v.origin, v.sid);
+    if (!S.cmds[k] && !SC.loading) { SC.loading = true; loadCmds(v).catch(() => null).finally(() => { SC.loading = false; drawSlash(); }); }
+    const cmds = S.cmds[k];
+    if (cmds) for (const x of flatCmds(cmds)) { const bot = cmds.bots.find(b => b.id === x.c.bot); out.push({ name: x.name, args: x.options.map(o => (o.required ? o.name : `[${o.name}]`)).join(' '), desc: x.description || '', src: bot?.username || 'bot', av: avHtml(bot || {}, bot?.username || 'bot', 'xs', v.origin), bot: x, cmds }); }
+  }
+  for (const [name, args, desc] of OWN_CMDS) out.push({ name, args, desc, src: 'hammi chat', av: `<span class="av xs scav">${ic('terminal', 12)}</span>` });
+  const ql = q.toLowerCase();
+  return out.filter(x => x.name.toLowerCase().startsWith(ql) || (ql.length > 1 && x.name.toLowerCase().includes(ql))).slice(0, 40);
+}
+// :name autocomplete: the word before the caret, after a colon, two letters or more
+const emoScore = (n, q) => { n = n.toLowerCase().replace(/ /g, '_'); return n === q ? 0 : n.startsWith(q) ? 1 : new RegExp('(^|_)' + q.replace(/[^\w]/g, '')).test(n) ? 2 : 3; };
+function emoItems(q) {
+  const ql = q.toLowerCase(), out = [], seen = new Set();
+  const add = (e, name, src, url) => { if (seen.has(e) || out.length >= 40) return; seen.add(e); out.push({ emo: e, name, src, url }); };
+  const score = n => emoScore(n, ql);
+  const custom = (S.emojiSets || []).flatMap(set => set.emojis.filter(e => e.name.toLowerCase().includes(ql)).map(e => ({ e: `<${e.animated ? 'a' : ''}:${e.name}:${e.eid}>`, n: e.name, src: set.name, url: e.url })));
+  const uni = [];
+  for (const [, , , list] of window.EMOJI || []) for (const [c, n] of list) { const k = String(n || '').replace(/ /g, '_').toLowerCase(); if (k.includes(ql)) uni.push({ e: c, n: k, src: 'emoji' }); }
+  for (const x of [...custom, ...uni].sort((a, b) => score(a.n.toLowerCase()) - score(b.n.toLowerCase()) || a.n.length - b.n.length)) add(x.e, x.n, x.src, x.url);
+  return out.slice(0, 12);
+}
+function drawSlash() {
+  const pop = $('slashpop'), caret = input.selectionStart ?? input.value.length;
+  const m = /^\/([\w-]*(?: [\w-]+)?)$/.exec(input.value), em = !m && /(?:^|[\s(]):([\w+-]{2,32})$/.exec(input.value.slice(0, caret));
+  if (!(m || em) || isPlace() || input !== document.activeElement && !SC.open) { pop.hidden = true; SC.open = false; return; }
+  if (em) {
+    SC.kind = 'emo'; SC.q = em[1]; SC.list = emoItems(em[1]); SC.sel = Math.min(SC.sel, Math.max(0, SC.list.length - 1));
+    if (!SC.list.length) { pop.hidden = true; SC.open = false; return; }
+    SC.open = true; pop.hidden = false;
+    pop.innerHTML = `<h6>emoji matching :${esc(em[1])}</h6>` + SC.list.map((x, i) => `<button type="button" class="sci emo${i === SC.sel ? ' on' : ''}" data-sci="${i}"><span class="sce">${x.url ? `<img src="${esc(x.url)}" alt="" referrerpolicy="no-referrer">` : emoHtml(x.emo, S.view.origin, '')}</span><span class="scn">:${esc(x.name)}:</span><span class="scd">${x.src === 'emoji' ? '' : esc(x.src)}</span></button>`).join('');
+    pop.querySelector('.sci.on')?.scrollIntoView({ block: 'nearest' });
+    return;
+  }
+  SC.kind = 'cmd';
+  SC.list = slashItems(m[1]); SC.sel = Math.min(SC.sel, Math.max(0, SC.list.length - 1));
+  if (!SC.list.length) { pop.hidden = true; SC.open = false; return; }
+  SC.open = true; pop.hidden = false;
+  let lastSrc = null;
+  pop.innerHTML = SC.list.map((x, i) => { const head = x.src !== lastSrc ? `<h6>${esc(x.src)}</h6>` : ''; lastSrc = x.src; return `${head}<button type="button" class="sci${i === SC.sel ? ' on' : ''}" data-sci="${i}">${x.av}<span class="scn">/${esc(x.name)}</span>${x.args ? `<span class="sca">${x.args.split(' ').map(a => `<i${a.startsWith('[') ? '' : ' class="req"'}>${esc(a)}</i>`).join('')}</span>` : ''}<span class="scd">${esc(x.desc)}</span></button>`; }).join('') + (SC.loading ? '<div class="scload">loading bot commands…</div>' : '');
+  pop.querySelector('.sci.on')?.scrollIntoView({ block: 'nearest' });
+}
+function pickSlash(i, run) {
+  const x = SC.list[i]; if (!x) return;
+  $('slashpop').hidden = true; SC.open = false;
+  if (SC.kind === 'emo') {
+    const caret = input.selectionStart ?? input.value.length, a = caret - SC.q.length - 1, ins = x.emo + ' ';
+    input.value = input.value.slice(0, a) + ins + input.value.slice(caret); input.selectionStart = input.selectionEnd = a + ins.length;
+    useEmo(x.emo); autosize(); input.focus(); mdSync(); return;
+  }
+  if (x.bot && x.bot.options.length && run) { input.value = ''; autosize(); openCmdForm(x.bot, {}, x.cmds); return; }
+  input.value = `/${x.name}${x.args || !run ? ' ' : ''}`; autosize(); input.focus();
+  if (run && !x.args) $('prompt').requestSubmit();
+}
+input.addEventListener('input', () => { SC.sel = 0; drawSlash(); });
+input.addEventListener('click', () => { if (SC.open && SC.kind === 'emo') drawSlash(); });
+input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) { $('slashpop').hidden = true; SC.open = false; } }, 150));
+$('prompt').addEventListener('keydown', e => {
+  if (!SC.open || e.target !== input) return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopImmediatePropagation(); SC.sel = (SC.sel + (e.key === 'ArrowDown' ? 1 : -1) + SC.list.length) % SC.list.length; drawSlash(); }
+  else if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) { e.preventDefault(); e.stopImmediatePropagation(); pickSlash(SC.sel, e.key === 'Enter'); }
+  else if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); $('slashpop').hidden = true; SC.open = false; }
+}, true);
+$('slashpop').addEventListener('mousedown', e => { const b = e.target.closest('[data-sci]'); if (b) { e.preventDefault(); pickSlash(Number(b.dataset.sci), true); } });
+
+// live markdown in the message box: a copy of the text with the formatting drawn, under a see-through textarea.
+// Nothing in it may change letter widths (no weight or size changes), or the caret would drift.
+const mdm = $('mdm');
+function mdHtml(t) {
+  let s = esc(t);
+  const mk = x => `<span class="mk">${x}</span>`;
+  s = s.replace(/```([\s\S]*?)(```|$)/g, (a, b, c) => `<span class="mdc">${mk('```')}${b}${c ? mk(c) : ''}</span>`);
+  s = s.split(/(<span class="mdc">[\s\S]*?<\/span><\/span>|<span class="mdc">[\s\S]*$)/).map(part => part.startsWith('<span class="mdc">') ? part : part
+    .replace(/`([^`\n]+)`/g, (a, b) => `<span class="mdc">${mk('`')}${b}${mk('`')}</span>`)
+    .replace(/^(&gt; )(.*)$/gm, (a, b, c) => `<span class="mdq">${mk(b)}${c}</span>`)
+    .replace(/^(#{1,3} )(.*)$/gm, (a, b, c) => `<span class="mdb mdh">${mk(b)}${c}</span>`)
+    .replace(/\*\*([^*\n]+?)\*\*/g, (a, b) => `<span class="mdb">${mk('**')}${b}${mk('**')}</span>`)
+    .replace(/__([^_\n]+?)__/g, (a, b) => `<span class="mdu">${mk('__')}${b}${mk('__')}</span>`)
+    .replace(/(^|[^*\w])\*([^*\s][^*\n]*?)\*(?!\*)/g, (a, p, b) => `${p}<span class="mdi">${mk('*')}${b}${mk('*')}</span>`)
+    .replace(/(^|[^_\w])_([^_\s][^_\n]*?)_(?![_\w])/g, (a, p, b) => `${p}<span class="mdi">${mk('_')}${b}${mk('_')}</span>`)
+    .replace(/~~([^~\n]+?)~~/g, (a, b) => `<span class="mds">${mk('~~')}${b}${mk('~~')}</span>`)
+    .replace(/\|\|([^|\n]+?)\|\|/g, (a, b) => `<span class="mdp">${mk('||')}${b}${mk('||')}</span>`)
+    .replace(/&lt;a?:\w{1,32}:e[0-9a-f]{10}&gt;/g, a => mk(a))
+    .replace(/(^|\s)(@[\w.-]{1,64})/g, (a, p, b) => `${p}<span class="mdn">${b}</span>`)
+    .replace(/https?:\/\/[^\s<]+/g, a => `<span class="mdl">${a}</span>`)).join('');
+  return s + '\u200b\n';
+}
+function mdSync() {
+  const on = !!SET.mdprev && /[*_~`|>#@:]|https?:/.test(input.value);
+  $('edw').classList.toggle('md', on);
+  if (!on) { if (mdm.innerHTML) mdm.innerHTML = ''; return; }
+  mdm.innerHTML = mdHtml(input.value); mdm.scrollTop = input.scrollTop;
+}
+input.addEventListener('input', mdSync);
+input.addEventListener('scroll', () => { mdm.scrollTop = input.scrollTop; });
+new MutationObserver(mdSync).observe(input, { attributes: true, attributeFilter: ['style'] });
+document.addEventListener('hc-input-set', mdSync);
+setInterval(() => { const k = SET.mdprev + '|' + input.value; if (mdm.dataset.v !== k) { mdm.dataset.v = k; mdSync(); } }, 400);
+
+// "I'm here": while you actually use Hammi Chat, Nookara keeps push quiet on your other devices (phone etc.).
+// Nookara holds that for ten minutes after the last chat_active, so after 10 min without input your phone gets them again.
+// At most one frame every 30 s, and only when the tab is visible and focused (a tab in the background is not you).
+let lastActive = 0;
+function noteActive() {
+  if (S.demo || document.visibilityState !== 'visible' || !document.hasFocus() || Date.now() - lastActive < 30000) return;
+  if (S.home.ws?.readyState !== 1) return;
+  try { S.home.ws.send('{"type":"chat_active"}'); lastActive = Date.now(); } catch { /* socket gone */ }
+}
+['pointerdown', 'pointermove', 'keydown', 'input', 'wheel', 'touchstart'].forEach(t => addEventListener(t, noteActive, { passive: true, capture: true }));
+addEventListener('focus', noteActive);
 
 // /notify asks for notification permission (it has to come from a key press or click)
 const _command = command;

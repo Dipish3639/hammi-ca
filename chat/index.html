@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=0.10.1">
+<link rel="stylesheet" href="app.css?v=0.10.2">
 <script>try{var t=JSON.parse(localStorage.getItem("hammichat_settings")||"{}").theme;if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body>
@@ -55,18 +55,19 @@
     <button class="jumpdown" id="jumpdown" data-act="jumpdown" hidden>newest ↓</button>
     <div class="replybar reqbar" id="reqbar" hidden></div>
     <div class="replybar" id="replybar" hidden></div>
+    <div class="typing" id="typing"></div>
     <form class="prompt" id="prompt" autocomplete="off">
+      <div class="slashpop" id="slashpop" hidden role="listbox" aria-label="Commands"></div>
       <div class="tray" id="tray" hidden></div>
       <div class="slot">
       <button type="button" class="tool" id="btn-attach" title="Attach files or images" aria-label="Attach files"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 12h8M12 8v8"/></svg></button>
       <input type="file" id="file-input" multiple hidden>
-      <label class="lb" for="input" id="prompt-label">hammi</label><textarea id="input" rows="1" spellcheck="true" placeholder="message · /help for commands"></textarea>
+      <label class="lb" for="input" id="prompt-label">hammi</label><div class="edw" id="edw"><div class="mdm" id="mdm" aria-hidden="true"></div><textarea id="input" rows="1" spellcheck="true" placeholder="message · /help for commands"></textarea></div>
       <button type="button" class="tool" id="btn-gif" title="Find a GIF" aria-label="Find a GIF"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5.5" width="19" height="13" rx="2"/><path d="M9.6 10.2a2 2 0 0 0-1.6-.7c-1.3 0-2 1.1-2 2.5s.7 2.5 2 2.5c1 0 1.6-.6 1.6-1.6V12H8.2"/><path d="M12.3 9.5v5"/><path d="M18 9.5h-2.6v5M15.4 12h2.2"/></svg></button>
       <button type="button" class="tool" id="btn-emo" title="Emoji" aria-label="Emoji"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01M15 9h.01"/></svg></button>
       </div>
       <button type="submit" class="k orange send" aria-label="Send">send</button>
     </form>
-    <div class="typing" id="typing"></div>
   </section>
   <aside class="col right" id="right" aria-label="Members"></aside>
 </div>
@@ -111,7 +112,7 @@
 <section class="spage" data-p="privacy"><h2>privacy &amp; dm keys</h2><div class="ptext" id="set-e2ee"></div><button type="button" class="k orange kb" data-act="openkeys">manage dm keys</button><h3>messages</h3><div class="set"><span>Sign my messages<small>prove they came from you</small></span><div class="sk"><span class="led"></span><button class="k black" data-tog="sign">sig</button></div></div><div class="set"><span>Link previews<small>cards for links in messages</small></span><div class="sk"><span class="led"></span><button class="k black" data-tog="prev">lnk</button></div></div><p class="ptext">Link previews ask Nookara or the server to fetch the page, so the site sees that server, not you.</p></section>
 <section class="spage" data-p="notify"><h2>notifications</h2><div class="set"><span>Desktop notifications<small>mentions and DMs</small></span><div class="sk"><span class="led"></span><button class="k black" data-tog="notify">ntf</button></div></div><div class="set"><span>Ping sound<small>a short beep for new messages</small></span><div class="sk"><span class="led"></span><button class="k black" data-tog="ping">png</button></div></div><div class="set"><span>Ping for<small>which messages make a sound</small></span><div class="opts" data-set="pingon"><div class="sk"><span class="led"></span><button class="k black" data-v="all">all</button></div><div class="sk"><span class="led"></span><button class="k black" data-v="mentions">@ + dm</button></div></div></div><div class="set"><span>Notify when closed<small>push from Nookara, even with Hammi Chat closed</small></span><div class="sk"><span class="led"></span><button class="k black" data-tog="push">psh</button></div></div><p class="ptext" id="push-note"></p><div class="set"><span>Unread lights blink</span><div class="sk"><span class="led"></span><button class="k black" data-tog="blink">blk</button></div></div></section>
 <section class="spage" data-p="look"><h2>appearance</h2><div class="set"><span>Mode</span><div class="opts" data-set="theme"><div class="sk"><span class="led"></span><button class="k grey" data-v="light">light</button></div><div class="sk"><span class="led"></span><button class="k black" data-v="dark">dark</button></div><div class="sk"><span class="led"></span><button class="k black" data-v="auto">auto</button></div></div></div><div class="set"><span>Accent<small>key and light colour</small></span><div class="opts" data-set="accent"><div class="sk"><span class="led"></span><button class="k orange" data-v="orange">orng</button></div><div class="sk"><span class="led"></span><button class="k black blu" data-v="blue">blue</button></div></div></div><div class="set"><span>Text size<small id="fs-val">14 px</small></span><input class="fader" id="fs" type="range" min="12" max="18" step="1" value="14" aria-label="Text size"></div><div class="set"><span>Timestamps</span><div class="sk"><span class="led"></span><button class="k black" data-tog="ts">ts</button></div></div><div class="set"><span>Compact lines</span><div class="sk"><span class="led"></span><button class="k black" data-tog="compact">cmp</button></div></div></section>
-<section class="spage" data-p="chat"><h2>chat</h2><div class="set"><span>Key clicks<small>sound when you press keys</small></span><div class="sk"><span class="led"></span><button class="k black" data-tog="click">clk</button></div></div><div class="set"><span>Link previews<small>cards for links in messages</small></span><div class="sk"><span class="led"></span><button class="k black" data-tog="prev">lnk</button></div></div><h3>commands</h3><p class="ptext">Type /help in any channel for the full list: /dm, /add, /join, /poll, /search, /pins, /run and more.</p></section>
+<section class="spage" data-p="chat"><h2>chat</h2><div class="set"><span>Key clicks<small>sound when you press keys</small></span><div class="sk"><span class="led"></span><button class="k black" data-tog="click">clk</button></div></div><div class="set"><span>Link previews<small>cards for links in messages</small></span><div class="sk"><span class="led"></span><button class="k black" data-tog="prev">lnk</button></div></div><div class="set"><span>Formatting preview<small>show **bold**, *italic*, `code` and more while you type</small></span><div class="sk"><span class="led"></span><button class="k black" data-tog="mdprev">md</button></div></div><h3>commands</h3><p class="ptext">Type /help in any channel for the full list: /dm, /add, /join, /poll, /search, /pins, /run and more.</p></section>
 <section class="spage" data-p="install"><h2>install app</h2><p class="ptext">Hammi Chat works as an app: its own window, a dock or home screen icon, and notifications.</p><button type="button" class="k orange kb" data-act="install" id="set-install">install hammi chat</button><p class="ptext" id="install-note"></p></section>
 <section class="spage" data-p="keys"><h2>keybinds</h2><dl class="kbl"><div><dt>ctrl k</dt><dd>jump to a channel, server or person</dd></div><div><dt>alt ↑ ↓</dt><dd>previous / next channel</dd></div><div><dt>↑</dt><dd>edit your last message</dd></div><div><dt>esc</dt><dd>close a window, stop replying</dd></div><div><dt>shift enter</dt><dd>new line</dd></div><div><dt>/help</dt><dd>all commands</dd></div></dl></section>
 <section class="spage" data-p="about"><h2>about</h2><p class="ptext">Hammi Chat is hammi.ca's own client for Ember, the open chat protocol. It runs in your browser and talks only to Nookara and the servers you join.</p><p class="ptext mono" id="set-ver"></p><p class="ptext"><a href="/">hammi.ca</a> · <a href="https://nookara.cc" target="_blank" rel="noopener">nookara</a></p></section>
@@ -189,10 +190,10 @@
 </div>
 
 <script src="/account/hammi-account.js?v=3"></script>
-<script src="e2ee.js?v=0.10.1"></script>
-<script src="dyicons.js?v=0.10.1"></script>
-<script src="dynui.js?v=0.10.1"></script>
-<script src="emoji.js?v=0.10.1"></script>
-<script src="app.js?v=0.10.1"></script>
+<script src="e2ee.js?v=0.10.2"></script>
+<script src="dyicons.js?v=0.10.2"></script>
+<script src="dynui.js?v=0.10.2"></script>
+<script src="emoji.js?v=0.10.2"></script>
+<script src="app.js?v=0.10.2"></script>
 </body>
 </html>
