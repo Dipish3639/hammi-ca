@@ -7,7 +7,7 @@
 const NOOKARA = 'https://nookara.cc';
 const NOOKARA_WS = 'wss://nookara.cc';
 const APP_ID = 'app_8df4644bb50d66f71773'; // the Nookara app this client signs in with (My Account > Apps on nookara.cc)
-const CLIENT = { name: 'Hammi Chat', version: '0.10.0' };
+const CLIENT = { name: 'Hammi Chat', version: '0.10.1' };
 const LS = { token: 'hammichat_token', user: 'hammichat_user', sessions: 'hammichat_sessions', last: 'hammichat_last', extra: 'hammichat_extra_instances' };
 
 // ───────────────────────── small helpers ─────────────────────────
@@ -1170,13 +1170,24 @@ function inlineMedia(body) {
     const u = raw.replace(/[.,:;!?)\]]+$/, '');
     if (/#nke=/.test(u) || out.some(x => x.url === u)) continue;
     let path; try { path = new URL(u).pathname; } catch { continue; }
+    // Nookara's own files load straight from its CDN; other sites stream through Nookara so they never see who watched
+    const via = isNkUrl(u) ? u : PROXY + encodeURIComponent(u);
     if (GIF_VID.test(u)) out.push({ url: u, kind: 'video', gif: true, src: PROXY + encodeURIComponent(u) });
-    else if (/\.(mp4|m4v|webm|mov)$/i.test(path)) out.push({ url: u, kind: 'video', src: PROXY + encodeURIComponent(u) });
-    else if (/\.(mp3|ogg|oga|opus|wav|m4a|flac|aac)$/i.test(path)) out.push({ url: u, kind: 'audio', src: PROXY + encodeURIComponent(u) });
+    else if (/\.(mp4|m4v|webm|mov|mkv)$/i.test(path)) out.push({ url: u, kind: 'video', src: via });
+    else if (/\.(mp3|ogg|oga|opus|wav|m4a|flac|aac)$/i.test(path)) out.push({ url: u, kind: 'audio', src: via });
     if (out.length === 2) break;
   }
   return out;
 }
+// a video or sound this browser can't play (its format, or the host said no): a card to open or download it instead
+window.hcMediaFail = el => {
+  const url = el.dataset.url || el.src; if (!/^https:\/\//i.test(url)) return;
+  if (el.dataset.tried !== '1' && el.src !== url && isNkUrl(url)) { el.dataset.tried = '1'; el.src = url; return; }
+  const name = (() => { try { return decodeURIComponent(new URL(url).pathname.split('/').pop()) || 'file'; } catch { return 'file'; } })();
+  const box = document.createElement('div'); box.className = 'mfail';
+  box.innerHTML = `${DynUI.icon(el.tagName === 'AUDIO' ? 'music' : 'video', 22)}<span><b>${esc(name)}</b><small>can't play here: open it or download it</small></span><a class="k black sm" href="${esc(url)}" target="_blank" rel="noopener noreferrer">open ↗</a>`;
+  el.replaceWith(box);
+};
 // Nookara Pro gift links: a card with what it is and a claim key
 const giftCodes = body => [...new Set([...String(body).matchAll(/https:\/\/nookara\.cc\/gift\/([A-Za-z0-9_-]{4,64})/g)].map(x => x[1]))].slice(0, 2);
 const gifts = {};
@@ -1278,7 +1289,7 @@ function renderLog(stick) {
       // a message that is only a GIF/image link shows just the picture
       if (!(pics.length === 1 && body.trim() === pics[0])) tx += fmt(body, myNames, ctx);
       for (const u of pics) tx += `<a class="att pic" href="${esc(u)}" target="_blank" rel="noopener noreferrer"><img src="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer"></a>`;
-      for (const x of inlineMedia(body)) tx += x.kind === 'audio' ? `<audio class="att media" controls preload="none" src="${esc(x.src)}"></audio>` : `<video class="att media" ${x.gif ? 'autoplay loop muted playsinline' : 'controls preload="metadata"'} src="${esc(x.src)}"></video>`;
+      for (const x of inlineMedia(body)) tx += x.kind === 'audio' ? `<audio class="att media" controls preload="none" src="${esc(x.src)}" data-url="${esc(x.url)}" onerror="hcMediaFail(this)"></audio>` : `<video class="att media" ${x.gif ? 'autoplay loop muted playsinline' : 'controls playsinline preload="metadata"'} src="${esc(x.src)}" data-url="${esc(x.url)}" onerror="hcMediaFail(this)"></video>`;
       for (const code of giftCodes(body)) tx += giftCard(code);
       if (m.embeds?.length) tx += embedsHtml(m.embeds, ctx);
       tx += linkCards(m, body, new Set([...pics, ...inlineMedia(body).map(x => x.url)]));

@@ -924,3 +924,8 @@ button.row:hover, a.row:hover { color: var(--print); background: var(--hover); }
 .k .av { text-transform: lowercase; letter-spacing: -.02em; }
 .dh .ch svg { flex: none; }
 @media (max-width: 820px) { .nochat .dh .ch { font-size: 0; gap: 0; } .nochat .dh .ch svg { width: 20px; height: 20px; } .dhx { flex: 1; } .htab.add { margin-left: 2px; } }
+.mfail { display: flex; align-items: center; gap: 12px; max-width: min(420px, 100%); margin: 6px 0; padding: 10px 12px; border-radius: 6px; background: #141415; box-shadow: 0 0 0 1px #232325; color: var(--g-mute); white-space: normal; }
+.mfail span { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mfail b { font-weight: 400; color: var(--g-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mfail small { font: 400 10.5px var(--mono); }
+.mfail .k { text-decoration: none; padding: 0 10px; display: inline-grid; place-items: center; }
