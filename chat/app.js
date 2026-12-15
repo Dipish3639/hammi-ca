@@ -7,7 +7,7 @@
 const NOOKARA = 'https://nookara.cc';
 const NOOKARA_WS = 'wss://nookara.cc';
 const APP_ID = 'app_8df4644bb50d66f71773'; // the Nookara app this client signs in with (My Account > Apps on nookara.cc)
-const CLIENT = { name: 'Hammi Chat', version: '0.11.0' };
+const CLIENT = { name: 'Hammi Chat', version: '0.11.1' };
 const LS = { token: 'hammichat_token', user: 'hammichat_user', sessions: 'hammichat_sessions', last: 'hammichat_last', extra: 'hammichat_extra_instances' };
 
 // ───────────────────────── small helpers ─────────────────────────
@@ -1153,6 +1153,8 @@ function fmt(body, myNames, ctx) {
   s = s.replace(/\[([^\]\n<>]{1,200})\]\((https?:\/\/[^\s<>()]{1,2000})\)/g, (all, t, u) => `<a href="${u}" target="_blank" rel="noopener noreferrer nofollow" title="${u}">${t}</a>`);
   // custom emoji <:name:eid> / <a:name:eid>: Nookara's copy first, the server's own if that fails
   s = s.replace(/&lt;(a?):([A-Za-z0-9_]{1,32}):(e[0-9a-f]{10})&gt;/g, (all, a, name, eid) => `<img class="emo" src="${esc(emojiSrc(eid, a, ctx?.origin))}" alt=":${name}:" title=":${name}:" data-alt="${ctx?.origin ? esc(`${ctx.origin}/uploads/emojis/${eid}.${a ? 'gif' : 'png'}`) : ''}" onerror="this.dataset.alt?(this.src=this.dataset.alt,this.dataset.alt=''):this.replaceWith(this.alt)">`);
+  // an originChats emoji, <emoji:chats.mistium.com/45>: that server's /emojis/<id>, through Nookara's proxy if it won't load direct
+  s = s.replace(/&lt;emoji:((?:[a-z0-9-]+\.)+[a-z]{2,})\/([A-Za-z0-9_-]{1,64})&gt;/gi, (all, host, id) => { const u = `https://${host.toLowerCase()}/emojis/${id}`; return `<img class="emo" src="${esc(u)}" alt=":emoji:" title="emoji from ${esc(host.toLowerCase())}" referrerpolicy="no-referrer" data-alt="${esc(`${NOOKARA}/media-proxy?u=${encodeURIComponent(u)}`)}" onerror="this.dataset.alt?(this.src=this.dataset.alt,this.dataset.alt=''):this.replaceWith(this.alt)">`; });
   s = s.replace(/&lt;@!?((?:[vlb]:)?\d{1,20}(?:@[a-z0-9.-]{1,253})?)&gt;/g, (all, id) => { const n = personById(id, ctx); return n ? `<span class="${myNames.includes(n.toLowerCase()) ? 'mention-tx' : 're'}">@${esc(n)}</span>` : '<span class="re">@unknown</span>'; });
   s = s.replace(/&lt;@&amp;(r[0-9a-f]{10})&gt;/g, (all, rid) => { const r = (S.detail[skey(ctx?.origin, ctx?.sid)]?.roles || []).find(x => x.rid === rid); return `<span class="re">@${esc(r?.name || 'role')}</span>`; });
   s = s.replace(/&lt;#(c[0-9a-f]{10})&gt;/g, (all, cid) => { const f = channelByCid(cid, ctx); return f ? `<button class="chlink" data-act="channel" data-o="${esc(f.origin)}" data-s="${esc(f.sid)}" data-c="${esc(cid)}">#${esc(f.ch.name)}</button>` : '<span class="re">#unknown</span>'; });
@@ -1181,6 +1183,9 @@ function inlinePics(body) {
     const u = raw.replace(/[.,:;!?)\]]+$/, '');
     let x; try { x = new URL(u); } catch { continue; }
     if (x.protocol !== 'https:') continue;
+    // originChats GIFs: gifs.originchats.com/api/gif/<id> is the GIF itself (no file ending), /gif/<id> its page
+    const oc = /^gifs\.originchats\.com$/i.test(x.hostname) && /^\/(?:api\/)?gif\/([\w-]{1,80})\/?$/.exec(x.pathname);
+    if (oc) { const g = `https://gifs.originchats.com/api/gif/${oc[1]}`; if (!out.includes(g)) out.push(g); if (out.length === 3) break; continue; }
     if (/\.(gif|png|jpe?g|webp|avif)$/i.test(x.pathname) || (PIC_HOSTS.test(x.hostname) && !/\.(mp4|webm)$/i.test(x.pathname))) if (!out.includes(u)) out.push(u);
     if (out.length === 3) break;
   }
