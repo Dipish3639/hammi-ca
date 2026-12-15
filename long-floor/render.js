@@ -18,18 +18,21 @@ function makeRenderer(canvas) {
 
   const world = program(`
 layout(location=0) in vec3 p; layout(location=1) in vec4 nr; layout(location=2) in vec4 cm; layout(location=3) in vec3 li;
-uniform mat4 vp; uniform mat3 rot; uniform vec3 off, tint; uniform float eye, mir, dyn, lv[12];
-out vec3 P, L, N, C, G; out float Y; flat out int m;
+uniform mat4 vp, bones[15]; uniform mat3 rot; uniform vec3 off, tint, dye[6]; uniform float eye, mir, dyn, man, lv[12];
+out vec3 P, L, N, B, C, G; out float Y; flat out int m;
 void main() {
-  L = p; P = rot * p + off; N = rot * nr.xyz; Y = P.y + eye; C = pow(cm.rgb, vec3(2.2)); m = int(cm.a * 255. + .5);
+  vec3 q = p, k = nr.xyz;
+  if (man > 0.) { mat4 b = bones[int(li.x * 32. + .5)] * (1. - li.z * 4.) + bones[int(li.y * 32. + .5)] * li.z * 4.; q = (b * vec4(p, 1.)).xyz; k = mat3(b) * k; } // people: light holds the two joints to follow
+  L = p; B = nr.xyz; P = rot * q + off; N = normalize(rot * k); Y = P.y + eye; C = pow(cm.rgb, vec3(2.2)); m = int(cm.a * 255. + .5);
   float on = lv[int(nr.w * 127. + .5)];
-  G = li * 4.;
+  G = li * 4.; if (man > 0.) { G = vec3(1. + .24 * dot(N, vec3(.8, 0., .6))); C *= dye[m == 22 ? 0 : m - 16]; }
   if (m == 13) G.z *= 1.; else if (m == 14) G.z *= on; else G *= on;
   if (dyn > 0. && m != 5) G *= tint * (.78 + .3 * N.y);
   if (mir < 0.) { P.y = -P.y - 2. * eye; N.y = -N.y; }
   gl_Position = vp * vec4(P, 1.);
 }`, `
-in vec3 P, L, N, C, G; in float Y; flat in int m;
+in vec3 P, L, N, B, C, G; in float Y; flat in int m;
+uniform vec4 feet[8]; uniform vec2 cut; // where people stand (x, z, strength); pinstripe and tie stripe
 uniform float t, mir; uniform vec2 res; uniform sampler2D refl, prints;
 out vec4 o;
 float h1(vec2 p) { vec3 q = fract(p.xyx * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -49,7 +52,7 @@ void main() {
   if (mir < 0. && Y < .025 && N.y < -.5) discard; // the mirror itself
   float d = length(P), near = exp(-d * .22); vec3 v = P / d, n = normalize(N), g = G, alb = C, add = vec3(0);
   if (!gl_FrontFacing && m == 11) n = -n;
-  vec2 uv = abs(N.y) > .6 ? L.xz : abs(N.x) > abs(N.z) ? L.zy : L.xy;
+  vec2 uv = abs(B.y) > .6 ? L.xz : abs(B.x) > abs(B.z) ? L.zy : L.xy;
   float gloss = 0., f0 = .04; vec3 up = normalize(vec3(.35, .85, .25)), n0 = n;
 
   if (m == 0) { float h = fbm(uv * 90.); n = bump(n, h, .0004 * near); gloss = .05; alb *= .985 + .03 * ns(uv * 1.3); }
@@ -80,7 +83,17 @@ void main() {
   else if (m == 11) { alb *= .8 + .4 * ns(L.xz * 30.); gloss = .25; g += max(0., dot(n, up)) * g * .25; }
   else if (m == 12) { float s = abs(N.y) > .5 ? .5 : ns(vec2(uv.x * 5., uv.y * 260.)); alb *= .84 + .28 * mix(.5, s, near) + .04 * ns(uv * 9.); }
   else if (m == 15) { float x = fract(uv.x * 12.), e = fwidth(uv.x * 12.), s = mix(smoothstep(.0, .1, x) * smoothstep(1., .9, x), .86, smoothstep(.12, .5, e)); alb *= (.6 + .5 * fbm(vec2(uv.x * 60., uv.y * 2.2))) * (.75 + .35 * h1(vec2(floor(uv.x * 12.), 4.))) * mix(.22, 1., s); gloss = .3 * s; }
+  else if (m == 16 || m == 22) { // worsted wool: a fine twill, a soft bloom at the edges, perhaps a stripe
+    float w = sin((uv.x + uv.y) * 2600.) * .5 + .5, q = exp(-d * 1.1); alb *= .9 + .2 * mix(.5, w * .5 + ns(uv * 900.) * .5, q) + .1 * (fbm(uv * 14.) - .5);
+    alb += vec3(.09) * cut.x * line((m == 22 ? abs(L.x) + L.y * .149 : L.x) * 55., .022) * smoothstep(.85, .6, abs(B.x)); alb += (alb * .9 + .012) * pow(1. - abs(dot(n, v)), 3.); n = bump(n, fbm(uv * 420.), .00025 * q);
+  }
+  else if (m == 17) { alb *= .97 + .05 * mix(.5, ns(uv * 1100.), exp(-d)); }
+  else if (m == 18) { float s = smoothstep(.42, .5, abs(fract((L.x + L.y) * 34.) - .5) * 1.1); alb = mix(alb, mix(alb * .35, vec3(.5, .45, .36), .35), s * cut.y); alb *= .9 + .2 * mix(.5, sin((uv.x - uv.y) * 3000.) * .5 + .5, exp(-d)); gloss = .22; }
+  else if (m == 19) { alb *= .94 + .12 * fbm(uv * 60.); alb += C * vec3(.35, .12, .08) * pow(1. - abs(dot(n, v)), 2.); gloss = .12; }
+  else if (m == 20) { float s = ns(vec2(L.x * 900., L.z * 60.)) * .6 + ns(vec2(L.x * 300., L.z * 25.)) * .4; alb *= .55 + .9 * s; gloss = .3 * s; }
+  else if (m == 21) { gloss = .8; n = bump(n, fbm(uv * 300.), .0001 * near); }
 
+  if (Y < .03 && m < 16 && n0.y > .5) for (int i = 0; i < 8; i++) g *= 1. - feet[i].z * smoothstep(.42, .04, length(P.xz - feet[i].xy)); // shadow under people
   // surface relief reads as slightly more or less light
   g *= clamp(1. + (dot(n, up) - dot(n0, up)) * 1.6, .4, 1.7);
   vec3 col = alb * g;
@@ -138,17 +151,33 @@ void main() { vec2 p = 1. / vec2(textureSize(a, 0)); vec3 c = vec3(0);
 in vec2 uv; uniform sampler2D a; out vec4 o;
 void main() { vec2 p = 1. / vec2(textureSize(a, 0)); vec3 c = vec3(0); for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) c += textureLod(a, uv + vec2(i, j) * p, 0.).rgb * float((2 - abs(i)) * (2 - abs(j))); o = vec4(c / 16., 1.); }`);
   const film = program(FULL, `
-in vec2 uv; uniform sampler2D a, ao, glow; uniform float t; uniform vec2 res; out vec4 o;
+in vec2 uv; uniform sampler2D a, ao, glow; uniform float t, beat; uniform vec2 res; uniform vec4 heads[6]; out vec4 o; // heads: middle on screen, radius, distance; radius 0: nobody
 float h(vec2 p) { vec3 q = fract(p.xyx * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main() {
   vec2 p = 1. / vec2(textureSize(ao, 0)), c = uv - .5; vec4 s = textureLod(a, uv, 0.); float k = 0.;
   for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) k += textureLod(ao, uv + (vec2(i, j) - 1.5) * p, 0.).r;
+  for (int i = 0; i < 6; i++) { // faces will not hold still: blurred, torn into strips, their colours apart
+    vec4 f = heads[i]; if (f.z <= 0. || s.a < f.w - .3) continue; // something stands in front
+    vec2 wide = vec2(res.y / res.x, 1.), e = (uv - f.xy) / wide / f.z; float in_ = smoothstep(1., .62, length(e * vec2(1.2, 1.))); if (in_ <= 0.) continue;
+    float b = floor(beat * 11.) + float(i) * 17., burst = step(.6, h(vec2(floor(beat * 1.7), float(i)))), row = floor(e.y * (3. + 5. * h(vec2(b, 4.))) + h(vec2(b, 2.)) * 5.);
+    float kick = step(.8 - .35 * burst, h(vec2(row, b))) * (h(vec2(b, row + 9.)) - .5) * (.45 + .9 * burst), split = .05 + .13 * burst * h(vec2(b, 31.)), turn = h(gl_FragCoord.xy + b) * 6.283; vec3 sum = vec3(0);
+    for (int n = 0; n < 16; n++) {
+      float g = turn + float(n) * 2.4; vec2 q = uv + (vec2(cos(g), sin(g)) * .36 * sqrt((float(n) + .5) / 16.) + vec2(kick, 0)) * in_ * wide * f.z, c = vec2(split * in_ * f.z * wide.x, 0);
+      vec4 m0 = textureLod(a, q, 0.); if (m0.a < f.w - .3) m0 = s; sum += vec3(textureLod(a, q + c, 0.).r, m0.g, textureLod(a, q - c, 0.).b);
+    }
+    s.rgb = mix(s.rgb, min(sum / 16., vec3(2)) * (1. - .16 * step(.5, fract(e.y * 9. + beat * 2.)) * burst), in_);
+  }
   vec3 x = s.rgb * mix(k / 16., 1., smoothstep(1., 2.5, max(s.r, s.g))) + textureLod(glow, uv, 0.).rgb * .2;
   x *= .86 * (1. - dot(c, c) * .55);
   x = clamp(x * (2.51 * x + .03) / (x * (2.43 * x + .59) + .14), 0., 1.);
   float l = dot(x, vec3(.3, .6, .1)); x = mix(vec3(l), x, .9); x += (vec3(-.012, .004, .012) * (1. - l) + vec3(.008, .003, -.008) * l) * smoothstep(0., .15, l); // cool shadows, warm highlights
   o = vec4(pow(x, vec3(1. / 2.2)) + (h(gl_FragCoord.xy + fract(t) * 91.) - .5) * .014, 1.);
 }`);
+
+  const sign = program(`
+uniform mat4 vp; uniform vec3 at; uniform vec2 size, side; out vec2 uv;
+void main() { vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1); uv = vec2(c.x, 1. - c.y); c.x -= .5; c *= size; gl_Position = vp * vec4(at + vec3(side.x * c.x, c.y, side.y * c.x), 1.); }`, `
+in vec2 uv; uniform sampler2D a; out vec4 o; void main() { o = texture(a, uv) * vec4(vec3(.8), 1.); }`);
 
   // ---------- surfaces to draw on ----------
   const none = gl.createVertexArray();
@@ -197,36 +226,49 @@ void main() {
     },
     setPrints(image) { bind(0, prints); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image); gl.generateMipmap(gl.TEXTURE_2D); const e = gl.getExtension('EXT_texture_filter_anisotropic'); if (e) gl.texParameterf(gl.TEXTURE_2D, e.TEXTURE_MAX_ANISOTROPY_EXT, 8); },
     patchPrints(image, x, y) { bind(0, prints); gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, gl.RGBA, gl.UNSIGNED_BYTE, image); gl.generateMipmap(gl.TEXTURE_2D); },
+    tag(image) { // a name to hang over somebody
+      const tex = gl.createTexture(); bind(0, tex); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.generateMipmap(gl.TEXTURE_2D);
+      for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
+      return { tex, wide: image.width / image.height, free() { gl.deleteTexture(tex); } };
+    },
+    // people: [{ head, feet, tag }], nearest first, relative to the camera. Their bodies are among the things, with bones and dye.
     // things: [{ mesh, off, rot?, tint?, lv?, regs?, far? }], positions relative to the camera's x and z; far ones are left out of the reflection
-    draw({ things, yaw, pitch, eye, time, width, height }) {
+    draw({ things, people, yaw, pitch, eye, time, beat, width, height }) {
       resize(width, height);
       const sy = Math.sin(yaw), cy = Math.cos(yaw), sp = Math.sin(pitch), cp = Math.cos(pitch), tan = .58, aspect = width / height, F = 1 / tan, n = .04, A = (120 + n) / (n - 120), B = 240 * n / (n - 120);
       // projection x view rotation; the camera sits at the origin, so places far from the start stay sharp
       const vp = [F / aspect * cy, F * sy * sp, A * sy * cp, -sy * cp, 0, F * cp, -A * sp, sp, -F / aspect * sy, F * cy * sp, A * cy * cp, -cy * cp, 0, 0, B, 0];
       gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.disable(gl.BLEND);
+      const feet = new Float32Array(32), heads = new Float32Array(24);
+      people.slice(0, 8).forEach((p, i) => feet.set([p.feet[0], p.feet[1], .7], i * 4));
+      people.slice(0, 6).forEach(({ head: [x, y, z] }, i) => { const [X, Y, , W] = [0, 1, 2, 3].map(r => vp[r] * x + vp[4 + r] * y + vp[8 + r] * z + vp[12 + r]); if (W > .1) heads.set([X / W / 2 + .5, Y / W / 2 + .5, .165 * F / W / 2, Math.hypot(x, y, z)], i * 4); });
       for (const mir of [-1, 1]) {
         const to = mir < 0 ? T.mirror : T.main, u = world.u;
         gl.bindFramebuffer(gl.FRAMEBUFFER, to.fb); gl.viewport(0, 0, to.w, to.h); gl.frontFace(mir < 0 ? gl.CW : gl.CCW);
         if (mir < 0) gl.clearColor(0, 0, 0, 120); else gl.clearColor(.70, .73, .74, 120); // past a wall's foot the mirror sees nothing: keep that dark, or it bleeds out as a bright seam
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
         gl.useProgram(world.p); bind(0, mir < 0 ? blank : T.mirror.tex); bind(1, prints); gl.uniform1i(u.refl, 0); gl.uniform1i(u.prints, 1);
-        gl.uniformMatrix4fv(u.vp, false, vp); gl.uniform1f(u.eye, eye); gl.uniform1f(u.mir, mir); gl.uniform1f(u.t, time); gl.uniform2f(u.res, to.w, to.h);
+        gl.uniformMatrix4fv(u.vp, false, vp); gl.uniform1f(u.eye, eye); gl.uniform1f(u.mir, mir); gl.uniform1f(u.t, time); gl.uniform2f(u.res, to.w, to.h); gl.uniform4fv(u.feet, feet);
         for (const o of things) {
           if (mir < 0 && o.far) continue;
           gl.uniform3fv(u.off, o.off); gl.uniformMatrix3fv(u.rot, false, o.rot || SAME); gl.uniform1f(u.dyn, o.tint ? 1 : 0); gl.uniform3fv(u.tint, o.tint || [1, 1, 1]); gl.uniform1fv(u.lv, o.lv || FULL_ON);
+          gl.uniform1f(u.man, o.bones ? 1 : 0); if (o.bones) { gl.uniformMatrix4fv(u.bones, false, o.bones); gl.uniform3fv(u.dye, o.dye); gl.uniform2fv(u.cut, o.cut); }
           gl.bindVertexArray(o.mesh.vao);
           o.mesh.ranges.forEach((r, reg) => { if (r && (!o.regs || o.regs[reg])) gl.drawElements(gl.TRIANGLES, r[1], gl.UNSIGNED_INT, r[0] * 4); });
         }
         if (mir < 0) { bind(0, T.mirror.tex); gl.generateMipmap(gl.TEXTURE_2D); }
       }
-      gl.frontFace(gl.CCW); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+      gl.frontFace(gl.CCW); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.CULL_FACE); gl.depthMask(false); gl.colorMask(true, true, true, false); // names; the last channel holds distance
+      gl.useProgram(sign.p); gl.bindVertexArray(none); gl.uniformMatrix4fv(sign.u.vp, false, vp); gl.uniform2f(sign.u.side, cy, -sy); gl.uniform1i(sign.u.a, 0);
+      for (const { head: [x, y, z], tag } of [...people].reverse()) { const tall = Math.max(.13, Math.hypot(x, z) * .04); bind(0, tag.tex); gl.uniform3f(sign.u.at, x, y + .2, z); gl.uniform2f(sign.u.size, tall * tag.wide, tall); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+      gl.depthMask(true); gl.colorMask(true, true, true, true); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, T.main.fb); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, T.flat.fb); gl.blitFramebuffer(0, 0, T.w, T.h, 0, 0, T.w, T.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
       pass(contact, T.ao, { a: T.flat.tex }, u => gl.uniform2f(u.lens, tan * aspect, tan));
       T.glow.forEach((g, i) => pass(down, g, { a: i ? T.glow[i - 1].tex : T.flat.tex }, u => gl.uniform1f(u.first, i ? 0 : 1)));
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
       for (let i = T.glow.length - 1; i; i--) pass(blur, T.glow[i - 1], { a: T.glow[i].tex });
       gl.disable(gl.BLEND);
-      pass(film, null, { a: T.flat.tex, ao: T.ao.tex, glow: T.glow[0].tex }, u => { gl.uniform1f(u.t, time); gl.uniform2f(u.res, T.w, T.h); });
+      pass(film, null, { a: T.flat.tex, ao: T.ao.tex, glow: T.glow[0].tex }, u => { gl.uniform1f(u.t, time); gl.uniform1f(u.beat, beat); gl.uniform2f(u.res, T.w, T.h); gl.uniform4fv(u.heads, heads); });
     },
   };
 }

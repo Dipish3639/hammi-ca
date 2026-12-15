@@ -51,7 +51,7 @@ const VIEW = 2; // chunks each way; the haze is solid before the edge
 // shortcut: chunk numbers hash as 32-bit, so the floor repeats after 4 billion chunks (137 million km)
 let seed = 0, seedText = '', chunks = new Map(), me = { x: 0, z: 0, yaw: 0, pitch: 0 };
 const answered = new Set(), levelled = new Set(), doorState = new Map(), dark = new Set(), props = new Map(); // what you changed, kept until a new seed
-let held = null, seat = null, term = null, call = null, aim = null, drinks = 0, eye = 1.62;
+let held = null, seat = null, term = null, call = null, aim = null, drinks = 0, eye = 1.62, calls = 0, days = 0;
 const order = [];
 for (let z = -VIEW; z <= VIEW; z++) for (let x = -VIEW; x <= VIEW; x++) order.push([x, z]);
 order.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
@@ -68,7 +68,7 @@ function adopt(cx, cz, data) {
   for (let r = 2; r < 12; r++) if (dark.has(key + ',' + r)) c.lv[r] = .03;
   c.props.forEach((p, i) => {
     const id = `${key},${i}`;
-    if (!props.has(id)) props.set(id, { t: 'prop', kind: p.kind, x: p.x + ox, y: p.y, z: p.z + oz, yaw: p.yaw, roll: 0, v: null });
+    if (!props.has(id)) props.set(id, { t: 'prop', id, kind: p.kind, x: p.x + ox, y: p.y, z: p.z + oz, yaw: p.yaw, roll: 0, v: null });
   });
   chunks.set(key, c);
 }
@@ -95,28 +95,28 @@ function stream() {
 function enter(text, from = [.0, .35, -.42]) {
   for (const c of chunks.values()) c.mesh.free();
   for (const kept of [chunks, answered, levelled, doorState, dark, props]) kept.clear();
-  seat = call = aim = motif = null; phrase = 0; job++;
-  if (held) props.set('carried', held); // what is in your hand rides along
+  seat = call = aim = motif = null; phrase = calls = days = 0; job++;
+  if (held) props.set(held.id = bag + ++bagged, held); // what is in your hand rides along
   seedText = text; seed = seedFrom(text); history.replaceState(null, '', '#' + encodeURIComponent(text));
   adopt(0, 0, build(seed, 0, 0)); // the first chunk always has an elevator
   const lift = chunks.get('0,0').items.find(i => i.t === 'lift'), [a, b, yaw] = from; // a to the right of its middle, b towards the back, turned yaw from its doors
   me = { x: lift.cx - lift.v[1] * -a + lift.v[0] * b, z: lift.cz - lift.v[0] * a + lift.v[1] * b, yaw: Math.atan2(lift.v[0], lift.v[1]) + yaw, pitch: me.pitch };
-  showFloor(text); stream();
+  showFloor(text); stream(); joinFloor();
 }
 // ---------- the elevator ----------
 let typed = '', ride = null;
 const liftHere = () => { const c = chunkAt(me.x, me.z); return c && c.rooms[c.cells[cellOf(c, me.x, me.z)] - 2]?.kind === Gen.LIFT ? c.items.find(i => i.t === 'lift') : null; };
+const clear = lift => (me.x - lift.c.ox - lift.x) * lift.v[0] + (me.z - lift.c.oz - lift.z) * lift.v[1] >= .4; // of the doors
 function press(k) {
   const lift = liftHere(); if (!lift || ride) return;
   thud(1900, .05, .35); tone(k === 'GO' ? 520 : 700, .08, .06, 0, 'triangle');
   if (k === 'ANY') typed = randomSeed();
   else if (k === '⌫') typed = typed.slice(0, -1);
   else if (k !== 'GO') typed = (typed + k).slice(-9);
-  else if (!typed || typed === seedText) { typed = ''; lift.open = !lift.open; }
+  else if (!typed || typed === seedText) { typed = ''; lift.open = !lift.open; share('d:' + lift.key, +lift.open); }
   else {
-    const d = [me.x - lift.c.ox - lift.x, me.z - lift.c.oz - lift.z];
-    if (d[0] * lift.v[0] + d[1] * lift.v[1] < .4) return say('Please stand clear of the doors.', 3);
-    ride = { to: typed, t: 0, tick: 0, swapped: false }; lift.open = false; typed = '';
+    if (!clear(lift)) return say('Please stand clear of the doors.', 3);
+    ride = { to: typed, t: 0, tick: 0, swapped: false }; lift.open = false; tell({ t: 'ride', c: lift.c.key, to: typed }); share('d:' + lift.key, 0); typed = '';
   }
   showFloor(typed || seedText);
 }
@@ -129,7 +129,7 @@ function travel(dt) {
     const [vx, vz] = lift.v, x = me.x - lift.c.ox - lift.cx, z = me.z - lift.c.oz - lift.cz, to = ride.to;
     enter(to, [x * vz - z * vx, x * vx + z * vz, me.yaw - Math.atan2(vx, vz)]); ride.swapped = true;
   }
-  if (ride.t > 4.8) { ride = null; tone(1047, 1.4, .16); tone(784, 1.8, .14, .35); liftHere().open = true; say(`Floor ${seedText}.`, 3); }
+  if (ride.t > 4.8) { ride = null; tone(1047, 1.4, .16); tone(784, 1.8, .14, .35); const here = liftHere(); here.open = true; share('d:' + here.key, 1); say(`Floor ${seedText}.`, 3); }
 }
 const chunkAt = (x, z) => chunks.get(ck(here(x), here(z)));
 const cellOf = (c, x, z) => Math.floor((z - c.oz) / S) * N + Math.floor((x - c.ox) / S);
@@ -145,7 +145,7 @@ function solidsNear(x, z) { // [box, chunk] for every chunk within a metre, clos
     if (!c) continue;
     const lx = x - c.ox, lz = z - c.oz, close = b => lx > b.x0 - 1 && lx < b.x1 + 1 && lz > b.z0 - 1 && lz < b.z1 + 1;
     for (const b of c.solids) if (close(b)) out.push([b, c]);
-    for (const i of c.items) if (i.solid && i.a < (i.t === 'lift' ? .8 : .25) && close(i.solid)) out.push([i.solid, c]);
+    for (const i of c.items) if (i.solid && i.a < (i.t === 'lift' ? .8 : .25) && close(i.solid)) out.push([i.solid, c, i]);
   }
   return out;
 }
@@ -245,7 +245,7 @@ const USE = { // radius of the target, lowest and highest point (0, 0: just wher
   phone: [.22, .8, 1.05, i => answered.has(i.key) ? '' : 'Answer'], door: [.5, .2, 2, i => i.open ? 'Close' : 'Open'],
   locked: [.45, .2, 2, () => 'Try the handle'], switch: [.1, 1.15, 1.25, () => 'Light switch'],
   terminal: [.24, .85, 1.1, i => levelled.has(i.key) ? '' : 'Level the day'], memo: [.13, 0, 0, () => 'Read'],
-  cooler: [.22, .3, 1.3, () => 'Have some water'], chair: [.28, .4, .8, () => 'Sit down'], prop: [.1, 0, 0, i => 'Pick up the ' + PROPS[i.kind]],
+  cooler: [.22, .3, 1.3, () => 'Have some water'], chair: [.28, .4, .8, i => [...others.values()].some(p => p.sits && Math.hypot(p.x - i.x - i.c.ox, p.z - i.z - i.c.oz) < .5) ? '' : 'Sit down'], prop: [.1, 0, 0, i => i.by ? '' : 'Pick up the ' + PROPS[i.kind]],
   lift: [.5, .2, 2, i => i.open || ride || liftHere() ? '' : 'Call the elevator'],
   button: [.034, 0, 0, i => ride || !liftHere() ? '' : i.k === 'GO' ? (typed && typed !== seedText ? 'Go to floor ' + typed : liftHere().open ? 'Close the doors' : 'Open the doors') : i.k === 'ANY' ? 'Any floor at all' : i.k === '⌫' ? 'Take one back' : i.k],
 };
@@ -281,15 +281,15 @@ function use() {
   const { i, x, z } = aim;
   if (i.t === 'prop') { held = i; i.v = null; i.roll = 0; thud(900, .06, .15); }
   else if (i.t === 'phone') {
-    const k = hash(seed, ...numbers(i.key)); answered.add(i.key); call = { i, until: performance.now() + 9000 }; thud(1800, .05, .3);
+    const k = hash(seed, ...numbers(i.key)); answered.add(i.key); calls++; share('p:' + i.key, 1); call = { i, until: performance.now() + 9000 }; thud(1800, .05, .3);
     say(`${WHO[k % WHO.length]} ${WHAT[(k >>> 8) % WHAT.length]}. ${THEN[(k >>> 16) % THEN.length]}`, 9);
   } else if (i.t === 'door') {
     if (i.open && Math.hypot(x - me.x, z - me.z) < .75) return say('You are standing in it.', 2);
-    i.open = !i.open; doorState.set(i.key, i.open); thud(1400, .05, .3); if (i.open) thud(300, .5, .06, 6, 'bandpass');
+    i.open = !i.open; doorState.set(i.key, i.open); share('d:' + i.key, +i.open); thud(1400, .05, .3); if (i.open) thud(300, .5, .06, 6, 'bandpass');
   } else if (i.t === 'button') press(i.k);
-  else if (i.t === 'lift') { i.open = true; thud(1900, .05, .35); tone(1047, 1.2, .12, .2); }
+  else if (i.t === 'lift') { i.open = true; share('d:' + i.key, 1); thud(1900, .05, .35); tone(1047, 1.2, .12, .2); }
   else if (i.t === 'locked') { thud(1100, .06, .35); setTimeout(() => thud(1000, .06, .3), 120); say(pick(LOCKED, i.key), 4); }
-  else if (i.t === 'switch') { const k = i.c.key + ',' + i.reg; if (!dark.delete(k)) dark.add(k); thud(2600, .03, .4); }
+  else if (i.t === 'switch') { const k = i.c.key + ',' + i.reg; if (!dark.delete(k)) dark.add(k); share('l:' + k, +dark.has(k)); thud(2600, .03, .4); }
   else if (i.t === 'memo') { thud(5000, .18, .1, 1, 'highpass'); say(pick(MEMOS, i.key), 8); }
   else if (i.t === 'cooler') { for (let k = 0; k < 4; k++) tone(170 + k * 45 + Math.random() * 30, .14, .16, k * .16); say(DRINK[drinks++ % DRINK.length], 4); }
   else if (i.t === 'chair') { seat = { x: me.x, z: me.z }; me.x = x; me.z = z; me.yaw = i.yaw || 0; me.pitch = 0; thud(240, .2, .35); say(pick(SIT, i.key), 4); }
@@ -299,7 +299,7 @@ function stand() { me.x = seat.x; me.z = seat.z; seat = null; thud(300, .12, .2)
 function release(speed) {
   const p = held, f = forward(); held = null;
   if (inside(p.x, p.y, p.z) || wallBetween(p.x, p.z)) { p.x = me.x; p.z = me.z; p.y = Math.max(p.y, .9); } // never let go of it inside something
-  p.v = [f[0] * speed, f[1] * speed + (speed ? 1.2 : 0), f[2] * speed]; p.bounced = 0;
+  p.v = [f[0] * speed, f[1] * speed + (speed ? 1.2 : 0), f[2] * speed]; p.bounced = 0; p.mine = true; sent = ''; nextSend = 0; sendPlace(performance.now()); shareThing(p);
 }
 function inside(x, y, z) {
   if (y < 0 || y > H - .1) return true;
@@ -317,9 +317,9 @@ function fly(p, dt) { // gravity and bounces, one axis at a time
     });
     p.roll += Math.hypot(v[0], v[2]) * h * 5;
     for (const b of c.bins) if (p.y < .3 && Math.hypot(b.x + c.ox - p.x, b.z + c.oz - p.z) < .16) {
-      p.x = b.x + c.ox; p.z = b.z + c.oz; p.y = .02; p.v = null; tone(880, .3, .15); tone(1320, .5, .12, .12); return say('Filed.', 2);
+      p.x = b.x + c.ox; p.z = b.z + c.oz; p.y = .02; p.v = null; tone(880, .3, .15); tone(1320, .5, .12, .12); if (p.mine) { say('Filed.', 2); shareThing(p); } return;
     }
-    if (Math.hypot(...v) < .12 && inside(p.x, p.y - .02, p.z)) { p.v = null; p.roll = 0; }
+    if (Math.hypot(...v) < .12 && inside(p.x, p.y - .02, p.z)) { p.v = null; p.roll = 0; if (p.mine) shareThing(p); } // where it really came to rest
   }
 }
 
@@ -343,7 +343,7 @@ function termKey(code) {
   term.at = (term.at + move[0] + 9) % 9; term.h[term.at] = Math.max(-3, Math.min(3, term.h[term.at] + move[1]));
   tone(move[1] ? 440 + term.h[term.at] * 60 : 300, .06, .1, 0, 'square');
   if (term.h.some(h => h)) return showTerminal();
-  levelled.add(term.i.key); closeTerminal(); [523, 659, 784].forEach((f, k) => tone(f, .5, .12, k * .13));
+  levelled.add(term.i.key); days++; share('t:' + term.i.key, 1); closeTerminal(); [523, 659, 784].forEach((f, k) => tone(f, .5, .12, k * .13));
   say('The day is level. Nobody will notice, which is how they will know.', 6);
 }
 
@@ -355,7 +355,7 @@ async function lock() { try { await canvas.requestPointerLock(); } catch { /* ar
 const randomSeed = () => String(1 + Math.floor(Math.random() * 999999));
 $('form').onsubmit = e => {
   e.preventDefault();
-  document.activeElement.blur(); $('menu').hidden = true; playing = true; startAudio(); lock();
+  document.activeElement.blur(); $('menu').hidden = true; playing = true; startAudio(); lock(); connect();
 };
 document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && playing) pause(); });
 canvas.onclick = () => {
@@ -382,7 +382,8 @@ addEventListener('blur', () => { if (playing) pause(); });
 const R = .3; // player radius, also in test.js
 function hits(x, z) {
   if (!chunkAt(x, z)) return true; // not built yet
-  return solidsNear(x, z).some(([b, c]) => Math.hypot(Math.max(b.x0 + c.ox - x, 0, x - c.ox - b.x1), Math.max(b.z0 + c.oz - z, 0, z - c.oz - b.z1)) < R);
+  const touch = (b, c, x, z) => Math.hypot(Math.max(b.x0 + c.ox - x, 0, x - c.ox - b.x1), Math.max(b.z0 + c.oz - z, 0, z - c.oz - b.z1)) < R;
+  return solidsNear(x, z).some(([b, c, door]) => touch(b, c, x, z) && !(door && touch(b, c, me.x, me.z))); // if somebody shuts a door on you, you can still step out of it
 }
 
 // ---------- frame ----------
@@ -405,6 +406,10 @@ function update(dt, now) {
     }
     swing = Math.min(1, swing + dt * 5);
   } else swing = Math.max(0, swing - dt * 5);
+  if (!seat) for (const p of others.values()) { // two people cannot quite stand in one place: you are eased apart
+    const dx = me.x - p.x, dz = me.z - p.z, d = Math.hypot(dx, dz), push = (.6 - d) * dt * 5; if (!p.at || push <= 0) continue;
+    const x = me.x + (d ? dx / d : 1) * push, z = me.z + (d ? dz / d : 0) * push; if (!hits(x, me.z)) me.x = x; if (!hits(me.x, z)) me.z = z;
+  }
   eye += ((seat ? 1.15 : 1.62) - eye) * Math.min(1, dt * 7);
 
   for (const c of chunks.values()) {
@@ -440,7 +445,7 @@ function update(dt, now) {
   const hint = term ? '' : held ? 'E  put down    F  throw' : seat ? 'E  stand up' : aim ? 'E  ' + aim.text : '';
   if ($('hint').textContent !== hint) { $('hint').textContent = hint; $('dot').className = aim ? 'on' : ''; }
   if (now > sayUntil && $('say').textContent) $('say').textContent = '';
-  const hud = `Floor ${ride ? '...' : seedText}\n${chunkAt(me.x, me.z).dept}\nCalls answered: ${answered.size}\nDays levelled: ${levelled.size}`;
+  const hud = `Floor ${ride ? '...' : seedText}\n${chunkAt(me.x, me.z).dept}\nCalls answered: ${calls}\nDays levelled: ${days}${others.size ? '\nWith you: ' + [...others.values()].slice(0, 5).map(p => p.name).join(', ') + (others.size > 5 ? ` and ${others.size - 5} more` : '') : ''}`;
   if ($('hud').textContent !== hud) $('hud').textContent = hud;
 }
 const spin = (yaw, roll = 0) => { const c = Math.cos(yaw), s = Math.sin(yaw), a = Math.cos(roll), b = Math.sin(roll); return [c, 0, -s, s * b, a, c * b, s * a, -b, c * a]; };
@@ -472,11 +477,21 @@ function draw(now) {
       }
     }
   }
+  const people = [];
+  for (const p of others.values()) {
+    const dx = p.x - me.x, dz = p.z - me.z, far = Math.hypot(dx, dz), c = chunkAt(p.x, p.z);
+    if (!p.at || !man.vao || far < .3 || far > 45 || -dx * sy - dz * cy < -1.5 || !c?.regs?.[c.cells[cellOf(c, p.x, p.z)]]) continue;
+    const light = lightAt(p.x, p.z), [hx, hy, hz] = headOf(p);
+    things.push({ mesh: man, off: [dx, -view, dz], rot: spin(p.body).map(v => v * p.size), tint: light, regs: p.regs, bones: p.bones, dye: p.dye, cut: p.cut, far: far > SIZE });
+    if (p.thing) { const [x, y, z] = pointOn(p, p.hand); add('prop' + p.kind, x, y - .03, z, spin(p.body + .4), light); }
+    people.push({ far, head: [hx - me.x, hy - view, hz - me.z], feet: [dx, dz], tag: p.tag });
+  }
+  people.sort((a, b) => a.far - b.far);
   for (const p of props.values()) {
-    if (Math.hypot(p.x - me.x, p.z - me.z) > 22) continue;
+    if (p.by || Math.hypot(p.x - me.x, p.z - me.z) > 22) continue;
     const c = chunkAt(p.x, p.z); if (p === held || c?.regs?.[c.cells[cellOf(c, p.x, p.z)]]) add('prop' + p.kind, p.x, p.y, p.z, spin(p.yaw, p.roll), lightAt(p.x, p.z));
   }
-  R3.draw({ things, yaw: me.yaw, pitch: me.pitch, eye: view, time: now / 1000 % 3600, width: Math.max(2, Math.round(w * dpr)), height: Math.max(2, Math.round(h * dpr)) });
+  R3.draw({ things, people, beat: now / (calm.matches ? 12000 : 1000) % 3600, yaw: me.yaw, pitch: me.pitch, eye: view, time: now / 1000 % 3600, width: Math.max(2, Math.round(w * dpr)), height: Math.max(2, Math.round(h * dpr)) });
 }
 function frame(now) {
   const real = now - last, dt = Math.min(.05, real / 1000); last = now;
@@ -485,8 +500,9 @@ function frame(now) {
     if (real < 200) slow = slow * .97 + real * .03;
     if (slow > 26 && scale > .55) { scale -= .1; slow = 16; } // drop resolution rather than stutter
   }
+  if (arrived) { moveOthers(dt, now); sendPlace(now); }
   draw(now); requestAnimationFrame(frame);
 }
 let first = ''; try { first = decodeURIComponent(location.hash.slice(1)).slice(0, 60); } catch { /* malformed link: use a random seed */ }
-enter(first || randomSeed());
+enter(first || '1', [Math.random() - .5, Math.random() * .8 - .25, -.42]); // everyone arrives in the same elevator
 requestAnimationFrame(frame);

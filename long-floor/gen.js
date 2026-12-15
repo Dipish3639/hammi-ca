@@ -103,8 +103,8 @@ function world(root) {
     function grid(nu, nv, at, col, mat, reg, light, twoSided) { // at(i, j) -> [x,y,z, nx,ny,nz], with u x v facing out
       const base = count, out = tris[reg] || (tris[reg] = []);
       for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
-        const p = at(i, j), l = typeof light === 'function' ? light(i, j) : light || shade(p[0], p[1], p[2], p[3], p[4], p[5], reg);
-        V.push(p[0], p[1], p[2], p[3], p[4], p[5], reg, col[0], col[1], col[2], mat, l[0], l[1], l[2]); count++;
+        const p = at(i, j), tone = typeof col === 'function' ? col(i, j) : col, l = typeof light === 'function' ? light(i, j) : light || shade(p[0], p[1], p[2], p[3], p[4], p[5], reg);
+        V.push(p[0], p[1], p[2], p[3], p[4], p[5], reg, tone[0], tone[1], tone[2], mat, l[0], l[1], l[2]); count++;
       }
       for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
         const a = base + j * (nu + 1) + i, b = a + nu + 1;
@@ -590,7 +590,7 @@ function world(root) {
     return { cells, rooms, dept: dept.name, ...M.pack(), solids, items, props, bins, glow };
   }
 
-  const api = { N, S, H, SIZE, PROPS, LIFT, PANEL, hash, seedFrom, rng, opening, layout, models, build };
+  const api = { N, S, H, SIZE, PROPS, LIFT, PANEL, hash, seedFrom, rng, opening, layout, mesher, models, build };
   if (typeof module !== 'undefined') module.exports = api; else root.Gen = api;
 }
 world(globalThis);
