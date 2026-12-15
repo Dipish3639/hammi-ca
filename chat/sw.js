@@ -1,6 +1,6 @@
 // Hammi Chat service worker: the app shell works offline, and push notifications show with the app closed.
-const CACHE = 'hammichat-0.10.2';
-const SHELL = ['./', 'index.html', 'app.css?v=0.10.2', 'app.js?v=0.10.2', 'emoji.js?v=0.10.2', 'e2ee.js?v=0.10.2', 'dyicons.js?v=0.10.2', 'dynui.js?v=0.10.2', 'icon.png', 'manifest.webmanifest'];
+const CACHE = 'hammichat-0.11.0';
+const SHELL = ['./', 'index.html', 'app.css?v=0.11.0', 'app.js?v=0.11.0', 'emoji.js?v=0.11.0', 'e2ee.js?v=0.11.0', 'dyicons.js?v=0.11.0', 'dynui.js?v=0.11.0', 'icon.png', 'manifest.webmanifest'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => {}).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('hammichat-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {

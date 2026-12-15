@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=0.10.2">
+<link rel="stylesheet" href="app.css?v=0.11.0">
 <script>try{var t=JSON.parse(localStorage.getItem("hammichat_settings")||"{}").theme;if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body>
@@ -64,6 +64,7 @@
       <input type="file" id="file-input" multiple hidden>
       <label class="lb" for="input" id="prompt-label">hammi</label><div class="edw" id="edw"><div class="mdm" id="mdm" aria-hidden="true"></div><textarea id="input" rows="1" spellcheck="true" placeholder="message · /help for commands"></textarea></div>
       <button type="button" class="tool" id="btn-gif" title="Find a GIF" aria-label="Find a GIF"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5.5" width="19" height="13" rx="2"/><path d="M9.6 10.2a2 2 0 0 0-1.6-.7c-1.3 0-2 1.1-2 2.5s.7 2.5 2 2.5c1 0 1.6-.6 1.6-1.6V12H8.2"/><path d="M12.3 9.5v5"/><path d="M18 9.5h-2.6v5M15.4 12h2.2"/></svg></button>
+      <button type="button" class="tool" id="btn-stk" title="Stickers" aria-label="Stickers"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.5 3H7a4 4 0 0 0-4 4v10a4 4 0 0 0 4 4h6.5L21 13.5V7a4 4 0 0 0-4-4z"/><path d="M13.5 21v-3.5a4 4 0 0 1 4-4H21"/><path d="M8.5 9.5h.01M14.5 9.5h.01"/><path d="M8.5 13.5s1.2 1.5 3 1.5"/></svg></button>
       <button type="button" class="tool" id="btn-emo" title="Emoji" aria-label="Emoji"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01M15 9h.01"/></svg></button>
       </div>
       <button type="submit" class="k orange send" aria-label="Send">send</button>
@@ -129,8 +130,8 @@
     <div class="ask-actions"><button type="button" class="k grey" id="ask-cancel">cancel</button><button type="submit" class="k orange" id="ask-ok">ok</button></div>
   </form>
 </div>
-<div class="pop" id="gifs" hidden role="dialog" aria-label="GIFs and emoji">
-  <div class="poptabs" id="pop-tabs"><button type="button" data-ptab="gif">gifs</button><button type="button" data-ptab="emoji">emoji</button><span class="grow"></span><b class="popsrc" id="pop-src">klipy</b></div>
+<div class="pop" id="gifs" hidden role="dialog" aria-label="GIFs, emoji and stickers">
+  <div class="poptabs" id="pop-tabs"><button type="button" data-ptab="gif">gifs</button><button type="button" data-ptab="emoji">emoji</button><button type="button" data-ptab="stk">stickers</button><span class="grow"></span><b class="popsrc" id="pop-src">klipy</b></div>
   <div class="ppane" id="pp-gif">
     <label class="psearch"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="gif-input" placeholder="search klipy" autocomplete="off"></label>
     <div id="gif-tiles" class="gtiles"></div>
@@ -141,6 +142,11 @@
     <label class="psearch"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="emo-input" placeholder="find the perfect emoji" autocomplete="off"></label>
     <div class="emobody"><nav class="emocats" id="emo-cats"></nav><div class="emogrid" id="emo-grid"></div></div>
     <div class="emofoot" id="emo-foot"></div>
+  </div>
+  <div class="ppane" id="pp-stk" hidden>
+    <div class="stkbar"><label class="psearch"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="stk-input" placeholder="find a sticker" autocomplete="off"></label><button type="button" class="k black sm" id="stk-edit" title="Rename or delete stickers">edit</button></div>
+    <div class="stkgrid" id="stk-grid"></div>
+    <input type="file" id="stk-file" accept="image/png,image/gif,image/webp,image/apng" hidden>
   </div>
 </div>
 <div class="overlay" id="jump" hidden>
@@ -190,10 +196,10 @@
 </div>
 
 <script src="/account/hammi-account.js?v=3"></script>
-<script src="e2ee.js?v=0.10.2"></script>
-<script src="dyicons.js?v=0.10.2"></script>
-<script src="dynui.js?v=0.10.2"></script>
-<script src="emoji.js?v=0.10.2"></script>
-<script src="app.js?v=0.10.2"></script>
+<script src="e2ee.js?v=0.11.0"></script>
+<script src="dyicons.js?v=0.11.0"></script>
+<script src="dynui.js?v=0.11.0"></script>
+<script src="emoji.js?v=0.11.0"></script>
+<script src="app.js?v=0.11.0"></script>
 </body>
 </html>

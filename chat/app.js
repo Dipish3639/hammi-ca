@@ -7,7 +7,7 @@
 const NOOKARA = 'https://nookara.cc';
 const NOOKARA_WS = 'wss://nookara.cc';
 const APP_ID = 'app_8df4644bb50d66f71773'; // the Nookara app this client signs in with (My Account > Apps on nookara.cc)
-const CLIENT = { name: 'Hammi Chat', version: '0.10.2' };
+const CLIENT = { name: 'Hammi Chat', version: '0.11.0' };
 const LS = { token: 'hammichat_token', user: 'hammichat_user', sessions: 'hammichat_sessions', last: 'hammichat_last', extra: 'hammichat_extra_instances' };
 
 // ───────────────────────── small helpers ─────────────────────────
@@ -443,6 +443,7 @@ function onInstFrame(c, m) {
       return;
     }
     case 'chat_message_pinned': updateMessage(`c|${c.origin}|${m.channel}`, m.id || m.message?.id, x => ({ ...x, pinned: m.pinned !== false })); return;
+    case 'chat_stickers_update': if (m.server) { STK.srv[skey(c.origin, m.server)] = { list: (m.stickers || []).map(x => ({ ...x, url: iconOf(c.origin, x.url) })).filter(x => x.url), max: STK.srv[skey(c.origin, m.server)]?.max || 30 }; if (!$('gifs').hidden && P.tab === 'stk') drawStickers(); } return;
     case 'chat_reactions': updateMessage(`c|${c.origin}|${m.channel}`, m.id, x => ({ ...x, reactions: m.reactions })); return;
     case 'chat_typing': setTyping(`c|${c.origin}|${m.channel}`, m.username, m.typing !== false); return;
     case 'chat_ack': if (m.message && sdmAt(c.origin, m.message.channel)) prep(c, m.message).then(x => settle(c, m.nonce, x)); else settle(c, m.nonce, m.message); return;
@@ -734,14 +735,14 @@ async function sendSdm(v, text, atts, id, n, reply) {
   if (!sendInst(c, frame)) { c.acks.delete(n); fail('offline'); }
 }
 // a signature for a message to an Ember server, when this account can sign there (null otherwise: it goes unsigned)
-async function signFor(c, v, body, { reply_to = null, edit_of = null, attachments = [] } = {}) {
+async function signFor(c, v, body, { reply_to = null, edit_of = null, attachments = [], sticker = null } = {}) {
   if (!SET.sign) return null;
   const nid = c.user?.nookara_id || c.user?.velora_id;
   if (!HC?.canSign() || !nid || !(c.info?.features?.signing ?? isNookaraMode(c.info?.accounts_mode))) return null;
   // each file is signed by its sha256, a Klipy GIF by its address; anything else can't be signed
   const refs = attachments.map(a => (/^[0-9a-f]{64}$/.test(String(a.sha256 || '')) ? a.sha256 : /^https:\/\/([a-z0-9-]+\.)*klipy\.com\//i.test(a.url || '') ? `url:${a.url.slice(0, 512)}` : null));
   if (refs.includes(null)) return null;
-  try { return await HC.signMessage({ instance: c.origin, community: v.sid, channel: v.cid, author: nid, body, attachments: refs, reply_to, edit_of }, c.info); }
+  try { return await HC.signMessage({ instance: c.origin, community: v.sid, channel: v.cid, author: nid, body, attachments: refs, reply_to, edit_of, sticker }, c.info); }
   catch { return null; }
 }
 async function saveEdit(text) {
@@ -1315,14 +1316,17 @@ function renderLog(stick) {
     if (m.sealed === 'locked') tx += '<span class="rx">[locked: an encrypted DM. Type /unlock to read your DMs here]</span>';
     else if (m.sealed === 'failed') tx += '<span class="rx">[encrypted for a key this device doesn\'t have]</span>';
     else {
-      const body = String(m.body || ''), pics = inlinePics(body);
+      const body = String(m.body || ''), stk = !m.sticker && stickerOfBody(body), pics = stk ? [] : inlinePics(body);
+      // a sticker: a server one (m.sticker) or a personal one (the whole text is its picture link)
+      if (m.sticker) { if (body.trim()) tx += fmt(body, myNames, ctx); tx += stickerHtml(m.sticker, 'srv'); }
+      else if (stk) tx += stickerHtml(stk, 'mine');
       // a message that is only a GIF/image link shows just the picture
-      if (!(pics.length === 1 && body.trim() === pics[0])) tx += fmt(body, myNames, ctx);
+      else if (!(pics.length === 1 && body.trim() === pics[0])) tx += fmt(body, myNames, ctx);
       for (const u of pics) tx += `<a class="att pic" href="${esc(u)}" target="_blank" rel="noopener noreferrer"><img src="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer"></a>`;
       for (const x of inlineMedia(body)) tx += x.kind === 'audio' ? `<audio class="att media" controls preload="none" src="${esc(x.src)}" data-url="${esc(x.url)}" onerror="hcMediaFail(this)"></audio>` : `<video class="att media" ${x.gif ? 'autoplay loop muted playsinline' : 'controls playsinline preload="metadata"'} src="${esc(x.src)}" data-url="${esc(x.url)}" onerror="hcMediaFail(this)"></video>`;
       for (const code of giftCodes(body)) tx += giftCard(code);
       if (m.embeds?.length) tx += embedsHtml(m.embeds, ctx);
-      tx += linkCards(m, body, new Set([...pics, ...inlineMedia(body).map(x => x.url)]));
+      if (!stk) tx += linkCards(m, body, new Set([...pics, ...inlineMedia(body).map(x => x.url)]));
     }
     if (m.thinking || m.interaction?.thinking) tx += '<span class="ed">thinking…</span>';
     if (m.poll) tx += pollHtml(m);
@@ -2812,9 +2816,10 @@ document.addEventListener('click', e => {
   else if (a === 'newdm') ask({ title: 'new message', tag: 'dm', text: 'Who do you want to message?', hint: 'a Nookara username, or name@homeserver for someone on another Ember homeserver', placeholder: 'username', ok: 'open', check: v => (/^@?[A-Za-z0-9_.-]{1,32}([@~][a-z0-9.-]+(:\d+)?)?$/i.test(v) ? '' : 'that is not a username (name, or name@homeserver)') }).then(v => { if (v) openDmWith(v); });
   else if (a === 'older') loadMessages(S.view, true);
   else if (a === 'noreply') setReply(null);
-  else if (a === 'reply') { const m = findMsg(b.dataset.id); if (m) setReply({ id: m.id, who: m.author?.display_name || m.author?.username || '?', text: m.body || (m.attachments?.length || m.encFiles?.length ? 'Attachment' : '') }); }
+  else if (a === 'reply') { const m = findMsg(b.dataset.id); if (m) setReply({ id: m.id, who: m.author?.display_name || m.author?.username || '?', text: m.sticker ? `[sticker ${m.sticker.name || ''}]`.replace(' ]', ']') : stickerOfBody(m.body) ? `[sticker ${stickerOfBody(m.body).name}]` : m.body || (m.attachments?.length || m.encFiles?.length ? 'Attachment' : '') }); }
   else if (a === 'edit') { const m = findMsg(b.dataset.id); if (m) { S.editing = { id: m.id, vkey: vkeyOf(S.view) }; input.value = m.body || ''; setPromptLabel(); autosize(); input.focus(); } }
   else if (a === 'del') deleteMsg(b.dataset.id);
+  else if (a === 'stkinfo') stickerInfo(b);
   else if (a === 'efile') {
     b.disabled = true; b.textContent += ' (opening...)';
     HC.openFile(b.dataset.link).then(url => {
@@ -2919,9 +2924,22 @@ $('gif-tiles').addEventListener('click', e => { const b = e.target.closest('[dat
 $('emo-input').addEventListener('input', e => { P.q = e.target.value; drawEmoji(); });
 $('emo-cats').addEventListener('click', e => { const b = e.target.closest('[data-ecat]'); if (!b) return; P.q = ''; $('emo-input').value = ''; drawEmoji(); const h = document.getElementById('ec-' + b.dataset.ecat.replace(/\W/g, '_')); if (h) $('emo-grid').scrollTop = h.offsetTop - $('emo-grid').offsetTop; });
 $('emo-grid').addEventListener('click', e => { const b = e.target.closest('[data-emo]'); if (b) pickEmoji(b.dataset.emo); });
+$('btn-stk').addEventListener('click', () => { if (!$('gifs').hidden && P.tab === 'stk' && P.mode === 'compose') { closePop(); return; } openPop('stk'); });
+$('stk-input').addEventListener('input', e => { P.q = e.target.value; drawStickers(); });
+$('stk-edit').addEventListener('click', () => { STK.edit = !STK.edit; drawStickers(); });
+let stkAddKind = 'mine';
+$('stk-file').addEventListener('change', e => { const f = e.target.files?.[0]; e.target.value = ''; addSticker(stkAddKind, f); });
+$('stk-grid').addEventListener('click', e => {
+  const b = e.target.closest('[data-stk], [data-stkadd], [data-stkren], [data-stkdel]'); if (!b) return;
+  if (b.dataset.stkadd) { stkAddKind = b.dataset.stkadd; $('stk-file').click(); }
+  else if (b.dataset.stkren) renameSticker(b.dataset.stkren, b.dataset.id);
+  else if (b.dataset.stkdel) deleteSticker(b.dataset.stkdel, b.dataset.id);
+  else if (STK.edit) renameSticker(b.dataset.stk, b.dataset.id);
+  else pickSticker(b.dataset.stk, b.dataset.id);
+});
 $('emo-grid').addEventListener('mouseover', e => { const b = e.target.closest('[data-emo]'); if (b) $('emo-foot').innerHTML = `<span class="big">${b.innerHTML}</span><b>:${esc(b.dataset.n.replace(/ /g, '_'))}:</b>`; });
 $('gifs').addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); closePop(); input.focus(); } if (e.key === 'Enter' && e.target.id === 'emo-input') { const b = $('emo-grid').querySelector('[data-emo]'); if (b) { e.preventDefault(); pickEmoji(b.dataset.emo); } } });
-document.addEventListener('pointerdown', e => { if (!$('gifs').hidden && !e.target.closest('#gifs, #btn-gif, #btn-emo, [data-act="react"]')) closePop(); });
+document.addEventListener('pointerdown', e => { if (!$('gifs').hidden && !e.target.closest('#gifs, #btn-gif, #btn-emo, #btn-stk, [data-act="react"], #ask')) closePop(); });
 // header search, friends search and add, directory search
 $('hsearch').addEventListener('submit', e => { e.preventDefault(); const q = $('hs-input').value.trim(); if (q) searchCmd(q); });
 document.addEventListener('submit', e => {
@@ -3051,6 +3069,7 @@ function demoData() {
       mk(9, 'helperbot', 'Welcome! Press the box to get in, then pick a role.', { author: { id: 'b:1', username: 'helperbot', bot: true }, captcha: { user: null, ends_at: null, closed_at: null, outcome: null, solved: 14, mine: false }, components: [{ type: 1, components: [{ type: 2, style: 1, label: 'Games', custom_id: 'r1' }, { type: 2, style: 2, label: 'Art', custom_id: 'r2' }, { type: 2, style: 5, label: 'Rules', url: 'https://hammi.ca/' }] }] }),
       mk(10, 'pixelfox', 'that shortcut is wild', { reply_to: { id: 'gone', author: { username: 'nova' }, body: '', gone: true } }),
       mk(11, 'nova', 'found the shortcut, took me 20 tries', { reply: { author: { username: 'Dipish' }, body: 'haha yeah that one is on purpose. there is a shortcut on the left side' } }),
+      mk(12, 'pixelfox', 'https://nookara.cc/uploads/stickers/s0000000002.png#gg'),
     ],
   };
 }
@@ -3302,6 +3321,140 @@ async function joinListed(c) {
   await addServer(origin);
 }
 
+// ── stickers ──
+// Personal stickers live on the Nookara account (/chat/personal-stickers) and go anywhere (channels, DMs) as a message whose
+// whole text is the picture link, https://nookara.cc/uploads/stickers/s<10 hex>.png#name, which other apps show as a picture.
+// Server stickers belong to one Ember server (/servers/:sid/stickers, 30 each), can only be sent there, and travel as
+// `sticker: "<tid>"` on the message (signed with it); messages carry them back as sticker: { tid, name, url, animated }.
+const STICKER_LINK = /^https:\/\/(?:(?:cdn\.)?nookara\.cc|velora\.ikelene\.net)\/uploads\/stickers\/(s[0-9a-f]{10})\.(png|gif)(?:#(\w{1,32}))?$/;
+function stickerOfBody(body) { const t = String(body || '').trim(), m = STICKER_LINK.exec(t); return m ? { psid: m[1], name: m[3] || 'sticker', url: t.split('#')[0], animated: m[2] === 'gif' } : null; }
+const STK = { mine: null, srv: {}, edit: false, busy: false }; // mine: { list, max }; srv: origin|sid -> { list, max }
+const stkName = s => String(s || '').replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 32) || 'sticker';
+const STK_ERR = { too_many_stickers: 'That is as many stickers as fit there.', file_too_large: 'Stickers can be up to 512 KB.', images_only: 'Stickers can be PNG, GIF or WebP pictures.', invalid_sticker: "That picture couldn't be read. Try a PNG, GIF or WebP.", no_file: 'Pick a picture first.', forbidden: 'You need the Manage server permission to add stickers here.', missing_permission: 'You need the Manage server permission to add stickers here.', clone_locked: "Its owner doesn't let it be copied.", cloning_disabled: "That server doesn't let its stickers be copied.", unknown_sticker: 'That sticker is gone.', insufficient_scope: 'Hammi Chat is missing the permission for stickers. Sign out and in again.' };
+const stkErr = e => STK_ERR[e?.message] || (e?.status === 403 ? STK_ERR.forbidden : 'could not do that: ' + (e?.message || 'error'));
+const nkUrl = u => (/^https:\/\//.test(u || '') ? u : String(u || '').startsWith('/') ? NOOKARA + u : '');
+const myStkLink = s => (STICKER_LINK.test(s.send || '') ? s.send : `${nkUrl(s.url).split('#')[0]}#${stkName(s.name)}`);
+const DEMO_STK = [['s0000000001', 'wave', '#ff5a1f'], ['s0000000002', 'gg', '#3c9eff'], ['s0000000003', 'lol', '#8d8d8a']].map(([sid, name, col]) => ({ sid, name, url: 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160"><rect x="8" y="8" width="144" height="144" rx="28" fill="${col}"/><rect x="8" y="8" width="144" height="144" rx="28" fill="none" stroke="#fff" stroke-width="6" stroke-dasharray="2 10"/><text x="80" y="98" font-family="Inter,Arial" font-weight="700" font-size="44" fill="#fff" text-anchor="middle">${name}</text></svg>`), send: `https://nookara.cc/uploads/stickers/${sid}.png#${name}` }));
+async function loadMyStickers(force = false) {
+  if (STK.mine && !force) return;
+  if (S.demo) { STK.mine = { list: STK.mine?.list || DEMO_STK.slice(), max: 10 }; return; }
+  const d = await nk('/chat/personal-stickers').catch(e => ({ error: e }));
+  STK.mine = d.error ? { list: STK.mine?.list || [], max: 10, err: d.error } : { list: d.stickers || [], max: d.max || 10 };
+}
+async function loadSrvStickers(origin, sid, force = false) {
+  const k = skey(origin, sid);
+  if (STK.srv[k] && !force) return;
+  if (S.demo) { STK.srv[k] = { list: STK.srv[k]?.list || [{ tid: 't0000000001', name: 'campfire', url: DEMO_STK[0].url.replace('%23ff5a1f', '%23b8370b').replace('wave', 'fire'), animated: false }], max: 30 }; return; }
+  const c = S.insts.get(origin);
+  const d = c ? await api(c, `/servers/${encodeURIComponent(sid)}/stickers`).catch(() => null) : null;
+  STK.srv[k] = { list: (d?.stickers || []).map(s => ({ ...s, url: iconOf(origin, s.url) })).filter(s => s.url), max: d?.max || 30 };
+}
+async function drawStickers() {
+  const v = S.view, chan = v.kind === 'channel' && !v.dm, grid = $('stk-grid');
+  if (!STK.mine || (chan && !STK.srv[skey(v.origin, v.sid)])) grid.innerHTML = '<div class="fempty"><p>loading stickers…</p></div>';
+  await Promise.all([loadMyStickers(), chan ? loadSrvStickers(v.origin, v.sid) : null]);
+  if ($('gifs').hidden || P.tab !== 'stk') return;
+  const q = P.q.toLowerCase().trim(), hit = s => !q || String(s.name || '').toLowerCase().includes(q);
+  const tile = (s, kind) => `<div class="stk"><button type="button" class="stkb" data-stk="${kind}" data-id="${esc(kind === 'srv' ? s.tid : s.sid)}" title="${esc(s.name)}"><img src="${esc(kind === 'srv' ? s.url : nkUrl(s.url) || s.url)}" alt="${esc(s.name)}" loading="lazy" referrerpolicy="no-referrer"></button>${STK.edit ? `<span class="stked"><button type="button" data-stkren="${kind}" data-id="${esc(kind === 'srv' ? s.tid : s.sid)}" title="Rename">${ic('pencil', 13)}</button><button type="button" class="warn" data-stkdel="${kind}" data-id="${esc(kind === 'srv' ? s.tid : s.sid)}" title="Delete">${ic('trash-2', 13)}</button></span>` : ''}<small>${esc(s.name)}</small></div>`;
+  const add = (kind, label) => (q ? '' : `<div class="stk"><button type="button" class="stkb add" data-stkadd="${kind}" title="${esc(label)}">${ic('plus', 22)}</button><small>${esc(label)}</small></div>`);
+  const mine = STK.mine.list.filter(hit), sv = chan ? STK.srv[skey(v.origin, v.sid)] : null, srv = (sv?.list || []).filter(hit);
+  const srvName = chan ? (S.detail[skey(v.origin, v.sid)]?.server?.name || 'this server') : '';
+  let h = `<h6>my stickers <b>${STK.mine.list.length}/${STK.mine.max}</b></h6>`;
+  h += STK.mine.err ? `<p class="stknote">${esc(STK.mine.err.message === 'insufficient_scope' ? STK_ERR.insufficient_scope : "Couldn't load your stickers right now.")}</p>` : '';
+  h += `<div class="sgrid">${mine.map(s => tile(s, 'mine')).join('')}${add('mine', 'add sticker')}</div><p class="stknote">Yours on Nookara. Send them in any server or DM.</p>`;
+  if (chan) h += `<h6>${esc(srvName)} <b>${sv.list.length}/${sv.max}</b></h6><div class="sgrid">${srv.map(s => tile(s, 'srv')).join('')}${add('srv', 'add to server')}</div><p class="stknote">Only work in this server. Adding needs Manage server.</p>`;
+  grid.innerHTML = h;
+  $('stk-edit').classList.toggle('on', STK.edit);
+}
+// a picture file -> a sticker: on my Nookara account (kind 'mine') or on the open server ('srv')
+async function addSticker(kind, file) {
+  if (!file) return;
+  if (!/^image\/(png|gif|webp|apng)$/.test(file.type)) { toast(STK_ERR.images_only, false); return; }
+  if (file.size > 512 * 1024) { toast(STK_ERR.file_too_large, false); return; }
+  const name = await ask({ title: kind === 'srv' ? 'add server sticker' : 'add sticker', tag: 'sticker', text: 'Name it', hint: 'letters, numbers and _ (up to 32)', value: stkName(file.name), ok: 'add', check: x => (/^\w{1,32}$/.test(x) ? '' : 'letters, numbers and _ only, up to 32') });
+  if (!name) return;
+  const v = S.view;
+  if (S.demo) { const url = URL.createObjectURL(file); if (kind === 'srv') STK.srv[skey(v.origin, v.sid)].list.push({ tid: 't' + nonce().slice(0, 10), name, url }); else STK.mine.list.push({ sid: 's' + nonce().slice(0, 10), name, url, send: `https://nookara.cc/uploads/stickers/s${'0'.repeat(10)}.png#${name}` }); drawStickers(); return; }
+  const fd = new FormData(); fd.append('name', name); fd.append('file', file, file.name || name + '.png');
+  try {
+    if (kind === 'srv') { await api(S.insts.get(v.origin), `/servers/${encodeURIComponent(v.sid)}/stickers`, { method: 'POST', body: fd }); await loadSrvStickers(v.origin, v.sid, true); }
+    else { await nk('/chat/personal-stickers', { method: 'POST', body: fd }); await loadMyStickers(true); }
+    toast(`added ${name}`);
+  } catch (e) { toast(stkErr(e), false); }
+  if (!$('gifs').hidden && P.tab === 'stk') drawStickers();
+}
+async function renameSticker(kind, id) {
+  const v = S.view, list = kind === 'srv' ? STK.srv[skey(v.origin, v.sid)]?.list : STK.mine?.list, s = list?.find(x => (kind === 'srv' ? x.tid : x.sid) === id);
+  if (!s) return;
+  const name = await ask({ title: 'rename sticker', tag: 'sticker', text: 'New name', value: s.name, ok: 'save', check: x => (/^\w{1,32}$/.test(x) ? '' : 'letters, numbers and _ only, up to 32') });
+  if (!name || name === s.name) return;
+  if (S.demo) { s.name = name; drawStickers(); return; }
+  try {
+    if (kind === 'srv') { await api(S.insts.get(v.origin), `/servers/${encodeURIComponent(v.sid)}/stickers/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name }) }); await loadSrvStickers(v.origin, v.sid, true); }
+    else { await nk(`/chat/personal-stickers/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name }) }); await loadMyStickers(true); }
+  } catch (e) { toast(stkErr(e), false); }
+  drawStickers();
+}
+async function deleteSticker(kind, id) {
+  const v = S.view, list = kind === 'srv' ? STK.srv[skey(v.origin, v.sid)]?.list : STK.mine?.list, s = list?.find(x => (kind === 'srv' ? x.tid : x.sid) === id);
+  if (!s || !await ask({ title: 'delete sticker', tag: 'sticker', text: `Delete ${s.name}?`, hint: kind === 'srv' ? 'Messages that used it will say "sticker deleted".' : 'Messages that already used it keep the picture.', input: false, ok: 'delete' })) return;
+  if (S.demo) { list.splice(list.indexOf(s), 1); drawStickers(); return; }
+  try {
+    if (kind === 'srv') { await api(S.insts.get(v.origin), `/servers/${encodeURIComponent(v.sid)}/stickers/${encodeURIComponent(id)}`, { method: 'DELETE' }); await loadSrvStickers(v.origin, v.sid, true); }
+    else { await nk(`/chat/personal-stickers/${encodeURIComponent(id)}`, { method: 'DELETE' }); await loadMyStickers(true); }
+  } catch (e) { toast(stkErr(e), false); }
+  drawStickers();
+}
+function pickSticker(kind, id) {
+  const v = S.view;
+  closePop();
+  if (kind === 'mine') { const s = STK.mine?.list.find(x => x.sid === id); if (s) send(myStkLink(s)); return; }
+  const s = STK.srv[skey(v.origin, v.sid)]?.list.find(x => x.tid === id);
+  if (s) sendServerSticker(s);
+}
+// a server sticker: a message with no text and sticker: tid, signed like any other (the signature covers the sticker)
+async function sendServerSticker(s) {
+  const v = S.view;
+  if (v.kind !== 'channel' || v.dm) return;
+  const vk = vkeyOf(v), id = 'pending-' + nonce(), n = nonce(), reply = S.replyTo;
+  const c = S.insts.get(v.origin);
+  const local = { id, nonce: n, pending: true, body: '', sticker: { tid: s.tid, name: s.name, url: s.url, animated: !!s.animated }, attachments: [], created_at: Date.now(), author: { username: c?.user?.username || S.me }, reply: reply ? { author: { username: reply.who }, body: reply.text } : null };
+  setReply(null);
+  const b = bucket(vk); b.list = sortList([...b.list, local]); renderLog(true);
+  if (S.demo) { setTimeout(() => updateMessage(vk, id, x => ({ ...x, id: 'demo' + n, pending: false })), 250); return; }
+  const signature = await signFor(c, v, '', { reply_to: reply ? reply.id : null, sticker: s.tid });
+  const frame = sig => ({ type: 'chat_send', nonce: n, channel: v.cid, message: '', sticker: s.tid, ...(reply ? { reply_to: reply.id } : {}), ...(sig ? { signature: sig } : {}) });
+  const resend = signature ? () => { c.acks.set(n, { vkey: vk, id }); sendInst(c, frame(null)); } : null;
+  c.acks.set(n, { vkey: vk, id, resend });
+  if (!sendInst(c, frame(signature))) {
+    const post = sig => api(c, `/channels/${encodeURIComponent(v.cid)}/messages`, { method: 'POST', body: JSON.stringify({ message: '', sticker: s.tid, ...(reply ? { reply_to: reply.id } : {}), ...(sig ? { signature: sig } : {}) }) });
+    try { const r = await post(signature).catch(e => (signature && SIGN_REFUSED.has(e.message) ? post(null) : Promise.reject(e))); settle(c, n, r.message || r); }
+    catch (e) { c.acks.delete(n); updateMessage(vk, id, x => ({ ...x, pending: false, failed: STK_ERR[e.message] || e.message })); }
+  }
+}
+// how a sticker shows in the log; a click opens a small card with its name and "save to my stickers"
+function stickerHtml(st, kind) {
+  if (st.deleted || !st.url) return '<span class="stkgone">[sticker deleted]</span>';
+  const demo = S.demo && (DEMO_STK.find(x => st.psid && x.sid === st.psid)?.url || (/^data:image\//.test(st.url) ? st.url : ''));
+  const url = demo || (kind === 'srv' && S.view.kind === 'channel' ? iconOf(S.view.origin, st.url) : st.url);
+  if (!url) return '<span class="stkgone">[sticker]</span>';
+  return `<button type="button" class="stkmsg" data-act="stkinfo" data-kind="${kind}" data-url="${esc(url)}" data-name="${esc(st.name || 'sticker')}" title="${esc(st.name || 'sticker')}"><img src="${esc(url)}" alt="${esc(st.name || 'sticker')}" loading="lazy" referrerpolicy="no-referrer"></button>`;
+}
+async function stickerInfo(b) {
+  const name = b.dataset.name, url = b.dataset.url, kind = b.dataset.kind;
+  await loadMyStickers();
+  const mine = STK.mine?.list.some(s => nkUrl(s.url).split('#')[0] === url || (s.send || '').split('#')[0] === url);
+  const y = await ask({ title: ':' + name + ':', tag: kind === 'srv' ? 'server sticker' : 'sticker', text: mine ? 'This one is already in your stickers.' : 'Save this sticker to your own stickers? Then you can send it anywhere.', input: false, ok: mine ? 'ok' : 'save to mine', cancel: 'close' });
+  if (!y || mine) return;
+  if (S.demo) { STK.mine.list.push({ sid: 's' + nonce().slice(0, 10), name, url, send: url + '#' + name }); toast(`saved ${name}`); return; }
+  try {
+    const res = await fetch(url, { credentials: 'omit' }); if (!res.ok) throw new Error('gone');
+    const blob = await res.blob(), gif = blob.type === 'image/gif' || /\.gif(\?|#|$)/i.test(url);
+    const fd = new FormData(); fd.append('name', stkName(name)); fd.append('from', url); fd.append('file', new File([blob], `${stkName(name)}.${gif ? 'gif' : 'png'}`, { type: blob.type || 'image/png' }));
+    await nk('/chat/personal-stickers', { method: 'POST', body: fd }); await loadMyStickers(true); toast(`saved ${name} to your stickers`);
+  } catch (e) { toast(e.message === 'gone' || e.message === 'Failed to fetch' ? "Couldn't get that sticker's picture." : stkErr(e), false); }
+}
+
 // ── emoji ──
 const EMO_RECENT = 'hammichat_emoji_recent';
 const recentEmo = () => store.get(EMO_RECENT, ['👍', '❤️', '😂', '👀', '🔥', '✨', '🎉', '😭']);
@@ -3330,9 +3483,10 @@ function openPop(tab, mode = 'compose', anchor = null, id = null) {
 }
 function showTab(tab) {
   P.tab = tab;
-  $('pp-gif').hidden = tab !== 'gif'; $('pp-emoji').hidden = tab !== 'emoji';
+  $('pp-gif').hidden = tab !== 'gif'; $('pp-emoji').hidden = tab !== 'emoji'; $('pp-stk').hidden = tab !== 'stk';
   $('pop-tabs').querySelectorAll('[data-ptab]').forEach(b => b.classList.toggle('on', b.dataset.ptab === tab));
-  $('pop-src').textContent = tab === 'gif' ? 'klipy' : P.mode === 'react' ? 'react' : 'emoji';
+  $('pop-src').textContent = tab === 'gif' ? 'klipy' : tab === 'stk' ? 'stickers' : P.mode === 'react' ? 'react' : 'emoji';
+  if (tab === 'stk') { P.q = ''; $('stk-input').value = ''; drawStickers(); $('stk-input').focus(); return; }
   if (tab === 'gif') { $('gif-input').value = ''; drawTiles(); $('gif-input').focus(); }
   else { $('emo-input').value = ''; drawEmoji(); $('emo-foot').innerHTML = ''; $('emo-input').focus(); }
 }
