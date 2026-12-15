@@ -199,6 +199,13 @@
   .links a { display: flex; align-items: center; gap: 10px; padding: 4px 0; text-decoration: none; color: var(--print-dim); transition: color .1s; }
   .links a:hover { color: var(--print); }
   .links a:hover .led { background: radial-gradient(circle at 40% 35%, #ffb08f, var(--led-on) 60%); }
+  .btns .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .btns .row a { display: block; line-height: 0; }
+  .btns .row img { width: 88px; height: 31px; image-rendering: pixelated; }
+  .btns .row a:hover img { outline: 1px solid var(--orange); outline-offset: 2px; }
+  .btns textarea { display: block; width: 100%; box-sizing: border-box; height: 104px; margin-top: 10px; padding: 10px 12px; resize: none; border: 1px solid var(--rule); border-radius: 0; background: var(--glass); color: var(--g-ink); font: 400 11px/1.5 var(--mono); }
+  .btns textarea:focus { outline: 1px solid var(--orange); }
+  .btns .sub { margin: 16px 0 0; font: 400 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--print-dim); }
   .status-row { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
   .news { max-height: 520px; overflow: auto; padding-right: 6px; }
   .news li { padding: 10px 0; border-top: 1px solid var(--rule); font-size: 13.5px; }
@@ -493,6 +500,14 @@
     <section class="log short" id="news">
       <h2 class="legend"><span>log</span><span class="ln"></span><span class="dim">newest first</span></h2>
 
+      <article class="post small" id="buttons-post">
+        <div class="date">15<small>DEC<span>2026</span></small></div>
+        <div>
+          <p class="meta"><span class="tag new">New</span><span class="tag">Site</span></p>
+          <h3><a href="#buttons">88x31 buttons: friends, and one of my own</a></h3>
+          <p>There is a buttons corner now, with ikelene's button and a hammi.ca button you can put on your own site. The code to paste is right under it.</p>
+        </div>
+      </article>
       <article class="post" id="chat-102">
         <div class="date">11<small>DEC<span>2026</span></small></div>
         <div>
@@ -779,11 +794,22 @@
         <div class="status-row"><span class="led on slow" aria-hidden="true"></span>House Edge download: soon</div></div></section>
       <section class="nside" id="about"><h4 class="legend"><span>about</span><span class="ln"></span></h4>
         <p>hammi.ca is where I put the things I build: a chat app, a shared pixel wall, a 24-hour AI race, tools for plotters and 3D printers, and a few small games.</p></section>
+      <section class="nside btns" id="buttons"><h4 class="legend"><span>buttons</span><span class="ln"></span></h4>
+        <p class="sub">friends</p>
+        <div class="row">
+          <a href="https://ikelene.net/" target="_blank"><img src="https://ikelene.net/assets/button.gif" width="88" height="31" alt="ikelene"></a>
+        </div>
+        <p class="sub">link to me</p>
+        <div class="row"><a href="https://hammi.ca/"><img src="/img/buttons/hammi.gif" width="88" height="31" alt="hammi.ca"></a></div>
+        <p>Want my button on your site? Paste this in:</p>
+        <textarea id="btn-code" readonly spellcheck="false" aria-label="HTML for the hammi.ca button">&lt;a href="https://hammi.ca/" target="_blank"&gt;&lt;img src="https://hammi.ca/img/buttons/hammi.gif" width="88" height="31" alt="hammi.ca"&gt;&lt;/a&gt;</textarea>
+        <button class="k grey" id="btn-copy" type="button">Copy code</button>
+      </section>
     </aside>
   </div>
 
   <footer class="footer">
-    <nav><a href="#top">Home</a><a href="/chat/">Hammi Chat</a><a href="https://wall.hammi.ca/">Pixel Wall</a><a href="https://race.hammi.ca/">Hammi 24</a><a href="/plotter/">PL-1</a><a href="/pm-1/">PM-1</a><a href="/bu-1/">BU-1</a><a href="/vibed-slots/">SL-1</a><a href="/guestbook/">Guest book</a><a href="/account/">Account</a><a href="#news">Log</a><a href="#about">About</a></nav>
+    <nav><a href="#top">Home</a><a href="/chat/">Hammi Chat</a><a href="https://wall.hammi.ca/">Pixel Wall</a><a href="https://race.hammi.ca/">Hammi 24</a><a href="/plotter/">PL-1</a><a href="/pm-1/">PM-1</a><a href="/bu-1/">BU-1</a><a href="/vibed-slots/">SL-1</a><a href="/guestbook/">Guest book</a><a href="/account/">Account</a><a href="#news">Log</a><a href="#about">About</a><a href="#buttons">Buttons</a></nav>
     <span>&copy; <span id="year">2026</span> hammi.ca</span>
     <span class="end">made by hand · hm-1</span>
   </footer>
@@ -795,6 +821,14 @@
   const root = document.documentElement;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   $('year').textContent = new Date().getFullYear();
+
+  /* ---------- 88x31 button code ---------- */
+  $('btn-code').addEventListener('focus', e => e.target.select());
+  $('btn-copy').addEventListener('click', async () => {
+    const t = $('btn-code'), b = $('btn-copy');
+    try { await navigator.clipboard.writeText(t.value); } catch (e) { t.select(); document.execCommand('copy'); }
+    b.textContent = 'Copied'; setTimeout(() => { b.textContent = 'Copy code'; }, 1600);
+  });
 
   /* ---------- clock ---------- */
   const tick = () => { const d = new Date(), t = d.toTimeString(); $('clock').innerHTML = t.slice(0, 2) + (d.getSeconds() % 2 ? '<s>:</s>' : ':') + t.slice(3, 5); };
@@ -908,5 +942,6 @@
     }
   }).catch(() => {});
 </script>
+<script src="https://ikelene.net/assets/js/logSite.js"></script>
 </body>
 </html>
