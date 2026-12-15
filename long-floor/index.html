@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>The Long Floor</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #cdc8bb; color: #2b2320; font: 16px/1.5 Georgia, 'Times New Roman', serif; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #menu { position: fixed; inset: 0; display: grid; place-items: center; background: #2b232066; }
+  #menu[hidden] { display: none; }
+  form { width: min(25rem, calc(100vw - 5rem)); background: #efeadd; padding: 2rem; border-top: .5rem solid #7c3b3d; }
+  h1 { margin: 0 0 .5rem; font-size: 2.2rem; font-weight: normal; line-height: 1.1; }
+  p { margin: 0 0 1.2rem; }
+  label { display: block; }
+  input { box-sizing: border-box; width: 100%; font: inherit; padding: .5rem; margin: .25rem 0 1rem; border: 1px solid #2b2320; background: #fff; color: inherit; }
+  button { font: inherit; padding: .5rem 1rem; border: 1px solid #7c3b3d; background: none; color: #7c3b3d; cursor: pointer; }
+  button[type=submit] { background: #7c3b3d; color: #fff; }
+  :focus-visible { outline: 3px solid #b9822e; outline-offset: 2px; }
+  #keys { margin: 1.2rem 0 0; font-size: .9rem; }
+  #hud, #say { position: fixed; pointer-events: none; color: #fff; text-shadow: 0 1px 3px #000, 0 0 8px #000a; }
+  #hud { left: 1.2rem; top: 1rem; white-space: pre-line; }
+  #say { left: 50%; bottom: 14%; transform: translateX(-50%); width: min(36rem, 90vw); text-align: center; font-size: 1.25rem; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"></div>
+<div id="say" role="status"></div>
+<div id="menu">
+  <form id="form">
+    <h1>The Long Floor</h1>
+    <p>The building has no outside. Somewhere on this floor, a telephone is ringing for you.</p>
+    <label for="seed">Seed (the same seed is always the same floor)</label>
+    <input id="seed" maxlength="60" autocomplete="off" spellcheck="false">
+    <button type="submit">Clock in</button>
+    <button type="button" id="random">New seed</button>
+    <p id="keys">WASD to walk, Shift to hurry, mouse or arrow keys to look, E to answer, Esc for this card.</p>
+  </form>
+</div>
+<script src="gen.js?v=1"></script>
+<script>
+const $ = id => document.getElementById(id), canvas = $('c');
+const gl = canvas.getContext('webgl2', { antialias: true });
+if (!gl) { $('form').textContent = 'This needs a browser with WebGL2 turned on.'; throw new Error('no WebGL2'); }
+
+// ---------- drawing ----------
+const VS = `#version 300 es
+layout(location=0) in vec3 p; layout(location=1) in vec3 n; layout(location=2) in vec3 c; layout(location=3) in vec2 lm;
+uniform mat4 vp; uniform vec3 off;
+out vec3 P, L, N, C; out float l; flat out int m;
+void main() { L = p; P = p + off; N = n; C = c; l = lm.x; m = int(lm.y + .5); gl_Position = vp * vec4(P, 1.); }`;
+const FS = `#version 300 es
+precision highp float;
+in vec3 P, L, N, C; in float l; flat in int m;
+uniform float t; uniform vec2 res;
+out vec4 o;
+float h(vec2 p) { p = fract(p * vec2(.1031, .1137)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+// ceiling panels repeat every 2 m, so a floor can mirror them without a second pass
+float panels(vec3 r, float y, float soft) {
+  vec2 q = abs(mod(L.xz + r.xz * (2.8 - y) / max(r.y, .02), 2.) - 1.);
+  return smoothstep(.55 + soft, .55 - soft, max(q.x, q.y));
+}
+void main() {
+  float d = length(P); vec3 v = P / d, col = C * l;
+  if (m == 1) col = C * 1.15;
+  if (m == 5) col = C * (.25 + step(.5, fract(t * 1.5)));
+  if (m == 2) {
+    vec2 e = abs(fract(L.xz) - .5);
+    col *= 1. - .12 * smoothstep(.485, .495, max(e.x, e.y)) * exp(-d * .12);
+    col *= .96 + .04 * h(floor(L.xz) + 3.);
+    float f = .06 + .6 * pow(1. - abs(v.y), 4.);
+    col = mix(col, vec3(.97, .95, .9) * mix(.55, 1.15, panels(reflect(v, N), 0., .12 + d * .02)), f);
+  }
+  if (m == 3) col *= 1. + (h(floor(L.xz * 70.)) - .5) * .35 * exp(-d * .25);
+  if (m == 4) {
+    vec3 w = normalize(vec3(sin(L.x * 5. + t) * .02 + sin(L.z * 8. - t * 1.3) * .015, 1., cos(L.z * 6. + t * .8) * .02));
+    col = mix(col, vec3(.95), panels(reflect(v, w), .4, .1) * (.15 + .6 * pow(1. - abs(v.y), 3.)));
+  }
+  col = mix(vec3(.80, .78, .73), col, exp(-pow(d / 38., 3.)));
+  col = col / (1. + max(col - .8, 0.) * .7);
+  vec2 s = gl_FragCoord.xy / res - .5;
+  o = vec4(col * (1. - dot(s, s) * .45) + (h(gl_FragCoord.xy) - .5) / 128., 1.);
+}`;
+const prog = gl.createProgram();
+for (const [type, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) {
+  const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  gl.attachShader(prog, s);
+}
+gl.linkProgram(prog); gl.useProgram(prog);
+const U = Object.fromEntries(['vp', 'off', 't', 'res'].map(k => [k, gl.getUniformLocation(prog, k)]));
+gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.clearColor(.80, .78, .73, 1);
+
+// ---------- world ----------
+const { SIZE, S, N, seedFrom, hash, build } = Gen;
+const VIEW = 2; // chunks each way; the fog is solid before the edge
+// shortcut: chunk numbers hash as 32-bit, so the floor repeats after 4 billion chunks (137 million km)
+let seed = 0, seedText = '', chunks = new Map(), answered = new Set(), me = { x: 0, z: 0, yaw: 0, pitch: 0 };
+const order = [];
+for (let z = -VIEW; z <= VIEW; z++) for (let x = -VIEW; x <= VIEW; x++) order.push([x, z]);
+order.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
+
+function drop(key) {
+  const c = chunks.get(key); if (!c) return;
+  gl.deleteVertexArray(c.vao); c.buffers.forEach(b => gl.deleteBuffer(b)); chunks.delete(key);
+}
+function load(cx, cz) {
+  const { verts, index, ...c } = build(seed, cx, cz, k => answered.has(k));
+  const vao = gl.createVertexArray(), buffers = [gl.createBuffer(), gl.createBuffer()];
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffers[0]); gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffers[1]); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW);
+  [3, 3, 3, 2].forEach((n, i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.FLOAT, false, 44, i * 12); });
+  chunks.set(cx + ',' + cz, { ...c, cx, cz, vao, buffers, count: index.length });
+}
+function stream(limit) {
+  const cx = Math.floor(me.x / SIZE), cz = Math.floor(me.z / SIZE);
+  for (const [k, c] of chunks) if (Math.max(Math.abs(c.cx - cx), Math.abs(c.cz - cz)) > VIEW + 1) drop(k);
+  for (const [x, z] of order) if (!chunks.has((cx + x) + ',' + (cz + z))) { load(cx + x, cz + z); if (!--limit) return; }
+}
+function enter(text) {
+  [...chunks.keys()].forEach(drop); answered.clear();
+  seedText = text; seed = seedFrom(text); history.replaceState(null, '', '#' + encodeURIComponent(text));
+  const { cells, hub: [x, z] } = Gen.layout(seed, 0, 0);
+  const run = [[0, -1], [-1, 0], [0, 1], [1, 0]].map(([dx, dz]) => { let n = 0; while (cells[(z + dz * (n + 1)) * N + x + dx * (n + 1)] === 1 && n < 12) n++; return n; });
+  me = { x: x * S + 1, z: z * S + 1, yaw: run.indexOf(Math.max(...run)) * Math.PI / 2, pitch: 0 };
+  stream(Infinity);
+}
+
+// ---------- sound ----------
+let audio, master, noise, nextRing = 0;
+function startAudio() {
+  if (audio) return audio.resume();
+  audio = new AudioContext(); master = audio.createGain(); master.gain.value = .5; master.connect(audio.destination);
+  noise = audio.createBuffer(1, audio.sampleRate, audio.sampleRate);
+  const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const hum = (node, gain) => { const g = audio.createGain(); g.gain.value = gain; node.connect(g).connect(master); };
+  [[60, .05], [120, .025], [241, .006]].forEach(([f, g]) => { const o = audio.createOscillator(); o.frequency.value = f; o.start(); hum(o, g); });
+  const air = audio.createBufferSource(), low = audio.createBiquadFilter(); air.buffer = noise; air.loop = true; low.frequency.value = 300; air.connect(low); air.start(); hum(low, .05);
+}
+function step() {
+  const s = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain(), t = audio.currentTime;
+  s.buffer = noise; f.frequency.value = 350 + Math.random() * 250; g.gain.setValueAtTime(.3, t); g.gain.exponentialRampToValueAtTime(.001, t + .12);
+  s.connect(f).connect(g).connect(master); s.start(t, Math.random() * .8, .13);
+}
+function ring(p) { // an electric bell, heard from where the phone stands
+  const dx = p.x - me.x, dz = p.z - me.z, c = Math.cos(me.yaw), s = Math.sin(me.yaw), t = audio.currentTime;
+  const pan = new PannerNode(audio, { panningModel: 'HRTF', refDistance: 4, rolloffFactor: 1.3, positionX: dx * c - dz * s, positionZ: dx * s + dz * c }), g = audio.createGain();
+  g.gain.value = 0;
+  for (const at of [0, .6]) for (let i = 0; i < 9; i++) { g.gain.setValueAtTime(.16, t + at + i * .045); g.gain.exponentialRampToValueAtTime(.02, t + at + i * .045 + .04); }
+  g.gain.setValueAtTime(0, t + 1.05);
+  for (const f of [1180, 1490]) { const o = audio.createOscillator(); o.type = 'triangle'; o.frequency.value = f; o.connect(g); o.start(t); o.stop(t + 1.1); }
+  g.connect(pan).connect(master);
+}
+
+// ---------- telephones ----------
+const WHO = ['Good morning. This is upstairs.', 'Please do not give your name.', 'You are speaking to a recording of you.', 'Thank you for holding.', 'This call was placed in advance.', 'Is this the other office?'];
+const WHAT = ['The chair has been counted again and there is one more of it', 'Your lunch has been taken on your behalf', 'Someone has returned your umbrella, dry', 'The carpet remembers the meeting differently', 'We found the corridor you reported missing', 'Your replacement speaks very highly of you', 'The clocks have agreed on a time'];
+const THEN = ['Kindly keep walking.', 'No action is required, and it is overdue.', 'Please act surprised.', 'We will ring again from the next room.', 'You may feel proud for up to one minute.', 'Do not turn this into a conversation.'];
+let sayUntil = 0;
+const say = (text, secs) => { $('say').textContent = text; sayUntil = performance.now() + secs * 1000; };
+function phonesByDistance() {
+  const out = [];
+  for (const c of chunks.values()) for (const p of c.phones) if (!answered.has(p.key)) {
+    const x = p.x + c.cx * SIZE, z = p.z + c.cz * SIZE;
+    out.push({ key: p.key, c, x, z, d: Math.hypot(x - me.x, z - me.z) });
+  }
+  return out.sort((a, b) => a.d - b.d);
+}
+function answer() {
+  const p = phonesByDistance()[0]; if (!p || p.d > 1.6) return;
+  answered.add(p.key);
+  const k = hash(seed, ...p.key.split(',').map(Number)), { cx, cz } = p.c;
+  say(`${WHO[k % WHO.length]} ${WHAT[(k >>> 8) % WHAT.length]}. ${THEN[(k >>> 16) % THEN.length]}`, 9);
+  drop(cx + ',' + cz); load(cx, cz); // rebuilt with its lamp out
+}
+
+// ---------- controls ----------
+const keys = new Set(); let playing = false;
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+function pause() { playing = false; keys.clear(); $('menu').hidden = false; audio?.suspend(); if (document.pointerLockElement) document.exitPointerLock(); }
+async function lock() { try { await canvas.requestPointerLock(); } catch { /* arrow keys still turn the view */ } }
+$('form').onsubmit = e => {
+  e.preventDefault();
+  const text = $('seed').value.trim() || randomSeed(); $('seed').value = text;
+  if (text !== seedText) enter(text);
+  document.activeElement.blur(); $('menu').hidden = true; playing = true; startAudio(); lock();
+};
+const randomSeed = () => Math.random().toString(36).slice(2, 10);
+$('random').onclick = () => { $('seed').value = randomSeed(); };
+document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && playing) pause(); });
+canvas.onclick = () => { if (playing) lock(); };
+addEventListener('mousemove', e => { if (playing && document.pointerLockElement) look(e.movementX * .0022, e.movementY * .0022); });
+function look(x, y) { me.yaw -= x; me.pitch = Math.max(-1.5, Math.min(1.5, me.pitch - y)); }
+addEventListener('keydown', e => {
+  if (!playing) return;
+  if (e.code === 'Escape') return pause();
+  if (e.code === 'KeyE' && !e.repeat) answer();
+  if (e.code.startsWith('Arrow')) e.preventDefault();
+  keys.add(e.code);
+});
+addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('blur', () => { if (playing) pause(); });
+
+const R = .3; // player radius, also in test.js
+function hits(x, z) {
+  const cx = Math.floor(x / SIZE), cz = Math.floor(z / SIZE);
+  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+    const c = chunks.get((cx + i) + ',' + (cz + j)); if (!c) continue;
+    const lx = x - c.cx * SIZE, lz = z - c.cz * SIZE;
+    for (const b of c.solids) if (Math.hypot(Math.max(b.x0 - lx, 0, lx - b.x1), Math.max(b.z0 - lz, 0, lz - b.z1)) < R) return true;
+  }
+  return false;
+}
+
+// ---------- frame ----------
+let last = 0, walked = 0, swing = 0;
+function update(dt, now) {
+  const k = (...c) => c.some(x => keys.has(x)) ? 1 : 0;
+  look((k('ArrowRight') - k('ArrowLeft')) * dt * 2, (k('ArrowDown') - k('ArrowUp')) * dt * 1.5);
+  let f = k('KeyW') - k('KeyS'), r = k('KeyD') - k('KeyA');
+  if (f || r) {
+    const v = (k('ShiftLeft', 'ShiftRight') ? 5 : 2.6) * dt / Math.hypot(f, r), s = Math.sin(me.yaw), c = Math.cos(me.yaw);
+    const x = me.x + (r * c - f * s) * v, z = me.z - (f * c + r * s) * v, ox = me.x, oz = me.z;
+    if (!hits(x, me.z)) me.x = x;
+    if (!hits(me.x, z)) me.z = z;
+    const moved = Math.hypot(me.x - ox, me.z - oz), before = Math.floor(walked / .8);
+    walked += moved; if (Math.floor(walked / .8) > before) step();
+    swing = Math.min(1, swing + dt * 5);
+  } else swing = Math.max(0, swing - dt * 5);
+
+  const p = phonesByDistance()[0], near = p && p.d < 1.6;
+  if (p && p.d < 45 && audio.currentTime > nextRing) { ring(p); nextRing = audio.currentTime + 3.2; }
+  if (now > sayUntil) $('say').textContent = near ? 'E  Answer' : '';
+  const here = chunks.get(Math.floor(me.x / SIZE) + ',' + Math.floor(me.z / SIZE));
+  const hud = `${here.dept}\nCalls answered: ${answered.size}`;
+  if ($('hud').textContent !== hud) $('hud').textContent = hud;
+}
+function draw(now) {
+  const dpr = Math.min(devicePixelRatio, 1.5), w = Math.round(innerWidth * dpr), h = Math.round(innerHeight * dpr);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; gl.viewport(0, 0, w, h); }
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  const eye = 1.62 + (calm.matches ? 0 : Math.sin(walked / .8 * Math.PI * 2) * .025 * swing);
+  const sy = Math.sin(me.yaw), cy = Math.cos(me.yaw), sp = Math.sin(me.pitch), cp = Math.cos(me.pitch);
+  const F = 1 / Math.tan(.6), a = w / h, n = .05, far = 150, A = (far + n) / (n - far), B = 2 * far * n / (n - far);
+  // projection x view rotation; the camera sits at the origin so far-away floors stay sharp
+  gl.uniformMatrix4fv(U.vp, false, [F / a * cy, F * sy * sp, A * sy * cp, -sy * cp, 0, F * cp, -A * sp, sp, -F / a * sy, F * cy * sp, A * cy * cp, -cy * cp, 0, 0, B, 0]);
+  gl.uniform1f(U.t, now / 1000 % 3600); gl.uniform2f(U.res, w, h);
+  for (const c of chunks.values()) {
+    const x = c.cx * SIZE - me.x, z = c.cz * SIZE - me.z;
+    if (-(x + SIZE / 2) * sy * cp - (z + SIZE / 2) * cy * cp < -SIZE) continue; // behind the camera
+    gl.uniform3f(U.off, x, -eye, z); gl.bindVertexArray(c.vao); gl.drawElements(gl.TRIANGLES, c.count, gl.UNSIGNED_INT, 0);
+  }
+}
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  if (playing) { stream(1); update(dt, now); }
+  draw(now); requestAnimationFrame(frame);
+}
+let first = ''; try { first = decodeURIComponent(location.hash.slice(1)).slice(0, 60); } catch { /* malformed link: use a random seed */ }
+$('seed').value = first || randomSeed(); enter($('seed').value);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
