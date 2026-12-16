@@ -87,6 +87,7 @@ function readJson(req, max) {
   });
 }
 const KEY_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
+const BAD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
@@ -108,9 +109,9 @@ const server = http.createServer(async (req, res) => {
     // /api/<app>            GET: every key with its time (and data when ?data=1)
     // /api/<app>/<key>      GET: one value   PUT {data, at}: store it (newer "at" wins)
     const m = url.pathname.match(/^\/api\/([a-z0-9]{1,16})(?:\/([^/]+))?$/);
-    if (!m || !APPS[m[1]]) return send(res, 404, { error: 'not_found' });
+    if (!m || !Object.hasOwn(APPS, m[1])) return send(res, 404, { error: 'not_found' });
     const app = m[1], cfg = APPS[app], key = m[2] ? decodeURIComponent(m[2]) : null;
-    if (key !== null && !KEY_RE.test(key)) return send(res, 400, { error: 'bad_key' });
+    if (key !== null && (!KEY_RE.test(key) || BAD_KEYS.has(key))) return send(res, 400, { error: 'bad_key' });
     if (req.method !== 'GET' && req.method !== 'PUT') return send(res, 405, { error: 'method' });
     if (req.method === 'PUT') {
       if (!origin || !ORIGINS.has(origin)) return send(res, 403, { error: 'origin' });
@@ -120,7 +121,8 @@ const server = http.createServer(async (req, res) => {
     const a = await account(req);
     if (!a) return send(res, 401, { error: 'signed_out' });
     const id = idOf(a), c = docOf(id);
-    const box = c.doc[app] || (c.doc[app] = {});
+    if (!Object.hasOwn(c.doc, app)) c.doc[app] = Object.create(null);
+    const box = c.doc[app];
 
     if (req.method === 'GET' && key === null) {
       const withData = url.searchParams.get('data') === '1';
@@ -128,14 +130,14 @@ const server = http.createServer(async (req, res) => {
       for (const [k, v] of Object.entries(box)) out[k] = withData ? v : { at: v.at };
       return send(res, 200, { user: a.username, items: out });
     }
-    if (req.method === 'GET') return send(res, 200, { user: a.username, item: box[key] || null });
+    if (req.method === 'GET') return send(res, 200, { user: a.username, item: Object.hasOwn(box, key) ? box[key] : null });
 
     const b = await readJson(req, cfg.maxBytes + 512);
     const at = Number(b.at);
     if (!Number.isFinite(at) || at <= 0) return send(res, 400, { error: 'bad_at' });
     const data = JSON.stringify(b.data === undefined ? null : b.data);
     if (data.length > cfg.maxBytes) return send(res, 413, { error: 'too_big' });
-    const old = box[key];
+    const old = Object.hasOwn(box, key) ? box[key] : null;
     if (old && old.at > at) return send(res, 409, { error: 'older', item: old });
     box[key] = { at: Math.min(at, Date.now() + 60000), data: JSON.parse(data) };
     const keys = Object.keys(box);
