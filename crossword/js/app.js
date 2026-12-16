@@ -374,7 +374,6 @@
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.target.closest && e.target.closest('input, textarea')) return;
     const k = e.key;
-    if (k === 'Escape' && !$('#help').hidden) { toggleHelp(false); return; }
     if (!P) return;
     if (/^[a-zA-Z]$/.test(k)) { if (paused) { paused = false; } type(k.toUpperCase()); e.preventDefault(); return; }
     const was = dir;
@@ -408,7 +407,6 @@
   });
   if (touch) {
     kb.prepend($('.clue')); document.body.classList.add('touch');
-    $('#help-fill').innerHTML = 'Tap a square and type on the keys at the bottom. The <b>orange</b> square is where your letter goes, the light row is the word you are on. Its clue sits right above the keys.<br><br>Tap the same square again, the clue, or <b>⇄</b> to turn between across and down. ◂ ▸ on the clue go to the word before or after.';
   }
   kb.addEventListener('pointerdown', e => {
     const b = e.target.closest('button'); if (!b) return;
@@ -450,18 +448,9 @@
     if (mode === 'daily') load('mini', { seed: newSeed() }); else load(mode, { seed: newSeed() });
   });
 
-  function toggleHelp(show) {
-    const h = $('#help');
-    show = show ?? h.hidden;
-    h.hidden = !show; document.body.classList.toggle('helpopen', show); $('#help-led').classList.toggle('on', show); $('#help-key').setAttribute('aria-expanded', show);
-  }
-  $('#help-key').addEventListener('click', () => toggleHelp());
-  $('#help-close').addEventListener('click', () => toggleHelp(false));
-
   setScope('word');
   const params = new URLSearchParams(location.search);
   const m0 = params.get('m');
   load(MODES[m0] ? m0 : 'daily', { day: today() });
   focusGrid();
-  if (!store.get('cw1-seen', false)) { toggleHelp(true); store.set('cw1-seen', true); }
 })();
