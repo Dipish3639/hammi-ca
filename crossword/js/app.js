@@ -2,6 +2,7 @@
 (function () {
   const $ = s => document.querySelector(s);
   const touch = matchMedia('(pointer: coarse)').matches;
+  const landscape = () => matchMedia('(orientation: landscape) and (max-height: 520px)').matches;
   const root = document.documentElement;
   const store = {
     get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
@@ -170,6 +171,14 @@
     $('#grid-wrap').classList.toggle('paused', paused && !S.done);
     $('#pause-led').classList.toggle('on', paused && !S.done);
     showTime();
+    if (touch) keepVisible();
+  }
+  function keepVisible() {
+    const r = cellEls[cur].getBoundingClientRect();
+    const kb = $('#kb').getBoundingClientRect();
+    const bottom = getComputedStyle($('#kb')).position === 'fixed' ? kb.top : window.innerHeight;
+    if (r.bottom > bottom - 8) window.scrollBy(0, r.bottom - bottom + 16);
+    else if (r.top < 8) window.scrollBy(0, r.top - 16);
   }
 
   function fitGrid() {
@@ -178,12 +187,13 @@
     const maxW = wrap.clientWidth - parseFloat(cs0.paddingLeft) - parseFloat(cs0.paddingRight);
     let maxH = 9999;
     if (window.innerWidth > 900) maxH = Math.max(300, window.innerHeight - 330);
-    else if (touch) maxH = Math.max(200, window.innerHeight - $('#kb').offsetHeight - 170);
+    else if (touch && landscape()) maxH = Math.max(160, window.innerHeight - 110);
     const gap = 2;
     const cs = Math.floor(Math.min((maxW - gap * (P.w - 1)) / P.w, (maxH - gap * (P.h - 1)) / P.h, mode === 'mini' ? 64 : 50));
     gridEl.style.setProperty('--cs', Math.max(16, cs) + 'px');
   }
   window.addEventListener('resize', () => P && fitGrid());
+  window.addEventListener('orientationchange', () => setTimeout(() => P && fitGrid(), 200));
 
   /* ---------- clock ---------- */
   function showTime() {
@@ -396,7 +406,10 @@
     }
     kb.appendChild(r);
   });
-  if (touch) { kb.prepend($('.clue')); document.body.classList.add('touch'); }
+  if (touch) {
+    kb.prepend($('.clue')); document.body.classList.add('touch');
+    $('#help-fill').innerHTML = 'Tap a square and type on the keys at the bottom. The <b>orange</b> square is where your letter goes, the light row is the word you are on. Its clue sits right above the keys.<br><br>Tap the same square again, the clue, or <b>⇄</b> to turn between across and down. ◂ ▸ on the clue go to the word before or after.';
+  }
   kb.addEventListener('pointerdown', e => {
     const b = e.target.closest('button'); if (!b) return;
     e.preventDefault();
@@ -440,7 +453,7 @@
   function toggleHelp(show) {
     const h = $('#help');
     show = show ?? h.hidden;
-    h.hidden = !show; $('#help-led').classList.toggle('on', show); $('#help-key').setAttribute('aria-expanded', show);
+    h.hidden = !show; document.body.classList.toggle('helpopen', show); $('#help-led').classList.toggle('on', show); $('#help-key').setAttribute('aria-expanded', show);
   }
   $('#help-key').addEventListener('click', () => toggleHelp());
   $('#help-close').addEventListener('click', () => toggleHelp(false));

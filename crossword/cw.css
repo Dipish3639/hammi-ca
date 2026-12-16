@@ -269,3 +269,38 @@ button, .c { -webkit-tap-highlight-color: transparent; }
   .tk .k { height: 30px; } .tk .k2 { height: 34px; }
   .brand svg { width: 24px; height: 24px; }
 }
+/* ---------- phones, round 2 ---------- */
+@media (pointer: coarse) and (max-width: 900px) {
+  .app { padding-left: 6px; padding-right: 6px; }
+  .gw { padding: 10px 4px; }
+  .play .clue { display: none; }
+  body.helpopen .kb { display: none; }
+  body.helpopen .app { padding-bottom: 32px; }
+  .help { margin-bottom: 12px; }
+  .help-cols { padding: 14px 16px 16px; }
+  .clues li { padding: 9px 6px 9px 4px; font-size: 14px; }
+  .group .kk .k { height: 44px; }
+}
+@media (pointer: coarse) and (max-width: 430px) {
+  #p-size { display: none; }
+  .kr { gap: 4px; }
+  .kb { padding-left: 4px; padding-right: 4px; }
+}
+@media (pointer: coarse) and (max-width: 340px) {
+  .kr .k { height: 40px; font-size: 15px; }
+  .kb .clue { min-height: 50px; }
+  .clue .cm span { font-size: 15px; }
+}
+/* phone on its side: grid left, clue and keys right */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 520px) {
+  .app { padding: 0 max(10px, env(safe-area-inset-right)) 24px max(10px, env(safe-area-inset-left)); }
+  .top { padding: 4px 0; } .model h1 { font-size: 22px; } .tk .k, .tk .k2 { height: 28px; } .tk .led { display: none; }
+  .board { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+  .gw { padding: 6px 4px; }
+  .kb { position: sticky; top: 8px; left: auto; right: auto; bottom: auto; margin: 0; padding: 0; border: 0; background: none; gap: 5px; }
+  .kb .clue { margin: 0 0 4px; border-radius: 4px; min-height: 50px; }
+  .clue .cm span { font-size: 15px; }
+  .kr .k { height: 38px; max-width: none; font-size: 15px; }
+  .kr .k.wide { max-width: none; }
+  body.touch .app { padding-bottom: 24px; }
+}

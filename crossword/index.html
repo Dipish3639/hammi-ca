@@ -19,7 +19,7 @@
     if (localStorage.getItem('hammi-accent') === 'blue') document.documentElement.classList.add('accent-blue');
   } catch (e) {}
 </script>
-<link rel="stylesheet" href="cw.css?v=1">
+<link rel="stylesheet" href="cw.css?v=2">
 </head>
 <body>
 <div class="backdrop" aria-hidden="true">
@@ -47,7 +47,7 @@
       <div class="help-cols">
         <div>
           <h3>Fill the grid</h3>
-          <p>Click a square and type. The <b>orange</b> square is where your letter goes, the light row is the word you are on. Its clue sits above the grid.</p>
+          <p id="help-fill">Click a square and type. The <b>orange</b> square is where your letter goes, the light row is the word you are on. Its clue sits above the grid.</p>
           <p>Click the same square again, or press <b>space</b>, to turn between across and down.</p>
         </div>
         <div>
@@ -140,6 +140,6 @@
 
 <script src="js/words.js?v=1"></script>
 <script src="js/gen.js?v=1"></script>
-<script src="js/app.js?v=1"></script>
+<script src="js/app.js?v=2"></script>
 </body>
 </html>
