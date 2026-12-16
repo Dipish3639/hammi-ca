@@ -304,3 +304,10 @@ button, .c { -webkit-tap-highlight-color: transparent; }
   .kr .k.wide { max-width: none; }
   body.touch .app { padding-bottom: 24px; }
 }
+/* account key + save state */
+.tk .k2.acct { width: auto; min-width: 84px; }
+.tk .k2.acct .b { padding: 0 10px; white-space: nowrap; }
+.play .dbar .sync { color: var(--g-dim); }
+.play .dbar .sync.lit { color: var(--g-mute); }
+.play .dbar .sync.lit::before { content: "● "; color: var(--orange); }
+@media (max-width: 560px) { .play .dbar .sync { max-width: 120px; overflow: hidden; text-overflow: ellipsis; } .play .prog { display: none; } }

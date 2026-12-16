@@ -49,13 +49,103 @@
     return (mode === 'mini' ? 'm-' : 'b-') + seed;
   }
 
+
+  /* ---------- saving to a hammi.ca account (saves.hammi.ca) ---------- */
+  let SAVES = 'https://saves.hammi.ca';
+  try { const q = new URLSearchParams(location.search).get('saves'); if (q && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) SAVES = q.replace(/\/+$/, ''); } catch (e) {}
+  const cloud = (() => {
+    let user = null, state = 'local', timer = 0, sentAt = 0, busy = false;
+    const req = (method, key, body, keep) => fetch(SAVES + '/api/cw1' + (key ? '/' + encodeURIComponent(key) : ''), {
+      method, credentials: 'include', cache: 'no-store', keepalive: !!keep,
+      headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined,
+    }).then(async r => { const d = await r.json().catch(() => ({})); if (r.status === 401) { user = null; show('local'); } return { r, d }; });
+    function show(st) {
+      state = st;
+      const el = $('#s-sync'); if (!el) return;
+      el.textContent = !user ? 'saved here' : st === 'saving' ? 'saving…' : st === 'off' ? 'offline · saved here' : 'saved · @' + user;
+      el.classList.toggle('lit', !!user && st === 'ok');
+    }
+    function apply(item) {
+      if (!item || !item.data || !P) return false;
+      const d = item.data;
+      if (!d.fill || d.fill.length !== P.sol.length) return false;
+      if ((S.at || 0) >= item.at) return false;
+      S = d; S.at = item.at; sentAt = item.at;
+      save(); paint(); if (S.done) showSolved();
+      return true;
+    }
+    async function pull() {
+      if (!user || !P) return;
+      const id = pid();
+      try {
+        const { r, d } = await req('GET', 'p.' + id);
+        if (!r.ok || id !== pid()) return;
+        if (!apply(d.item) && (S.at || 0) > ((d.item && d.item.at) || 0)) push();
+        show('ok');
+      } catch (e) { show('off'); }
+    }
+    function push(now) {
+      if (!user || !P || !S.at || S.at === sentAt) return;
+      clearTimeout(timer);
+      const go = async () => {
+        if (busy && !now) { timer = setTimeout(go, 800); return; }
+        const id = pid(), at = S.at, data = { ...S, time: Math.round(S.time) };
+        busy = true; show('saving');
+        try {
+          const { r, d } = await req('PUT', 'p.' + id, { at, data }, now);
+          if (r.ok) sentAt = at;
+          else if (r.status === 409 && id === pid()) apply(d.item);
+          show(r.ok || r.status === 409 ? 'ok' : 'off');
+        } catch (e) { show('off'); }
+        busy = false;
+      };
+      if (now) go(); else timer = setTimeout(go, 1200);
+    }
+    // the timer runs on, so send the time now and then while someone plays
+    setInterval(() => { if (user && S && !S.done && !paused && !document.hidden && S.at) { S.at = Date.now(); push(); } }, 30000);
+    function putStats(stats) { if (user) req('PUT', 'stats', { at: Date.now(), data: stats }).catch(() => {}); }
+    function putLast() { if (user) req('PUT', 'last', { at: Date.now(), data: { mini: store.get('cw1-last-mini', null), big: store.get('cw1-last-big', null) } }).catch(() => {}); }
+    async function start() {
+      if (!window.HammiAccount) return;
+      let a = null;
+      try { a = (await HammiAccount.me()).account; } catch (e) { return; }
+      const key = $('#acct'), nm = $('#acct-name');
+      if (!a) { show('local'); return; }
+      user = a.username;
+      nm.textContent = a.display.length > 12 ? a.display.slice(0, 11) + '…' : a.display;
+      key.classList.add('on'); key.href = '/account/'; key.title = 'Signed in as @' + a.username + '. Progress saves to your account.';
+      $('#acct-led').classList.add('on');
+      show('saving');
+      try {
+        const { r, d } = await req('GET', null);
+        if (!r.ok) { show(r.status === 401 ? 'local' : 'off'); return; }
+        // stats from every device add up
+        const all = await req('GET', 'stats');
+        const rs = all.d.item && all.d.item.data;
+        if (rs) {
+          const ls = store.get('cw1-stats', { solved: 0, clean: 0, best: {}, days: [] });
+          const best = { ...rs.best };
+          for (const [k, v] of Object.entries(ls.best || {})) if (!best[k] || v < best[k]) best[k] = v;
+          const m = { solved: Math.max(ls.solved || 0, rs.solved || 0), clean: Math.max(ls.clean || 0, rs.clean || 0), best, days: [...new Set([...(ls.days || []), ...(rs.days || [])])] };
+          store.set('cw1-stats', m); putStats(m);
+        } else putStats(store.get('cw1-stats', { solved: 0, clean: 0, best: {}, days: [] }));
+        const last = await req('GET', 'last');
+        const ld = last.d.item && last.d.item.data;
+        if (ld) { if (ld.mini != null) store.set('cw1-last-mini', ld.mini); if (ld.big != null) store.set('cw1-last-big', ld.big); }
+        show('ok');
+        await pull();
+      } catch (e) { show('off'); }
+    }
+    return { pull, push, putStats, putLast, start, show };
+  })();
+
   /* ---------- load ---------- */
   function load(newMode, opts = {}) {
     save();
     mode = newMode;
     if (mode === 'daily') day = opts.day || day;
     else seed = opts.seed != null ? opts.seed : (store.get('cw1-last-' + mode, null) ?? newSeed());
-    if (mode !== 'daily') store.set('cw1-last-' + mode, seed);
+    if (mode !== 'daily') { store.set('cw1-last-' + mode, seed); cloud.putLast(); }
     const m = MODES[mode];
     P = window.CW_build(pid(), m.n, m.target);
     P.across = P.entries.filter(e => e.dir === 'a');
@@ -70,6 +160,7 @@
     renderAll();
     startClock();
     if (S.done) showSolved();
+    cloud.pull();
   }
   function newSeed() { return Math.floor(Math.random() * 1e9); }
   function save() { if (P && S) store.set('cw1-' + pid(), S); }
@@ -210,8 +301,8 @@
       lastTick = now;
     }, 250);
   }
-  document.addEventListener('visibilitychange', () => { lastTick = performance.now(); save(); });
-  window.addEventListener('pagehide', save);
+  document.addEventListener('visibilitychange', () => { lastTick = performance.now(); save(); if (document.hidden) cloud.push(true); else cloud.pull(); });
+  window.addEventListener('pagehide', () => { save(); cloud.push(true); });
   setInterval(save, 5000);
 
   /* ---------- moving ---------- */
@@ -273,7 +364,7 @@
     if (!locked(cur)) { S.fill[cur] = ''; S.marks[cur] = ''; }
     after();
   }
-  function after() { paint(); maybeDone(); save(); }
+  function after() { S.at = Date.now(); paint(); maybeDone(); save(); cloud.push(); }
 
   /* ---------- check, reveal, clear ---------- */
   function checkCells(cells, quiet) {
@@ -341,7 +432,7 @@
     const b = stats.best[mode];
     if (!S.help && (!b || S.time < b)) stats.best[mode] = Math.round(S.time);
     if (mode === 'daily' && !stats.days.includes(dayKey(day))) stats.days.push(dayKey(day));
-    store.set('cw1-stats', stats);
+    store.set('cw1-stats', stats); cloud.putStats(stats);
     paint(); save(); showSolved();
   }
   function showSolved() {
@@ -452,5 +543,6 @@
   const params = new URLSearchParams(location.search);
   const m0 = params.get('m');
   load(MODES[m0] ? m0 : 'daily', { day: today() });
+  cloud.start();
   focusGrid();
 })();
