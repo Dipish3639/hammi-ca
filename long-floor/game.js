@@ -34,6 +34,7 @@ function drawPrints() {
   const { keys: labels, cell, go, y } = Gen.PANEL; // faces of the elevator buttons
   labels.forEach((k, i) => { if (k === 'GO') { bar(i * cell, y, go, cell, '#b3261e'); g.save(); g.translate(i * cell + go / 2, y + 76); g.scale(.52, 1); g.fillStyle = '#fff'; g.font = 'bold 64px Georgia, serif'; g.fillText(k, 0, 0); g.restore(); return; } // drawn narrow: its button is wide
     bar(i * cell, y, cell, cell, '#d9d0b8'); g.fillStyle = '#26282b'; g.font = `bold ${k.length > 2 ? 44 : 76}px Georgia, 'Segoe UI Symbol', serif`; g.fillText(k, (i + .5) * cell, y + cell * (k.length > 1 ? .68 : .74)); });
+  const [ox, oy, ow, oh] = Gen.PANEL.out; bar(ox, oy, ow, oh, '#1f7a4a'); g.fillStyle = '#fff'; g.font = 'bold 38px Georgia, serif'; g.fillText('WAY OUT', ox + ow / 2, oy + 38);
   R3.setPrints(c);
 }
 const readout = document.createElement('canvas'), ink = readout.getContext('2d', { willReadFrequently: true }); [readout.width, readout.height] = Gen.PANEL.show.slice(2);
@@ -52,6 +53,14 @@ const VIEW = 2; // chunks each way; the haze is solid before the edge
 let seed = 0, seedText = '', chunks = new Map(), me = { x: 0, z: 0, yaw: 0, pitch: 0 };
 const answered = new Set(), levelled = new Set(), doorState = new Map(), dark = new Set(), props = new Map(); // what you changed, kept until a new seed
 let held = null, seat = null, term = null, call = null, aim = null, drinks = 0, eye = 1.62, calls = 0, days = 0;
+// Finding the way out, and what is wrong with this floor. Cards are shared by everyone on it (they travel as levelled keys, which the server already passes on).
+let quest = null, rule = '', turn = 0, warned = 0, outUntil = 0, leaving = false, spent = 0, escaped = 0, tall = 1.62, up = 0, rise = 0;
+const COLOURS = ['red', 'blue', 'yellow'], TURN = 75; // seconds between rearrangements, by the clock, so that everyone sees the same halls
+const ODD = { float: ['Things weigh less here', 'Things weigh less here. Press Space.'], dark: ['The lights are out', 'The lights are out. You have been lent a torch.'], shift: ['The halls move', 'The halls on this floor do not keep still.'], small: ['You are smaller', 'You are smaller here. It suits you.'] };
+const found = () => quest.cards.filter(q => levelled.has(q.key)).length;
+const turnOf = key => rule !== 'shift' || key === '0,0' || [...quest.cards, quest.exit].some(q => ck(q.cx, q.cz) === key) ? 0 : turn;
+const clockTurn = () => Math.floor(Date.now() / 1000 / TURN) % 1e6 + 1;
+const lit = (c, q) => performance.now() < outUntil || (c.rooms[q - 2]?.kind !== Gen.LIFT && dark.has(c.key + ',' + q) !== (rule === 'dark')) ? .03 : 1; // in the dark, a light switch turns a room on
 const order = [];
 for (let z = -VIEW; z <= VIEW; z++) for (let x = -VIEW; x <= VIEW; x++) order.push([x, z]);
 order.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
@@ -59,26 +68,34 @@ const ck = (cx, cz) => cx + ',' + cz, here = v => Math.floor(v / SIZE);
 const numbers = key => key.split(',').map(Number);
 
 function adopt(cx, cz, data) {
+  const old = chunks.get(ck(cx, cz)); if (old) { // these halls have moved: what lay in them is gone
+    old.mesh.free(); for (const s of [answered, dark, doorState]) for (const k of [...s.keys()]) if (k.startsWith(old.key + ',')) s.delete(k);
+    for (const [id, p] of props) if (p !== held && !p.by && chunkAt(p.x, p.z) === old) props.delete(id);
+  }
   const key = ck(cx, cz), { buf, index, ranges, ...c } = data, ox = cx * SIZE, oz = cz * SIZE;
-  Object.assign(c, { key, cx, cz, ox, oz, mesh: R3.mesh({ buf, index, ranges }), lv: new Float32Array(12).fill(1), flicker: hash(seed, 8, cx, cz) % 3 ? 0 : 2 + hash(seed, 9, cx, cz) % 8 });
+  Object.assign(c, { key, cx, cz, ox, oz, mesh: R3.mesh({ buf, index, ranges }), turn: turnOf(key), lv: new Float32Array(12).fill(1), flicker: hash(seed, 8, cx, cz) % 3 ? 0 : 2 + hash(seed, 9, cx, cz) % 8 });
   for (const i of c.items) {
     i.c = c;
     if (i.solid) { i.open = doorState.get(i.key) ?? i.open; i.a = i.open ? 1 : 0; }
   }
-  for (let r = 2; r < 12; r++) if (dark.has(key + ',' + r)) c.lv[r] = .03;
+  for (let r = 1; r < 12; r++) c.lv[r] = lit(c, r);
   c.props.forEach((p, i) => {
     const id = `${key},${i}`;
     if (!props.has(id)) props.set(id, { t: 'prop', id, kind: p.kind, x: p.x + ox, y: p.y, z: p.z + oz, yaw: p.yaw, roll: 0, v: null });
   });
-  hire(c); chunks.set(key, c);
+  chunks.set(key, c);
+  if (old && here(me.x) === cx && here(me.z) === cz && (!regionAt(me.x, me.z) || hits(me.x, me.z))) { // and you with them: to the nearest hall
+    let best = 1e9; const { x, z } = me; seat = null; closeTerminal();
+    c.cells.forEach((v, i) => { const X = ox + i % N * S + 1, Z = oz + Math.floor(i / N) * S + 1, d = Math.hypot(X - x, Z - z); if (v === 1 && d < best) { best = d; me.x = X; me.z = Z; } });
+  }
 }
 // Chunks are built in workers so walking never waits for them.
 let workers = [], job = 0;
 try {
-  const url = URL.createObjectURL(new Blob([`(${world})(self); onmessage = e => { const [job, seed, cx, cz] = e.data, c = Gen.build(seed, cx, cz); postMessage({ job, cx, cz, c }, [c.buf, c.index.buffer]); };`]));
+  const url = URL.createObjectURL(new Blob([`(${world})(self); onmessage = e => { const [job, seed, cx, cz, turn] = e.data, c = Gen.build(seed, cx, cz, turn); postMessage({ job, cx, cz, turn, c }, [c.buf, c.index.buffer]); };`]));
   for (let i = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1)); i; i--) {
     const w = { w: new Worker(url), busy: null };
-    w.w.onmessage = ({ data }) => { w.busy = null; if (data.job === job && !chunks.has(ck(data.cx, data.cz))) adopt(data.cx, data.cz, data.c); stream(); };
+    w.w.onmessage = ({ data }) => { w.busy = null; const k = ck(data.cx, data.cz); if (data.job === job && data.turn === turnOf(k) && chunks.get(k)?.turn !== data.turn) adopt(data.cx, data.cz, data.c); stream(); };
     workers.push(w);
   }
 } catch { workers = []; } // no workers: stream() builds here instead
@@ -86,10 +103,10 @@ function stream() {
   const cx = here(me.x), cz = here(me.z);
   for (const [k, c] of chunks) if (Math.max(Math.abs(c.cx - cx), Math.abs(c.cz - cz)) > VIEW + 1) { c.mesh.free(); chunks.delete(k); }
   for (const [x, z] of order) {
-    const k = ck(cx + x, cz + z); if (chunks.has(k) || workers.some(w => w.busy === k)) continue;
-    if (!workers.length) return adopt(cx + x, cz + z, build(seed, cx + x, cz + z));
+    const k = ck(cx + x, cz + z); if (chunks.get(k)?.turn === turnOf(k) || workers.some(w => w.busy === k)) continue;
+    if (!workers.length) return adopt(cx + x, cz + z, build(seed, cx + x, cz + z, turnOf(k)));
     const w = workers.find(w => w.busy === null); if (!w) return;
-    w.busy = k; w.w.postMessage([job, seed, cx + x, cz + z]);
+    w.busy = k; w.w.postMessage([job, seed, cx + x, cz + z, turnOf(k)]);
   }
 }
 function enter(text, from = [.0, .35, -.42]) {
@@ -97,7 +114,7 @@ function enter(text, from = [.0, .35, -.42]) {
   for (const kept of [chunks, answered, levelled, doorState, dark, props]) kept.clear();
   seat = call = aim = motif = null; phrase = calls = days = 0; job++;
   if (held) props.set(held.id = bag + ++bagged, held); // what is in your hand rides along
-  seedText = text; seed = seedFrom(text); history.replaceState(null, '', '#' + encodeURIComponent(text));
+  seedText = text; seed = seedFrom(text); quest = Gen.quest(seed); rule = Gen.ruleOf(text); turn = warned = clockTurn(); outUntil = spent = up = rise = 0; history.replaceState(null, '', '#' + encodeURIComponent(text));
   adopt(0, 0, build(seed, 0, 0)); // the first chunk always has an elevator
   const lift = chunks.get('0,0').items.find(i => i.t === 'lift'), [a, b, yaw] = from; // a to the right of its middle, b towards the back, turned yaw from its doors
   me = { x: lift.cx - lift.v[1] * -a + lift.v[0] * b, z: lift.cz - lift.v[0] * a + lift.v[1] * b, yaw: Math.atan2(lift.v[0], lift.v[1]) + yaw, pitch: me.pitch };
@@ -129,7 +146,22 @@ function travel(dt) {
     const [vx, vz] = lift.v, x = me.x - lift.c.ox - lift.cx, z = me.z - lift.c.oz - lift.cz, to = ride.to;
     enter(to, [x * vz - z * vx, x * vx + z * vz, me.yaw - Math.atan2(vx, vz)]); ride.swapped = true;
   }
-  if (ride.t > 4.8) { ride = null; tone(1047, 1.4, .16); tone(784, 1.8, .14, .35); const here = liftHere(); here.open = true; share('d:' + here.key, 1); say(`Floor ${seedText}.`, 3); }
+  if (ride.t > 4.8) { ride = null; tone(1047, 1.4, .16); tone(784, 1.8, .14, .35); const here = liftHere(); here.open = true; share('d:' + here.key, 1); say(`Floor ${seedText}. ${ODD[rule]?.[1] || ''}`, rule ? 6 : 3); }
+}
+// ---------- the way out ----------
+function leaveFloor() {
+  const m = Math.floor(spent / 60), s = String(Math.floor(spent % 60)).padStart(2, '0'), was = seedText; leaving = true; escaped++;
+  thud(1100, .08, .4); [392, 523, 659, 784, 1047].forEach((f, k) => tone(f, 2.2, .1, k * .16)); $('white').className = 'on';
+  setTimeout(() => {
+    enter(Gen.floorAfter(was)); leaving = false; $('white').className = '';
+    say(`You found the way out of floor ${was} in ${m}:${s}. It leads to floor ${seedText}. ${ODD[rule][1]}`, 10);
+  }, 1800);
+}
+function rearrange(now) { // on some floors, every so often, the lights go out and the halls are somewhere else when they return
+  const t = Date.now() / 1000 / TURN, next = clockTurn();
+  if (1 - t % 1 < 4 / TURN && warned === next) { warned = next + 1; rumble(5); say('The building is about to change its mind.', 4); }
+  if (next !== turn && !ride && !leaving) { turn = next; warned = next; outUntil = now + 1500; thud(120, .9, .6); }
+  const x = here(me.x), z = here(me.z); if (now > outUntil - 300 && [...chunks.values()].some(c => Math.abs(c.cx - x) < 2 && Math.abs(c.cz - z) < 2 && c.turn !== turnOf(c.key))) outUntil = now + 300; // not until it has finished around you
 }
 const chunkAt = (x, z) => chunks.get(ck(here(x), here(z)));
 const cellOf = (c, x, z) => Math.floor((z - c.oz) / S) * N + Math.floor((x - c.ox) / S);
@@ -166,10 +198,10 @@ function startAudio() {
   const air = audio.createBufferSource(), low = audio.createBiquadFilter(); air.buffer = noise; air.loop = true; low.frequency.value = 260; air.connect(low); air.start(); hum(low, .03);
   startMusic();
 }
-function thud(freq, dur, gain, q = 1, type = 'lowpass', to = master) { // shaped noise: steps, clicks, latches
+function thud(freq, dur, gain, q = 1, type = 'lowpass') { // shaped noise: steps, clicks, latches
   const s = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain(), t = audio.currentTime;
   s.buffer = noise; f.type = type; f.Q.value = q; f.frequency.value = freq; g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
-  s.connect(f).connect(g).connect(to); s.start(t, Math.random() * .4, dur);
+  s.connect(f).connect(g).connect(master); s.start(t, Math.random() * .4, dur);
 }
 function tone(freq, dur, gain, at = 0, type = 'sine') {
   const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + at; o.type = type; o.frequency.value = freq;
@@ -181,17 +213,14 @@ function rumble(secs) { // the elevator's motor, starting and stopping
   f.frequency.value = 170; s.buffer = noise; s.loop = true; o.type = 'sawtooth'; o.frequency.setValueAtTime(34, t); o.frequency.linearRampToValueAtTime(52, t + 1.2); o.frequency.setValueAtTime(52, t + secs - 1.2); o.frequency.linearRampToValueAtTime(30, t + secs);
   s.connect(f); o.connect(f); f.connect(g).connect(master); for (const n of [s, o]) { n.start(t); n.stop(t + secs); }
 }
-function from(x, z) { // somewhere to connect a sound that is to be heard from there
-  const dx = x - me.x, dz = z - me.z, c = Math.cos(me.yaw), s = Math.sin(me.yaw), pan = new PannerNode(audio, { panningModel: 'HRTF', refDistance: 4, rolloffFactor: 1.3, positionX: dx * c - dz * s, positionZ: dx * s + dz * c });
-  pan.connect(master); return pan;
-}
-function ring(p) { // an electric bell, heard from where the phone stands
-  const t = audio.currentTime, g = audio.createGain();
+function ring(p, wait = 0) { // an electric bell, heard from where the phone stands
+  const dx = p.x - me.x, dz = p.z - me.z, c = Math.cos(me.yaw), s = Math.sin(me.yaw), t = audio.currentTime + wait;
+  const pan = new PannerNode(audio, { panningModel: 'HRTF', refDistance: 4, rolloffFactor: 1.3, positionX: dx * c - dz * s, positionZ: dx * s + dz * c }), g = audio.createGain();
   g.gain.value = 0;
   for (const at of [0, .6]) for (let i = 0; i < 9; i++) { g.gain.setValueAtTime(.14, t + at + i * .045); g.gain.exponentialRampToValueAtTime(.02, t + at + i * .045 + .04); }
   g.gain.setValueAtTime(0, t + 1.05);
   for (const f of [1180, 1490]) { const o = audio.createOscillator(); o.type = 'triangle'; o.frequency.value = f; o.connect(g); o.start(t); o.stop(t + 1.1); }
-  g.connect(from(p.x, p.z));
+  g.connect(pan).connect(master);
 }
 
 // ---------- music: made up as you walk, its tune and key drawn from the seed and the department ----------
@@ -238,6 +267,7 @@ const MEMOS = [
 ];
 const SIT = ['You sit. Somewhere, a form is completed.', 'The chair was already warm.', 'It is the correct height. It is always the correct height.', 'You rest. This has been noted, warmly.'];
 const LOCKED = ['Locked. Something on the other side stops typing.', 'Locked. The handle is warm.', 'Locked. It was never really a door.', 'Locked, and politely so.'];
+const CAKE = ['It tastes of somebody else’s childhood.', 'The slice you took is still there.', 'Happy birthday. It is not your birthday.'];
 const DRINK = ['The water tastes of Wednesday.', 'Cold. Correct.', 'You feel hydrated and slightly observed.'];
 let sayUntil = 0;
 const say = (text, secs) => { $('say').textContent = text; sayUntil = performance.now() + secs * 1000; };
@@ -249,6 +279,7 @@ const USE = { // radius of the target, lowest and highest point (0, 0: just wher
   locked: [.45, .2, 2, () => 'Try the handle'], switch: [.1, 1.15, 1.25, () => 'Light switch'],
   terminal: [.24, .85, 1.1, i => levelled.has(i.key) ? '' : 'Level the day'], memo: [.13, 0, 0, () => 'Read'],
   cooler: [.22, .3, 1.3, () => 'Have some water'], chair: [.28, .4, .8, i => [...others.values()].some(p => p.sits && Math.hypot(p.x - i.x - i.c.ox, p.z - i.z - i.c.oz) < .5) ? '' : 'Sit down'], prop: [.1, 0, 0, i => i.by ? '' : 'Pick up the ' + PROPS[i.kind]],
+  card: [.22, 0, 0, i => levelled.has(i.key) ? '' : `Take the ${COLOURS[i.n]} key card`], exit: [.5, .2, 2, () => leaving ? '' : found() < 3 ? 'Try the way out' : 'Leave this floor'], cake: [.25, 0, 0, () => 'Have some cake'],
   lift: [.5, .2, 2, i => i.open || ride || liftHere() ? '' : 'Call the elevator'],
   button: [.034, 0, 0, i => ride || !liftHere() ? '' : i.k === 'GO' ? (typed && typed !== seedText ? 'Go to floor ' + typed : liftHere().open ? 'Close the doors' : 'Open the doors') : i.k === 'ANY' ? 'Any floor at all' : i.k === '⌫' ? 'Take one back' : i.k],
 };
@@ -270,7 +301,7 @@ function findAim() {
     const off = Math.acos(Math.min(1, (dx * f[0] + dy * f[1] + dz * f[2]) / d)), room = Math.atan(r / d) + .05; if (off > room || d > 2.4) return;
     const s = (1 - off / room) * .5 + .3 / (r + .3) + .4 / (d + 1); // centred, small and close things win
     // things fixed to a wall sit inside its thickness, so look from just in front of them
-    const k = ['door', 'locked', 'switch', 'lift', 'button'].includes(i.t) ? Math.max(0, 1 - .15 / (flat || 1)) : 1;
+    const k = ['door', 'locked', 'switch', 'lift', 'button', 'exit'].includes(i.t) ? Math.max(0, 1 - .15 / (flat || 1)) : 1;
     if (s > score && !wallBetween(me.x + dx * k, me.z + dz * k, i.solid)) { score = s; best = { i, text, x, z }; }
   };
   for (const c of chunks.values()) if (Math.abs(c.ox + SIZE / 2 - me.x) < SIZE / 2 + 3 && Math.abs(c.oz + SIZE / 2 - me.z) < SIZE / 2 + 3) for (const i of c.items) test(i, i.x + c.ox, i.z + c.oz, i.y);
@@ -293,6 +324,11 @@ function use() {
   else if (i.t === 'lift') { i.open = true; share('d:' + i.key, 1); thud(1900, .05, .35); tone(1047, 1.2, .12, .2); }
   else if (i.t === 'locked') { thud(1100, .06, .35); setTimeout(() => thud(1000, .06, .3), 120); say(pick(LOCKED, i.key), 4); }
   else if (i.t === 'switch') { const k = i.c.key + ',' + i.reg; if (!dark.delete(k)) dark.add(k); share('l:' + k, +dark.has(k)); thud(2600, .03, .4); }
+  else if (i.t === 'card') {
+    levelled.add(i.key); share('t:' + i.key, 1); [659, 880, 1319].forEach((f, k) => tone(f, .7, .12, k * .1)); const n = found();
+    say(n < 3 ? `The ${COLOURS[i.n]} key card. ${3 - n} to go.` : 'That is all three. Now find the way out.', 6);
+  } else if (i.t === 'exit') { if (found() === 3) leaveFloor(); else { thud(1100, .06, .35); tone(180, .35, .12, .1, 'square'); say(`It wants three key cards. ${found() ? `It has ${found()}.` : 'You have none.'}`, 5); } }
+  else if (i.t === 'cake') { thud(500, .12, .2); say(CAKE[drinks++ % CAKE.length], 4); }
   else if (i.t === 'memo') { thud(5000, .18, .1, 1, 'highpass'); say(pick(MEMOS, i.key), 8); }
   else if (i.t === 'cooler') { for (let k = 0; k < 4; k++) tone(170 + k * 45 + Math.random() * 30, .14, .16, k * .16); say(DRINK[drinks++ % DRINK.length], 4); }
   else if (i.t === 'chair') { seat = { x: me.x, z: me.z }; me.x = x; me.z = z; me.yaw = i.yaw || 0; me.pitch = 0; thud(240, .2, .35); say(pick(SIT, i.key), 4); }
@@ -311,7 +347,7 @@ function inside(x, y, z) {
 function fly(p, dt) { // gravity and bounces, one axis at a time
   for (let n = 0; n < 3 && p.v; n++) {
     const c = chunkAt(p.x, p.z), h = dt / 3, v = p.v; if (!c) return;
-    v[1] -= 9.8 * h;
+    v[1] -= (rule === 'float' ? 1.3 : 9.8) * h;
     ['x', 'y', 'z'].forEach((axis, k) => {
       const was = p[axis]; p[axis] += v[k] * h; if (!inside(p.x, p.y, p.z)) return;
       p[axis] = was; const hit = Math.abs(v[k]); v[k] *= -.35;
@@ -397,33 +433,36 @@ function update(dt, now) {
   const f = k('KeyW') - k('KeyS'), r = k('KeyD') - k('KeyA');
   if ((f || r) && seat) stand();
   if (f || r) {
-    const v = (k('ShiftLeft', 'ShiftRight') ? 4.8 : 2.5) * dt / Math.hypot(f, r), s = Math.sin(me.yaw), c = Math.cos(me.yaw);
+    const v = (k('ShiftLeft', 'ShiftRight') ? 4.8 : 2.5) * (rule === 'small' ? .6 : 1) * dt / Math.hypot(f, r), s = Math.sin(me.yaw), c = Math.cos(me.yaw);
     const x = me.x + (r * c - f * s) * v, z = me.z - (f * c + r * s) * v, ox = me.x, oz = me.z;
     if (!hits(x, me.z)) me.x = x;
     if (!hits(me.x, z)) me.z = z;
     const before = Math.floor(walked / .8); walked += Math.hypot(me.x - ox, me.z - oz);
-    if (Math.floor(walked / .8) > before) {
+    if (Math.floor(walked / .8) > before && !up) {
       const reg = regionAt(me.x, me.z);
-      if (reg > 1 && ![3, 6, 8].includes(chunkAt(me.x, me.z).rooms[reg - 2].kind)) thud(260, .1, .22); // carpet
+      if (reg > 1 && ![3, 6, 8, Gen.UPSIDE].includes(chunkAt(me.x, me.z).rooms[reg - 2].kind)) thud(260, .1, .22); // carpet
       else { thud(1500 + Math.random() * 500, .05, .13); thud(320, .1, .22); }
     }
     swing = Math.min(1, swing + dt * 5);
   } else swing = Math.max(0, swing - dt * 5);
-  if (!seat) for (const p of [...others.values(), ...staff()]) { // two people cannot quite stand in one place: you are eased apart
+  if (!seat) for (const p of others.values()) { // two people cannot quite stand in one place: you are eased apart
     const dx = me.x - p.x, dz = me.z - p.z, d = Math.hypot(dx, dz), push = (.6 - d) * dt * 5; if (!p.at || push <= 0) continue;
     const x = me.x + (d ? dx / d : 1) * push, z = me.z + (d ? dz / d : 0) * push; if (!hits(x, me.z)) me.x = x; if (!hits(me.x, z)) me.z = z;
   }
-  eye += ((seat ? 1.15 : 1.62) - eye) * Math.min(1, dt * 7);
+  tall += ((seat ? 1.15 : 1.62) * (rule === 'small' ? .36 : 1) - tall) * Math.min(1, dt * 7);
+  if (rule === 'float' && k('Space') && !up && !seat) { rise = 1.85; thud(300, .15, .2); }
+  if (up || rise) { rise -= 1.6 * dt; up += rise * dt; if (up > .98) { up = .98; rise = Math.min(rise, 0); } if (up <= 0 || seat) { up = rise = 0; thud(240, .15, .25); } } // up to the ceiling, slowly
+  eye = tall + up; spent += dt;
+  if (rule === 'shift') rearrange(now);
 
   for (const c of chunks.values()) {
     for (const i of c.items) if (i.solid && i.a !== +i.open) { i.a = i.open ? Math.min(1, i.a + dt * 1.6) : Math.max(0, i.a - dt * 1.9); if (!i.a) thud(180, .18, .5); }
-    for (let q = 2; q < 12; q++) {
+    for (let q = 1; q < 12; q++) {
       const tired = q === c.flicker && !calm.matches && Math.sin(now * .0011) + Math.sin(now * .0037) > 1.5 ? .85 + .15 * Math.sin(now * .015) : 1; // one room per few chunks, gently
-      c.lv[q] += ((dark.has(c.key + ',' + q) ? .03 : tired) - c.lv[q]) * Math.min(1, dt * 18);
+      c.lv[q] += (Math.min(lit(c, q), tired) - c.lv[q]) * Math.min(1, dt * 18);
     }
   }
   if (ride) travel(dt);
-  patrol(dt, now);
   if (held) {
     const d = forward(), s = Math.sin(me.yaw), c = Math.cos(me.yaw); let reach = .6;
     while (reach > .2 && wallBetween(me.x + d[0] * (reach + .1), me.z + d[2] * (reach + .1))) reach -= .1;
@@ -438,22 +477,23 @@ function update(dt, now) {
 
   if (audio.currentTime > nextPhrase) playPhrase();
   if (audio.currentTime > nextRing) {
-    let bell = null, near = 45;
+    const bells = [];
     for (const c of chunks.values()) for (const i of c.items) if (i.t === 'phone' && !answered.has(i.key)) {
-      const x = i.x + c.ox, z = i.z + c.oz, d = Math.hypot(x - me.x, z - me.z); if (d < near) { near = d; bell = { x, z }; }
+      const x = i.x + c.ox, z = i.z + c.oz, d = Math.hypot(x - me.x, z - me.z); if (d < 45) bells.push({ x, z, d });
     }
-    if (bell) { ring(bell); nextRing = audio.currentTime + 3.2; }
+    bells.sort((a, b) => a.d - b.d);
+    if (bells.length) { bells.slice(0, 5).forEach((b, n) => { if (!n || b.d < 9) ring(b, n * .37); }); nextRing = audio.currentTime + 3.2; }
   }
 
   aim = held || seat || term ? null : findAim();
   const hint = term ? '' : held ? 'E  put down    F  throw' : seat ? 'E  stand up' : aim ? 'E  ' + aim.text : '';
   if ($('hint').textContent !== hint) { $('hint').textContent = hint; $('dot').className = aim ? 'on' : ''; }
   if (now > sayUntil && $('say').textContent) $('say').textContent = '';
-  const hud = `Floor ${ride ? '...' : seedText}\n${chunkAt(me.x, me.z).dept}\nCalls answered: ${calls}\nDays levelled: ${days}${others.size ? '\nWith you: ' + [...others.values()].slice(0, 5).map(p => p.name).join(', ') + (others.size > 5 ? ` and ${others.size - 5} more` : '') : ''}`;
+  const have = found(), far = Math.round(Math.min(...(have < 3 ? quest.cards.filter(q => !levelled.has(q.key)) : [quest.exit]).map(q => Math.hypot(q.x - me.x, q.z - me.z))));
+  const hud = `Floor ${ride ? '...' : seedText}\n${chunkAt(me.x, me.z).dept}${rule ? '\n' + ODD[rule][0] : ''}\n\nKey cards: ${have} of 3\n${have < 3 ? 'Nearest card' : 'Way out'}: ${far} m${escaped ? '\nFloors escaped: ' + escaped : ''}\n\nCalls answered: ${calls}\nDays levelled: ${days}${others.size ? '\nWith you: ' + [...others.values()].slice(0, 5).map(p => p.name).join(', ') + (others.size > 5 ? ` and ${others.size - 5} more` : '') : ''}`;
   if ($('hud').textContent !== hud) $('hud').textContent = hud;
 }
 const spin = (yaw, roll = 0) => { const c = Math.cos(yaw), s = Math.sin(yaw), a = Math.cos(roll), b = Math.sin(roll); return [c, 0, -s, s * b, a, c * b, s * a, -b, c * a]; };
-const staff = () => [...chunks.values()].flatMap(c => c.staff);
 function draw(now) {
   const dpr = Math.min(devicePixelRatio, 1.5) * scale, view = eye + (calm.matches ? 0 : Math.sin(walked / .8 * Math.PI * 2) * .022 * swing + (ride?.t ? Math.sin(now * .045) * .004 * Math.min(1, ride.t, Math.max(0, 4.6 - ride.t)) : 0));
   const things = [], w = innerWidth, h = innerHeight, edge = Math.atan(.58 * w / h), sy = Math.sin(me.yaw), cy = Math.cos(me.yaw), home = chunkAt(me.x, me.z);
@@ -467,7 +507,7 @@ function draw(now) {
     if (c === home) regs[regionAt(me.x, me.z)] = true;
     things.push({ mesh: c.mesh, off: [c.ox - me.x, -view, c.oz - me.z], lv: c.lv, regs, far });
     for (const i of c.items) {
-      if (!i.solid && i.t !== 'phone') continue;
+      if (!i.solid && !['phone', 'card', 'exit'].includes(i.t)) continue;
       const ix = i.x + c.ox, iz = i.z + c.oz; if (Math.hypot(ix - me.x, iz - me.z) > 40) continue;
       if (i.t === 'lift') {
         const [x1, z1] = i.u, a = i.a * i.a * (3 - 2 * i.a) * .46, light = lightAt(i.cx + c.ox, i.cz + c.oz).map(v => v * .8);
@@ -475,7 +515,11 @@ function draw(now) {
       } else if (i.t === 'door') {
         const a = i.a * i.a * (3 - 2 * i.a) * 2, ca = Math.cos(a), sa = Math.sin(a), X = i.u[0] * ca + i.v[0] * sa, Z = i.u[1] * ca + i.v[1] * sa;
         add(i.model, i.hx + c.ox, 0, i.hz + c.oz, [X, 0, Z, 0, 1, 0, -Z, 0, X], lightAt(ix - i.v[0], iz - i.v[1]), far);
-      } else if (regs[c.cells[cellOf(c, ix, iz)]]) {
+      } else if (i.t === 'exit') {
+        const face = Math.atan2(i.v[0], i.v[1]), rot = spin(face); add('sign', ix, 0, iz, rot, null, far); // untinted: it shines by itself
+        for (const q of quest.cards) if (levelled.has(q.key)) add('card' + q.n, i.slot[0] + c.ox, 1.11 + q.n * .14, i.slot[1] + c.oz, rot, lightAt(ix + i.v[0], iz + i.v[1]), far);
+      } else if (i.t === 'card') { if (regs[c.cells[cellOf(c, ix, iz)]] && !levelled.has(i.key)) add('card' + i.n, ix, i.y + (calm.matches ? 0 : Math.sin(now * .002) * .015), iz, spin(calm.matches ? 0 : now * .001 % 6.2832), lightAt(ix, iz), far); }
+      else if (regs[c.cells[cellOf(c, ix, iz)]]) {
         const rot = spin(i.yaw), light = lightAt(ix, iz), k = Math.cos(i.yaw); add('phone', ix, i.y, iz, rot, light, far);
         if (call?.i !== i) add('handset', ix, i.y + .1, iz - k * .035, rot, light, far);
         if (!answered.has(i.key)) add('lamp', ix + .09 * k, i.y + .07, iz + .09 * k, rot, light, far);
@@ -483,21 +527,21 @@ function draw(now) {
     }
   }
   const people = [];
-  for (const p of [...others.values(), ...staff()]) {
+  for (const p of others.values()) {
     const dx = p.x - me.x, dz = p.z - me.z, far = Math.hypot(dx, dz), c = chunkAt(p.x, p.z);
-    if (!p.at || !man?.vao || far < .3 || far > 45 || -dx * sy - dz * cy < -1.5 || !c?.regs?.[c.cells[cellOf(c, p.x, p.z)]]) continue;
+    if (!p.at || !man.vao || far < .3 || far > 45 || -dx * sy - dz * cy < -1.5 || !c?.regs?.[c.cells[cellOf(c, p.x, p.z)]]) continue;
     const light = lightAt(p.x, p.z), [hx, hy, hz] = headOf(p);
-    things.push({ mesh: man, off: [dx, -view, dz], rot: spin(p.body).map(v => v * p.size), tint: light, regs: p.regs, bones: p.bones, dye: p.dye, cut: p.cut, far: far > SIZE });
+    things.push({ mesh: man, off: [dx, p.up - view, dz], rot: spin(p.body).map(v => v * p.size), tint: light, regs: p.regs, bones: p.bones, dye: p.dye, cut: p.cut, far: far > SIZE });
     if (p.thing) { const [x, y, z] = pointOn(p, p.hand); add('prop' + p.kind, x, y - .03, z, spin(p.body + .4), light); }
-    if (p.load) { const [x, y, z] = pointOn(p, p.hand); add('case', x, y, z, spin(p.body), light, far > SIZE); }
-    people.push({ far, head: [hx - me.x, hy - view, hz - me.z], feet: [dx, dz], tag: p.tag });
+    people.push({ far, size: p.size, head: [hx - me.x, hy - view, hz - me.z], feet: [dx, dz], tag: p.tag });
   }
   people.sort((a, b) => a.far - b.far);
   for (const p of props.values()) {
     if (p.by || Math.hypot(p.x - me.x, p.z - me.z) > 22) continue;
     const c = chunkAt(p.x, p.z); if (p === held || c?.regs?.[c.cells[cellOf(c, p.x, p.z)]]) add('prop' + p.kind, p.x, p.y, p.z, spin(p.yaw, p.roll), lightAt(p.x, p.z));
   }
-  R3.draw({ things, people, beat: now / (calm.matches ? 12000 : 1000) % 3600, yaw: me.yaw, pitch: me.pitch, eye: view, time: now / 1000 % 3600, width: Math.max(2, Math.round(w * dpr)), height: Math.max(2, Math.round(h * dpr)) });
+  const gloom = home ? 1 - home.lv[1] : 0;
+  R3.draw({ torch: rule === 'dark', gloom, things, people, beat: now / (calm.matches ? 12000 : 1000) % 3600, yaw: me.yaw, pitch: me.pitch, eye: view, time: now / 1000 % 3600, width: Math.max(2, Math.round(w * dpr)), height: Math.max(2, Math.round(h * dpr)) });
 }
 function frame(now) {
   const real = now - last, dt = Math.min(.05, real / 1000); last = now;
@@ -510,5 +554,5 @@ function frame(now) {
   draw(now); requestAnimationFrame(frame);
 }
 let first = ''; try { first = decodeURIComponent(location.hash.slice(1)).slice(0, 60); } catch { /* malformed link: use a random seed */ }
-tailorMan(); enter(first || '1', [Math.random() - .5, Math.random() * .8 - .25, -.42]); // everyone arrives in the same elevator
+enter(first || '1', [Math.random() - .5, Math.random() * .8 - .25, -.42]); // everyone arrives in the same elevator
 requestAnimationFrame(frame);

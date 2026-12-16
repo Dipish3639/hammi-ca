@@ -24,6 +24,8 @@
   #hint { left: 50%; top: 54%; transform: translateX(-50%); white-space: pre; }
   #dot { position: fixed; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: #fff; box-shadow: 0 0 3px #000; opacity: .55; pointer-events: none; }
   #dot.on { transform: scale(2); opacity: 1; }
+  #white { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity 1.6s; }
+  #white.on { opacity: 1; }
   #term { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); margin: 0; padding: 2rem 2.5rem; background: #160d04; color: #ffb057; border: 1rem solid #d9d0b8; border-radius: 1.6rem;
     font: min(1.1rem, 3.2vw)/1.3 Consolas, 'Courier New', monospace; text-shadow: 0 0 8px #ff8a1f99; white-space: pre; }
 </style>
@@ -31,23 +33,23 @@
 <body>
 <canvas id="c"></canvas>
 <div id="hud"></div><div id="dot"></div><div id="hint"></div>
+<div id="white"></div>
 <div id="say" role="status"></div>
 <pre id="term" hidden></pre>
 <div id="menu">
   <form id="form">
     <h1>The Long Floor</h1>
-    <p>The building has no outside. Somewhere on this floor, a telephone is ringing for you.</p>
+    <p>The building has no outside. Somewhere on this floor are three key cards, each left in a room that is not quite right, and one door that wants all of them. Find the way out.</p>
     <button type="submit">Clock in</button>
     <p id="who">Other people walk these halls. To meet them, <a href="https://hammi.ca/account/">sign in to hammi.ca</a> first.</p>
-    <p id="keys">The elevator's buttons choose your floor: key in any number, or press ANY, then GO. The same number is always the same floor.</p>
-    <p id="keys2">WASD to walk, Shift to hurry, mouse or arrow keys to look. E or click to use things or pick them up, F to throw, M to stop or start the music, Esc for this card.</p>
+    <p id="keys">The elevator's buttons choose your floor: key in any number, or press ANY, then GO. The same number is always the same floor. Some floors break a rule. Friends on your floor share the key cards.</p>
+    <p id="keys2">WASD to walk, Shift to hurry, mouse or arrow keys to look. E or click to use things or pick them up, F to throw, Space to jump where things weigh less, M to stop or start the music, Esc for this card.</p>
   </form>
 </div>
-<script src="gen.js?v=5"></script>
-<script src="render.js?v=5"></script>
-<script src="man.js?v=5"></script>
-<script src="net.js?v=5"></script>
-<script src="staff.js?v=5"></script>
-<script src="game.js?v=5"></script>
+<script src="gen.js?v=6"></script>
+<script src="render.js?v=6"></script>
+<script src="man.js?v=6"></script>
+<script src="net.js?v=6"></script>
+<script src="game.js?v=6"></script>
 </body>
 </html>

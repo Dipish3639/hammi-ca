@@ -45,11 +45,17 @@ function world(root) {
   // One key per boundary between two cells, the same from either side.
   const edgeKey = (x, z, d) => d < 2 ? (z * 32 + x + d) : 1024 + (z + d - 2) * 32 + x;
   const KINDS = 10, LIFT = 10; // ten kinds of room, and the elevator, which is a room one cell big
+  const PHONES = 11, MEADOW = 12, UPSIDE = 13, PARTY = 14, RARE = [PHONES, MEADOW, UPSIDE, PARTY];
+  const RULES = ['float', 'dark', 'shift', 'small']; // about half the floors break one; floor 1, where everybody starts, does not
+  const ruleOf = text => text === '1' ? '' : RULES[hash(seedFrom(text), 50) % 8] || '';
+  function floorAfter(text) { // where the way out leads: the same for everyone, and never anywhere ordinary
+    for (let i = 0; ; i++) { const to = String(1 + hash(seedFrom(text), 41, i) % 999999), rule = ruleOf(to); if (rule && rule !== ruleOf(text)) return to; }
+  }
   // Its buttons, left to right and top to bottom, and where their faces and the floor display sit in the picture sheet (pixels of 2048)
-  const PANEL = { keys: ['7', '8', '9', '4', '5', '6', '1', '2', '3', 'ANY', '0', '⌫', 'GO'], cell: 110, go: 200, y: 1885, show: [1536, 1878, 512, 168] };
+  const PANEL = { keys: ['7', '8', '9', '4', '5', '6', '1', '2', '3', 'ANY', '0', '⌫', 'GO'], cell: 110, go: 200, y: 1885, show: [1536, 1878, 512, 168], out: [0, 1997, 256, 50] };
 
-  function layout(seed, cx, cz) {
-    const r = rng(hash(seed, 1, cx, cz)), int = (a, b) => a + Math.floor(r() * (b - a + 1));
+  function plain(seed, cx, cz, turn) { // turn: which rearrangement of the halls; the openings never move, so everything still joins up
+    const r = rng(hash(seed, turn ? 1000 + turn : 1, cx, cz)), int = (a, b) => a + Math.floor(r() * (b - a + 1));
     const cells = new Uint8Array(N * N), at = (x, z) => cells[z * N + x];
     const lineX = (a, b, z) => { for (let x = Math.min(a, b); x <= Math.max(a, b); x++) cells[z * N + x] = 1; };
     const lineZ = (a, b, x) => { for (let z = Math.min(a, b); z <= Math.max(a, b); z++) cells[z * N + x] = 1; };
@@ -94,16 +100,43 @@ function world(root) {
     }
     return { cells, rooms, doors, hub: [hx, hz], openings: { w, e, n, s } };
   }
+  const biggest = rooms => rooms.reduce((a, b) => b.kind !== LIFT && (!a || b.w * b.h > a.w * a.h) ? b : a, null);
+  // a place to stand something .5 m wide, .1 m off both walls of a room's corner
+  const cornerOf = (q, i) => [i % 2 ? (q.x + q.w) * S - .35 : q.x * S + .35, i > 1 ? (q.z + q.h) * S - .35 : q.z * S + .35];
+  let asked = null;
+  function quest(seed) { // three key cards, each in a rare room, and the way out, all in different chunks around the first
+    if (asked?.seed === seed) return asked;
+    const r = rng(hash(seed, 40)), mix = list => { for (let i = list.length - 1; i; i--) { const j = Math.floor(r() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; } return list; };
+    const around = []; for (let z = -2; z <= 2; z++) for (let x = -2; x <= 2; x++) if (x || z) around.push([x, z]);
+    const kinds = mix([...RARE]), cards = []; let exit = null;
+    for (const [cx, cz] of mix(around)) {
+      const { cells, rooms } = plain(seed, cx, cz, 0), room = biggest(rooms);
+      if (!exit && Math.max(Math.abs(cx), Math.abs(cz)) === 2) {
+        const walls = []; for (let z = 1; z < N - 1; z++) for (let x = 1; x < N - 1; x++) if (cells[z * N + x] === 1) DIRS.forEach(([dx, dz], d) => { if (!cells[(z + dz) * N + x + dx]) walls.push([x, z, d]); });
+        if (walls.length) { const [x, z, d] = walls[Math.floor(r() * walls.length)]; exit = { cx, cz, at: [x, z, d], x: cx * SIZE + x * S + 1, z: cz * SIZE + z * S + 1, key: `${cx},${cz},9009` }; continue; }
+      }
+      if (cards.length < 3 && room) { const n = cards.length, corner = Math.floor(r() * 4), [x, z] = cornerOf(room, corner); cards.push({ cx, cz, n, corner, kind: kinds[n], x: cx * SIZE + x, z: cz * SIZE + z, key: `${cx},${cz},${9000 + n}` }); }
+      if (exit && cards.length === 3) break;
+    }
+    return asked = { seed, cards, exit };
+  }
+  function layout(seed, cx, cz, turn = 0) {
+    const plan = plain(seed, cx, cz, turn), room = biggest(plan.rooms), { cards, exit } = quest(seed), here = p => p.cx === cx && p.cz === cz, card = cards.find(here);
+    if (here(exit)) plan.exit = exit;
+    if (room && (card || hash(seed, 13, cx, cz, turn) % 6 === 0)) Object.assign(room, { kind: card ? card.kind : RARE[hash(seed, 14, cx, cz, turn) % 4], phone: -1, slats: false, card });
+    return plan;
+  }
 
   // ---------- shapes ----------
   // shade(x,y,z, nx,ny,nz, reg) gives the light baked into each corner. Triangles are grouped by region,
   // so a room behind a closed door can be skipped when drawing.
   function mesher(shade) {
-    const V = [], tris = []; let count = 0;
+    const V = [], tris = []; let count = 0, over = null;
     function grid(nu, nv, at, col, mat, reg, light, twoSided) { // at(i, j) -> [x,y,z, nx,ny,nz], with u x v facing out
       const base = count, out = tris[reg] || (tris[reg] = []);
       for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
-        const p = at(i, j), tone = typeof col === 'function' ? col(i, j) : col, l = typeof light === 'function' ? light(i, j) : light || shade(p[0], p[1], p[2], p[3], p[4], p[5], reg);
+        let p = at(i, j); if (over !== null) p = [p[0], H - p[1], over - p[2], p[3], -p[4], -p[5]];
+        const tone = typeof col === 'function' ? col(i, j) : col, l = typeof light === 'function' ? light(i, j) : light || shade(p[0], p[1], p[2], p[3], p[4], p[5], reg);
         V.push(p[0], p[1], p[2], p[3], p[4], p[5], reg, tone[0], tone[1], tone[2], mat, l[0], l[1], l[2]); count++;
       }
       for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
@@ -174,7 +207,7 @@ function world(root) {
       tris.forEach((t, reg) => { index.set(t, at); ranges[reg] = [at, t.length]; at += t.length; });
       return { buf, index, ranges };
     }
-    return { grid, face, box, rbox, lathe, decal, leaf, pack };
+    return { grid, face, box, rbox, lathe, decal, leaf, pack, flip(z) { over = z; } }; // flip: hang what follows from the ceiling, turned about the line z / 2
   }
 
   // ---------- things that move, modelled once around their own origin ----------
@@ -193,6 +226,15 @@ function world(root) {
       }),
       lamp: make(m => m.lathe(0, 0, 0, [[.014, 0], [.014, .008], [.008, .016], [0, .018]], hex(0xff9a3c), BLINK, 0, 10, [3, 3, 3])),
     };
+    ['c8352b', '2c6fb5', 'e0ab2a'].forEach((col, i) => { out['card' + i] = make(m => { // upright, facing +z
+      m.rbox(-.08, -.05, -.004, .08, .05, .004, .003, hex(parseInt(col, 16)), PLASTIC, 0);
+      for (const s of [-1, 1]) { m.box(-.08, .02, s < 0 ? -.005 : .004, .08, .036, s < 0 ? -.004 : .005, DARK, PLASTIC, 0); m.box(-.06, -.032, s < 0 ? -.005 : .004, -.022, .006, s < 0 ? -.004 : .005, CREAM, PAPER, 0); }
+    }); });
+    out.sign = make(m => { // the way out, hung square to its wall so it can be seen from along the hall
+      const [u, v, w, h] = PANEL.out.map(c => c / 2048); m.box(-.03, 2.4, .12, .03, 2.64, 1.24, DARK, PLASTIC, 0);
+      for (const s of [-1, 1]) m.decal(s * .032, 2.52, .68, [s, 0], 1.08, .21, WHITE, PRINT, 0, [u + .001, v + .001, u + w - .001, v + h - .001], 1.9);
+      for (const z of [.3, 1.06]) m.box(-.008, 2.64, z - .008, .008, H, z + .008, STEEL, METAL, 0);
+    });
     out.leaf = make(m => { // half of the elevator doors
       m.box(-.275, .01, -.018, .275, 2.19, .018, STEEL, METAL, 0);
       for (const x of [-.14, .14]) m.box(x - .004, .01, -.02, x + .004, 2.19, .02, SHADOW, PAINT, 0);
@@ -235,19 +277,12 @@ function world(root) {
       m.box(-.002, .054, .03, .002, .083, .032, DARK, PAINT, 0); m.box(-.002, .052, .03, .022, .056, .032, RED, PAINT, 0);
       for (const x of [-.035, .035]) m.lathe(x, 0, 0, [[.006, 0], [.006, .012]], STEEL, METAL, 0, 8);
     }].forEach((fn, i) => { out['prop' + i] = make(fn); });
-    out.case = make(m => { // a briefcase, hanging from its handle
-      const HIDE = hex(0x4a2c1c), BRASS = hex(0xc39a4a);
-      m.rbox(-.048, -.4, -.215, .048, -.07, .215, .014, HIDE, PLASTIC, 0); m.box(-.0495, -.165, -.212, .0495, -.159, .212, DARK, PAINT, 0);
-      m.rbox(-.013, -.014, -.065, .013, .012, .065, .01, DARK, PLASTIC, 0);
-      for (const z of [-.06, .06]) m.box(-.007, -.08, z - .007, .007, 0, z + .007, BRASS, METAL, 0);
-      for (const z of [-.13, .13]) m.box(-.054, -.185, z - .02, .054, -.135, z + .02, BRASS, METAL, 0);
-    });
     return out;
   }
 
   // ---------- one chunk ----------
-  function build(seed, cx, cz) {
-    const plan = layout(seed, cx, cz), { cells, rooms, doors, openings: o } = plan;
+  function build(seed, cx, cz, turn = 0) {
+    const plan = layout(seed, cx, cz, turn), { cells, rooms, doors, openings: o } = plan;
     const r = rng(hash(seed, 2, cx, cz)), dept = deptAt(seed, cx, cz);
     const solids = [], items = [], props = [], lights = [], segs = [], shadows = [];
     const at = (x, z) => x < 0 ? +(z === o.w) : x >= N ? +(z === o.e) : z < 0 ? +(x === o.n) : z >= N ? +(x === o.s) : cells[z * N + x];
@@ -256,7 +291,7 @@ function world(root) {
     const bins = [];
 
     // Which cells have a light slot. Corridors go by world position, so neighbouring chunks agree at the seam.
-    const DIM = [4, 5, 9, LIFT]; // rooms lit by their own furniture
+    const DIM = [4, 5, 9, LIFT, MEADOW, UPSIDE]; // rooms lit by their own furniture
     const slot = (x, z) => {
       const reg = at(x, z); if (!reg) return false;
       if (reg === 1) return hash(seed, 5, cx * N + x, cz * N + z) % 24 !== 0;
@@ -322,7 +357,7 @@ function world(root) {
     let cast = false; // only floors and walls receive furniture shadows
     function shade(x, y, z, nx, ny, nz, reg) {
       const px = x + nx * .02, pz = z + nz * .02, py = clamp(y + ny * .02, 0, H - .01), kind = reg > 1 ? rooms[reg - 2].kind : -1;
-      const base = kind === LIFT ? .3 : DIM.includes(kind) ? .07 : reg === 1 ? .36 : .3, bounce = ny < -.5 ? 1.5 : 1;
+      const base = kind === LIFT ? .3 : kind === MEADOW || kind === UPSIDE ? .5 : DIM.includes(kind) ? .07 : reg === 1 ? .36 : .3, bounce = ny < -.5 ? 1.5 : 1;
       const out = [base * bounce, base * bounce, base * bounce];
       if (reg > 1) for (let k = 0; k < 3; k++) out[k] *= tint[k]; // a little carpet colour in the shadows
       let cellX = Math.floor(px / S), cellZ = Math.floor(pz / S);
@@ -348,9 +383,10 @@ function world(root) {
     }
 
     const M = mesher(shade), { face, box, rbox, lathe, decal, leaf } = M;
-    const block = (x0, z0, x1, z1, y1, reg) => { const b = { x0, z0, x1, z1, y1 }; solids.push(b); (shadows[reg] || (shadows[reg] = [])).push(b); };
-    const item = (t, x, y, z, extra) => items.push({ t, key: `${cx},${cz},${items.length}`, x, y, z, ...extra });
-    const prop = (x, y, z, kind = Math.floor(r() * PROPS.length)) => props.push({ kind, x, y, z, yaw: r() * 6.28 });
+    let hung = false; // while furnishing the ceiling: nothing to bump into or pick up
+    const block = (x0, z0, x1, z1, y1, reg) => { if (hung) return; const b = { x0, z0, x1, z1, y1 }; solids.push(b); (shadows[reg] || (shadows[reg] = [])).push(b); };
+    const item = (t, x, y, z, extra) => hung || items.push({ t, key: `${cx},${cz},${items.length}`, x, y, z, ...extra });
+    const prop = (x, y, z, kind = Math.floor(r() * PROPS.length)) => hung || props.push({ kind, x, y, z, yaw: r() * 6.28 });
 
     function furnish(room, reg) {
       const x0 = room.x * S + 1, z0 = room.z * S + 1, x1 = (room.x + room.w) * S - 1, z1 = (room.z + room.h) * S - 1;
@@ -377,7 +413,11 @@ function world(root) {
         lathe(x, 0, z, [[.15, 0], [.2, .42], [.2, .45], [.17, .45], [.165, .4], [0, .4]], WHITE, PLASTIC, reg, 20);
         plant(x, .4, z, .75);
       };
-      [
+      const stand = (x, z) => {
+        block(x - .25, z - .25, x + .25, z + .25, .85, reg);
+        lathe(x, 0, z, [[.2, 0], [.19, .02], [.03, .06], [.025, .78], [.1, .82], [.24, .825], [.24, .85], [0, .85]], OAK, WOOD, reg, 24);
+      };
+      const fill = [
         () => spread(1.5, 1.6, 1.3, 1, (x, z) => { // typing pool
           block(x, z, x + 1.5, z + .75, .75, reg);
           rbox(x, .71, z, x + 1.5, .75, z + .75, .012, OAK, WOOD, reg);
@@ -395,7 +435,7 @@ function world(root) {
           chair(tx, z + 1.2, dept.trim);
           if (r() < .5) { box(x + .1, .75, z + .35, x + .31, .754, z + .65, hex(0xf4f1e6), PAPER, reg); item('memo', x + .2, .76, z + .5); }
           if (r() < .6) prop(x + 1.28, .75, z + .2 + r() * .35);
-          if (r() < .5) { const bx = x + 1.75, bz = z + .35; lathe(bx, 0, bz, [[.12, 0], [.15, .32], [.14, .32], [.11, .015], [0, .015]], DARK, METAL, reg, 16); bins.push({ x: bx, z: bz }); }
+          if (r() < .5) { const bx = x + 1.75, bz = z + .35; lathe(bx, 0, bz, [[.12, 0], [.15, .32], [.14, .32], [.11, .015], [0, .015]], DARK, METAL, reg, 16); if (!hung) bins.push({ x: bx, z: bz }); }
         }),
         () => spread(x1 - x0, .5, 0, 1.2, (x, z) => { // archive
           block(x, z, x1, z + .5, 2.2, reg);
@@ -471,15 +511,47 @@ function world(root) {
           lamp(mx, 2.35, mz, [1.25, 1.12, .92], reg);
           box(mx - .62, H - .06, mz - .62, mx + .62, H, mz + .62, STEEL, METAL, reg); face(5, mx - .56, H - .062, mz - .56, mx + .56, H - .06, mz + .56, hex(0xfff0d2), GLOW, reg, 2, [2, 2, 2]);
         },
-      ][room.kind]();
+        () => { let n = 0; spread(.5, .5, 1.3, 1.3, (x, z) => { if (n++ < 20) { stand(x + .25, z + .25); item('phone', x + .25, .85, z + .25, { yaw: r() * 6.28 }); } }); }, // every phone at once
+        () => { // a meadow
+          for (let z = room.z; z < room.z + room.h; z++) for (let x = room.x; x < room.x + room.w; x++) if ((x + z) % 2) lamp(x * S + 1, H - .25, z * S + 1, [1.15, 1.08, .85], reg);
+          block(mx - .25, mz - .25, mx + .25, mz + .25, 2.2, reg);
+          lathe(mx, 0, mz, [[.26, 0], [.15, .12], [.11, .6], [.1, 1.5], [.06, 2]], hex(0x6b4a30), WOOD, reg, 14);
+          for (let i = 0; i < 5; i++) plant(mx + Math.cos(i * 1.26) * .2, 1.7 + (i % 2) * .15, mz + Math.sin(i * 1.26) * .2, .8);
+          for (let i = 0; i < room.w * room.h * 2.5; i++) {
+            const x = x0 - .7 + r() * (x1 - x0 + 1.4), z = z0 - .7 + r() * (z1 - z0 + 1.4);
+            if (i % 3) plant(x, .01, z, .16 + r() * .14); else { lathe(x, 0, z, [[.005, 0], [.005, .2]], hex(0x5c8a3c), PAINT, reg, 6); lathe(x, .2, z, [[0, 0], [.035, .012], [.02, .03], [0, .032]], [hex(0xf4f0e4), hex(0xe8b93a), hex(0xd9607a)][Math.floor(r() * 3)], PAINT, reg, 8); }
+          }
+        },
+        () => { // the typing pool again, on the ceiling
+          for (let z = room.z; z < room.z + room.h; z++) for (let x = room.x; x < room.x + room.w; x++) if ((x + z) % 2) lamp(x * S + 1, .1, z * S + 1, [.95, 1, 1.03], reg);
+          hung = true; M.flip(z0 + z1); fill[0](); hung = false; M.flip(null);
+        },
+        () => { // somebody's birthday
+          const a = Math.min(1.7, (x1 - x0) / 2); block(mx - a, mz - .45, mx + a, mz + .45, .75, reg);
+          rbox(mx - a, .7, mz - .45, mx + a, .75, mz + .45, .012, WHITE, PAINT, reg); for (const s of [-1, 1]) { box(mx - a, .42, mz + s * .445 - .005, mx + a, .72, mz + s * .445 + .005, WHITE, FABRIC, reg); box(mx + s * (a - .25) - .04, 0, mz - .3, mx + s * (a - .25) + .04, .7, mz + .3, STEEL, METAL, reg); }
+          lathe(mx, .75, mz, [[.24, 0], [.24, .012], [.2, .014], [.2, .13], [.19, .14], [.13, .14], [.13, .24], [.12, .25], [0, .25]], hex(0xf3d9dc), PLASTIC, reg, 28);
+          for (let i = 0; i < 7; i++) { const x = mx + Math.cos(i * .9) * .09, z = mz + Math.sin(i * .9) * .09; lathe(x, 1, z, [[.006, 0], [.006, .07]], RED, PLASTIC, reg, 6); lathe(x, 1.072, z, [[0, 0], [.008, .012], [0, .035]], hex(0xffb347), GLOW, reg, 6, [3, 3, 3]); }
+          item('cake', mx, 1, mz);
+          for (let x = mx - a + .4; x < mx + a - .2; x += .8) {
+            chair(x, mz + .85, dept.trim);
+            lathe(x, .75, mz + .28, [[.11, 0], [.12, .012], [.08, .008], [0, .008]], CREAM, PLASTIC, reg, 18);
+            if (Math.abs(x - mx) > .35) lathe(x, .75, mz - .15, [[.07, 0], [.004, .2], [0, .2]], [RED, dept.trim, hex(0xe0ab2a)][Math.floor(r() * 3)], PAPER, reg, 16);
+          }
+          for (let i = 0; i < 14; i++) { // balloons
+            const x = x0 - .5 + r() * (x1 - x0 + 1), z = z0 - .5 + r() * (z1 - z0 + 1), y = 2.36 + r() * .08;
+            lathe(x, y, z, [[0, 0], [.02, .01], [.1, .12], [.145, .23], [.13, .31], [.07, .365], [0, .38]], [RED, hex(0x2c6fb5), hex(0xe0ab2a), hex(0x4f9a6a), WHITE][i % 5], PLASTIC, reg, 16); box(x - .002, y - .7 - r() * .4, z - .002, x + .002, y, z + .002, WHITE, PAINT, reg);
+          }
+        },
+      ];
+      fill[room.kind]();
       if (room.kind === LIFT) return;
 
-      // Corners: .5 m stands, .1 m off both walls
-      const corner = i => [i % 2 ? x1 + .65 : x0 - .65, i > 1 ? z1 + .65 : z0 - .65];
+      const corner = i => cornerOf(room, i);
+      if (room.card) { const { n, key, corner: i } = room.card, [x, z] = corner(i); stand(x, z); lamp(x, 2.3, z, [1.2, 1.1, .9], reg); item('card', x, 1, z, { n, key }); }
+      if (RARE.includes(room.kind)) return;
       if (room.phone >= 0) {
         const [x, z] = corner(room.phone);
-        block(x - .25, z - .25, x + .25, z + .25, .85, reg);
-        lathe(x, 0, z, [[.2, 0], [.19, .02], [.03, .06], [.025, .78], [.1, .82], [.24, .825], [.24, .85], [0, .85]], OAK, WOOD, reg, 24);
+        stand(x, z);
         item('phone', x, .85, z, { yaw: room.phone > 1 ? Math.PI : 0 });
       }
       if (r() < .4) {
@@ -500,13 +572,17 @@ function world(root) {
     for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) {
       const reg = at(x, z); if (!reg) continue;
       const X = x * S, Z = z * S, hall = reg === 1, room = rooms[reg - 2], hard = hall || [3, 6, 8, LIFT].includes(room.kind);
-      face(4, X, 0, Z, X + S, 0, Z + S, hard ? hex(0xd6d2c8) : dept.carpet, hard ? TERRAZZO : CARPET, reg, shadows[reg] ? .25 : .5);
+      const sky = room?.kind === MEADOW, over = room?.kind === UPSIDE;
+      if (over) { face(4, X, 0, Z, X + S, 0, Z + S, WHITE, CEILING, reg); if ((x + z) % 2) face(4, X + .6, 0, Z + .6, X + 1.4, .004, Z + 1.4, hex(0xf4fbff), GLOW, reg, 2, [1.6, 1.6, 1.6]); }
+      else face(4, X, 0, Z, X + S, 0, Z + S, sky ? hex(0x5d9440) : hard ? hex(0xd6d2c8) : dept.carpet, hard ? TERRAZZO : CARPET, reg, shadows[reg] ? .25 : .5);
 
       // Ceiling in 3 x 3 pieces; lit cells have a recessed slot that runs on into lit neighbours
       const a = hall ? .82 : .7, cut = [0, a, S - a, S], on = slot(x, z);
       const arm = d => on && at(x + DIRS[d][0], z + DIRS[d][1]) === reg && slot(x + DIRS[d][0], z + DIRS[d][1]) && (hall || d < 2);
+      if (sky) face(5, X, H, Z, X + S, H, Z + S, hex(0x8cc4ee), GLOW, reg, 2, [1.3, 1.3, 1.3]);
+      if (over) face(5, X, H, Z, X + S, H, Z + S, dept.carpet, CARPET, reg);
       const open = [[0, arm(2), 0], [arm(0), on, arm(1)], [0, arm(3), 0]]; // [row z][column x]
-      for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
+      if (!sky && !over) for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
         const c = [X + cut[i], Z + cut[j], X + cut[i + 1], Z + cut[j + 1]];
         if (!open[j][i]) { face(5, c[0], H, c[1], c[2], H, c[3], WHITE, CEILING, reg); continue; }
         face(5, c[0], H + .07, c[1], c[2], H + .07, c[3], hall || room.cool ? hex(0xf4fbff) : hex(0xfff3dc), GLOW, reg, 2, [2.6, 2.6, 2.6]);
@@ -531,7 +607,7 @@ function world(root) {
         const panel = (p, q) => {
           strip(p, q, 0, .07, 0, SHADOW);
           if (hall) { strip(p, q, .07, 1, 0, WHITE); strip(p, q, 1, 1.06, 0, dept.trim); strip(p, q, 1.06, H, 0, WHITE); }
-          else strip(p, q, .07, H, 0, slats ? OAK : WHITE, slats ? SLATS : PAINT);
+          else strip(p, q, .07, H, 0, slats ? OAK : sky ? hex(0xa9d4ee) : WHITE, slats ? SLATS : PAINT);
           const w = .05; // half wall thickness, for walking and throwing only
           solids.push(d < 2 ? { x0: PX - w, x1: PX + w, z0: Z + p, z1: Z + q, y1: H, wall: 1 } : { x0: X + p, x1: X + q, z0: PZ - w, z1: PZ + w, y1: H, wall: 1 });
         };
@@ -577,7 +653,12 @@ function world(root) {
           return;
         }
         panel(0, 2);
-        const q = r();
+        const q = r(), out = hall && plan.exit;
+        if (out && out.at[0] === x && out.at[1] === z && out.at[2] === d) { // the way out, with a holder for the three cards
+          frame(); strip(.45, 1.55, .01, 2.2, .02, hex(0x1f7a4a), PLASTIC); strip(.55, 1.45, .06, .24, .026, STEEL, METAL); strip(.5, 1.5, 1, 1.05, .07, STEEL, METAL);
+          strip(1.7, 1.94, 1, 1.5, .02, DARK, PLASTIC);
+          const [lx, lz] = spot(1, .02), [sx, sz] = spot(1.82, .03); item('exit', lx, 1.1, lz, { key: out.key, v: n, slot: [sx, sz] }); return;
+        }
         if (hall && !other && q < .13) { // a door that does not open
           frame(); strip(.45, 1.55, .01, 2.2, .02, dept.trim, PLASTIC); strip(.55, 1.45, .06, .24, .026, STEEL, METAL);
           strip(1.4, 1.47, .93, 1.13, .026, STEEL, METAL); strip(1.32, 1.46, 1.02, 1.045, .06, STEEL, METAL); plate();
@@ -597,7 +678,7 @@ function world(root) {
     return { cells, rooms, dept: dept.name, ...M.pack(), solids, items, props, bins, glow };
   }
 
-  const api = { N, S, H, SIZE, PROPS, LIFT, PANEL, hash, seedFrom, rng, opening, layout, mesher, models, build };
+  const api = { N, S, H, SIZE, PROPS, LIFT, UPSIDE, PANEL, quest, ruleOf, floorAfter, hash, seedFrom, rng, opening, layout, mesher, models, build };
   if (typeof module !== 'undefined') module.exports = api; else root.Gen = api;
 }
 world(globalThis);
