@@ -313,6 +313,8 @@
   .scr canvas { padding: 0 0 64px; image-rendering: pixelated; }
   .scr .ov { position: absolute; top: 0; left: 0; right: 0; display: flex; gap: 10px; padding: 10px 14px; font: 400 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--g-mute); }
   .scr .ov .lit { color: var(--orange); } .scr .ov .r { margin-left: auto; }
+  .cw-p { fill: none; stroke: var(--g-ink); stroke-width: 1.6; } .cw-h { fill: none; stroke: var(--orange); stroke-width: 1.6; } .cw-o { fill: var(--orange); }
+  .s12 { grid-column: span 12; grid-row: span 4; } .s12 .scr svg.mk { padding: 22px 0 78px; }
   .mk-p { fill: none; stroke: var(--g-ink); stroke-width: 6; stroke-linecap: round; } .mk-o { fill: var(--orange); }
   .scr svg.mk { position: absolute; inset: 0; width: 100%; height: 100%; padding: 7% 7% 21%; }
   .shot svg.mk { display: block; width: 100%; aspect-ratio: 3 / 2; padding: 7%; }
@@ -387,7 +389,7 @@
 </style>
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="sl1" viewBox="0 0 170 100"><rect class="mk-p" x="17" y="12" width="30" height="76" rx="15"/><rect class="mk-p" x="55" y="12" width="30" height="76" rx="15"/><rect class="mk-p" x="93" y="12" width="30" height="76" rx="15"/><circle class="mk-o" cx="32" cy="50" r="7"/><circle class="mk-o" cx="70" cy="50" r="7"/><circle class="mk-o" cx="108" cy="50" r="7"/><path class="mk-p" d="M148 34V74"/><circle class="mk-o" cx="148" cy="23" r="10"/></symbol></svg>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="sl1" viewBox="0 0 170 100"><rect class="mk-p" x="17" y="12" width="30" height="76" rx="15"/><rect class="mk-p" x="55" y="12" width="30" height="76" rx="15"/><rect class="mk-p" x="93" y="12" width="30" height="76" rx="15"/><circle class="mk-o" cx="32" cy="50" r="7"/><circle class="mk-o" cx="70" cy="50" r="7"/><circle class="mk-o" cx="108" cy="50" r="7"/><path class="mk-p" d="M148 34V74"/><circle class="mk-o" cx="148" cy="23" r="10"/></symbol><symbol id="cw1" viewBox="0 0 170 100"><rect class="cw-p" x="61.0" y="0.5" width="14" height="14" rx="1.5"/><rect class="cw-h" x="27.0" y="17.5" width="14" height="14" rx="1.5"/><rect class="cw-h" x="44.0" y="17.5" width="14" height="14" rx="1.5"/><rect class="cw-h" x="61.0" y="17.5" width="14" height="14" rx="1.5"/><rect class="cw-o" x="78.0" y="17.5" width="14" height="14" rx="1.5"/><rect class="cw-h" x="95.0" y="17.5" width="14" height="14" rx="1.5"/><rect class="cw-h" x="112.0" y="17.5" width="14" height="14" rx="1.5"/><rect class="cw-h" x="129.0" y="17.5" width="14" height="14" rx="1.5"/><rect class="cw-p" x="61.0" y="34.5" width="14" height="14" rx="1.5"/><rect class="cw-p" x="112.0" y="34.5" width="14" height="14" rx="1.5"/><rect class="cw-p" x="61.0" y="51.5" width="14" height="14" rx="1.5"/><rect class="cw-p" x="78.0" y="51.5" width="14" height="14" rx="1.5"/><rect class="cw-p" x="95.0" y="51.5" width="14" height="14" rx="1.5"/><rect class="cw-p" x="112.0" y="51.5" width="14" height="14" rx="1.5"/><rect class="cw-p" x="129.0" y="51.5" width="14" height="14" rx="1.5"/><rect class="cw-p" x="61.0" y="68.5" width="14" height="14" rx="1.5"/><rect class="cw-p" x="112.0" y="68.5" width="14" height="14" rx="1.5"/><rect class="cw-p" x="27.0" y="85.5" width="14" height="14" rx="1.5"/><rect class="cw-p" x="44.0" y="85.5" width="14" height="14" rx="1.5"/><rect class="cw-p" x="61.0" y="85.5" width="14" height="14" rx="1.5"/><rect class="cw-p" x="78.0" y="85.5" width="14" height="14" rx="1.5"/><rect class="cw-p" x="112.0" y="85.5" width="14" height="14" rx="1.5"/></symbol></svg>
 
 <div class="backdrop" aria-hidden="true">
   <div class="ruler"></div><div class="ruler v"></div>
@@ -493,6 +495,11 @@
           <span class="display scr"><svg class="mk" aria-hidden="true"><use href="#sl1"/></svg>
             <span class="lab"><span><h3>SL-1 Idea slots</h3><span class="kd"><span class="led on"></span>Pull a lever, get a game idea to build</span></span><span class="k orange">Spin</span></span></span>
         </a>
+        <a class="cell s12" href="/crossword/">
+          <span class="dim"><b>15</b><span>play</span><span class="ln"></span><span>browser · daily puzzle</span><b>● new</b></span>
+          <span class="display scr"><svg class="mk" aria-hidden="true"><use href="#cw1"/></svg>
+            <span class="lab"><span><h3>CW-1 Crossword</h3><span class="kd"><span class="led on"></span>A new grid every day, plus quick minis</span></span><span class="k orange">Play</span></span></span>
+        </a>
     </div>
   </main>
 
@@ -500,6 +507,22 @@
     <section class="log short" id="news">
       <h2 class="legend"><span>log</span><span class="ln"></span><span class="dim">newest first</span></h2>
 
+      <article class="post" id="crossword">
+        <div class="date">16<small>DEC<span>2026</span></small></div>
+        <div>
+          <p class="meta"><span class="tag new">New</span><span class="tag">Game</span><span class="tag">Browser</span><span class="tag">Crossword</span></p>
+          <h3><a href="/crossword/">CW-1: a crossword, new every day</a></h3>
+          <a class="display shot" href="/crossword/" tabindex="-1" aria-hidden="true"><svg class="mk"><use href="#cw1"/></svg></a>
+          <p>A crossword in the same look as the rest of the site. Everyone gets the same daily grid, and there are quick 7 × 7 minis and big free grids when you want more.</p>
+          <ul class="changes">
+            <li>Type straight into the grid. Tab jumps to the next word, space turns direction.</li>
+            <li>Check or reveal a letter, a word or the whole grid, or turn on auto check. A solve with no help is a clean solve.</li>
+            <li>Timer, day streak and a copy button for your daily result. Progress saves in your browser.</li>
+            <li>On a phone there is a letter keyboard built in, so the phone keyboard stays out of the way.</li>
+          </ul>
+          <div class="play"><a class="k orange" href="/crossword/">Play CW-1</a></div>
+        </div>
+      </article>
       <article class="post" id="chat-110">
         <div class="date">15<small>DEC<span>2026</span></small></div>
         <div>

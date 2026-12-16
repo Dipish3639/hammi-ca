@@ -1,0 +1,454 @@
+// CW-1 crossword. Builds the puzzle, draws the grid, handles typing, checking and saving.
+(function () {
+  const $ = s => document.querySelector(s);
+  const touch = matchMedia('(pointer: coarse)').matches;
+  const root = document.documentElement;
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} },
+  };
+
+  /* ---------- theme key (shared with the rest of hammi.ca) ---------- */
+  const themes = ['auto', 'light', 'dark'];
+  function applyTheme(t) {
+    if (t === 'light' || t === 'dark') root.dataset.theme = t; else delete root.dataset.theme;
+    $('#theme-val').textContent = t;
+  }
+  let theme = (() => { try { return localStorage.getItem('hammi-theme') || 'auto'; } catch (e) { return 'auto'; } })();
+  applyTheme(theme);
+  $('#theme-key').addEventListener('click', () => {
+    theme = themes[(themes.indexOf(theme) + 1) % 3];
+    try { localStorage.setItem('hammi-theme', theme); } catch (e) {}
+    applyTheme(theme);
+  });
+
+  /* ---------- puzzle ids ---------- */
+  const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+  const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+  const pad = n => String(n).padStart(2, '0');
+  const dayKey = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  const today = () => { const d = new Date(); d.setHours(12, 0, 0, 0); return d; };
+  const FIRST_DAY = new Date(2026, 11, 1, 12);
+
+  const MODES = {
+    daily: { n: 13, target: 24, label: 'daily' },
+    mini: { n: 7, target: 9, label: 'mini' },
+    big: { n: 13, target: 24, label: 'free' },
+  };
+
+  let mode = 'daily', day = today(), seed = 0;
+  let P = null;          // puzzle
+  let S = null;          // state: fill[], marks[], time, done, help
+  let cur = 0, dir = 'a';
+  let auto = store.get('cw1-auto', false);
+  let paused = false, tick = null, lastTick = 0;
+
+  function pid() {
+    if (mode === 'daily') return 'd-' + dayKey(day);
+    return (mode === 'mini' ? 'm-' : 'b-') + seed;
+  }
+
+  /* ---------- load ---------- */
+  function load(newMode, opts = {}) {
+    save();
+    mode = newMode;
+    if (mode === 'daily') day = opts.day || day;
+    else seed = opts.seed != null ? opts.seed : (store.get('cw1-last-' + mode, null) ?? newSeed());
+    if (mode !== 'daily') store.set('cw1-last-' + mode, seed);
+    const m = MODES[mode];
+    P = window.CW_build(pid(), m.n, m.target);
+    P.across = P.entries.filter(e => e.dir === 'a');
+    P.down = P.entries.filter(e => e.dir === 'd');
+    P.at = P.sol.map(() => ({ a: null, d: null }));
+    P.entries.forEach(e => e.cells.forEach(k => { P.at[k][e.dir] = e; }));
+    const saved = store.get('cw1-' + pid(), null);
+    S = saved && saved.fill && saved.fill.length === P.sol.length ? saved
+      : { fill: P.sol.map(() => ''), marks: P.sol.map(() => ''), time: 0, done: false, help: 0 };
+    paused = false;
+    cur = P.entries[0].cells[0]; dir = P.entries[0].dir;
+    renderAll();
+    startClock();
+    if (S.done) showSolved();
+  }
+  function newSeed() { return Math.floor(Math.random() * 1e9); }
+  function save() { if (P && S) store.set('cw1-' + pid(), S); }
+
+  /* ---------- drawing ---------- */
+  const gridEl = $('#grid');
+  let cellEls = [];
+  function renderAll() {
+    gridEl.style.setProperty('--w', P.w);
+    gridEl.style.setProperty('--h', P.h);
+    gridEl.innerHTML = '';
+    cellEls = P.sol.map((ch, k) => {
+      const d = document.createElement('div');
+      d.className = ch ? 'c' : 'c blk';
+      if (ch) {
+        d.dataset.k = k;
+        if (P.nums[k]) { const n = document.createElement('i'); n.textContent = P.nums[k]; d.appendChild(n); }
+        const b = document.createElement('b'); d.appendChild(b);
+      }
+      gridEl.appendChild(d);
+      return d;
+    });
+    renderClues();
+    renderModeKeys();
+    fitGrid();
+    paint();
+  }
+  function clueLi(e) {
+    const li = document.createElement('li');
+    li.dataset.id = e.dir + e.num;
+    li.innerHTML = '<b></b><span></span>';
+    li.firstChild.textContent = e.num;
+    li.lastChild.textContent = e.clue + ' (' + e.ans.length + ')';
+    li.addEventListener('click', () => { dir = e.dir; cur = firstEmpty(e); paint(); focusGrid(); });
+    return li;
+  }
+  function renderClues() {
+    const a = $('#across'), d = $('#down');
+    a.innerHTML = ''; d.innerHTML = '';
+    P.across.forEach(e => a.appendChild(clueLi(e)));
+    P.down.forEach(e => d.appendChild(clueLi(e)));
+    $('#n-across').textContent = P.across.length;
+    $('#n-down').textContent = P.down.length;
+  }
+  function renderModeKeys() {
+    document.querySelectorAll('[data-mode]').forEach(b => {
+      const on = b.dataset.mode === mode;
+      b.classList.toggle('sel', on);
+      b.previousElementSibling.classList.toggle('on', on);
+    });
+    const isDaily = mode === 'daily';
+    $('#k-prev').hidden = !isDaily; $('#k-next').hidden = !isDaily;
+    $('#k-new').hidden = isDaily;
+    $('#k-prev').disabled = dayKey(day) <= dayKey(FIRST_DAY);
+    $('#k-next').disabled = dayKey(day) >= dayKey(today());
+    let label;
+    if (isDaily) label = (dayKey(day) === dayKey(today()) ? 'daily · today · ' : 'daily · ') + DAYS[day.getDay()] + ' ' + day.getDate() + ' ' + MONTHS[day.getMonth()];
+    else label = MODES[mode].label + ' · no. ' + String(seed % 100000).padStart(5, '0');
+    $('#p-name').textContent = label;
+    $('#p-size').textContent = P.w + ' × ' + P.h + ' · ' + P.entries.length + ' words';
+  }
+
+  function word() { return P.at[cur][dir] || P.at[cur][dir === 'a' ? 'd' : 'a']; }
+  function paint() {
+    if (!P.at[cur][dir]) dir = dir === 'a' ? 'd' : 'a';
+    const w = word();
+    const inWord = new Set(w.cells);
+    cellEls.forEach((el, k) => {
+      if (!P.sol[k]) return;
+      el.lastChild.textContent = S.fill[k];
+      el.classList.toggle('hl', inWord.has(k));
+      el.classList.toggle('cur', k === cur);
+      const m = S.marks[k];
+      el.classList.toggle('bad', m === 'x' && !!S.fill[k]);
+      el.classList.toggle('rev', m === 'r');
+      el.classList.toggle('ok', m === 'v');
+    });
+    $('#c-num').textContent = w.num + (w.dir === 'a' ? 'A' : 'D');
+    $('#c-txt').textContent = w.clue;
+    $('#c-len').textContent = w.ans.length + ' letters';
+    document.querySelectorAll('.clues li').forEach(li => {
+      const id = li.dataset.id;
+      li.classList.toggle('on', id === w.dir + w.num);
+      const other = P.at[cur][w.dir === 'a' ? 'd' : 'a'];
+      li.classList.toggle('x', !!other && id === other.dir + other.num);
+      const e = (id[0] === 'a' ? P.across : P.down).find(x => x.dir + x.num === id);
+      li.classList.toggle('full', e.cells.every(k => S.fill[k]));
+    });
+    const on = document.querySelector('.clues li.on');
+    if (on) { const box = on.parentElement; const t = on.offsetTop - box.offsetTop; if (t < box.scrollTop || t > box.scrollTop + box.clientHeight - on.offsetHeight) box.scrollTop = t - 40; }
+    const filled = S.fill.filter(Boolean).length, total = P.sol.filter(Boolean).length;
+    $('#s-fill').textContent = filled + ' / ' + total;
+    $('#s-bar').style.width = (filled / total * 100) + '%';
+    $('#s-help').textContent = S.help;
+    $('#auto-led').classList.toggle('on', auto);
+    $('#k-auto').classList.toggle('sel', auto);
+    gridEl.classList.toggle('solved', S.done);
+    $('#solved').hidden = !S.done;
+    $('#grid-wrap').classList.toggle('paused', paused && !S.done);
+    $('#pause-led').classList.toggle('on', paused && !S.done);
+    showTime();
+  }
+
+  function fitGrid() {
+    const wrap = $('#grid-wrap');
+    const cs0 = getComputedStyle(wrap);
+    const maxW = wrap.clientWidth - parseFloat(cs0.paddingLeft) - parseFloat(cs0.paddingRight);
+    let maxH = 9999;
+    if (window.innerWidth > 900) maxH = Math.max(300, window.innerHeight - 330);
+    else if (touch) maxH = Math.max(200, window.innerHeight - $('#kb').offsetHeight - 170);
+    const gap = 2;
+    const cs = Math.floor(Math.min((maxW - gap * (P.w - 1)) / P.w, (maxH - gap * (P.h - 1)) / P.h, mode === 'mini' ? 64 : 50));
+    gridEl.style.setProperty('--cs', Math.max(16, cs) + 'px');
+  }
+  window.addEventListener('resize', () => P && fitGrid());
+
+  /* ---------- clock ---------- */
+  function showTime() {
+    const t = Math.floor(S.time / 1000);
+    const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, s = t % 60;
+    $('#s-time').textContent = (h ? h + ':' + pad(m) : m) + ':' + pad(s);
+  }
+  function startClock() {
+    clearInterval(tick);
+    lastTick = performance.now();
+    tick = setInterval(() => {
+      const now = performance.now();
+      if (!paused && !S.done && !document.hidden) { S.time += now - lastTick; showTime(); }
+      lastTick = now;
+    }, 250);
+  }
+  document.addEventListener('visibilitychange', () => { lastTick = performance.now(); save(); });
+  window.addEventListener('pagehide', save);
+  setInterval(save, 5000);
+
+  /* ---------- moving ---------- */
+  function firstEmpty(e) { return e.cells.find(k => !S.fill[k]) ?? e.cells[0]; }
+  function list() { return dir === 'a' ? P.across.concat(P.down) : P.down.concat(P.across); }
+  function nextWord(step) {
+    const L = P.entries; // across then down
+    let i = L.indexOf(word());
+    for (let n = 0; n < L.length; n++) {
+      i = (i + step + L.length) % L.length;
+      const e = L[i];
+      if (!S.done && e.cells.every(k => S.fill[k]) && L.some(x => x.cells.some(k => !S.fill[k]))) continue;
+      dir = e.dir; cur = step > 0 ? firstEmpty(e) : firstEmpty(e);
+      return;
+    }
+  }
+  function move(dy, dx) {
+    let y = Math.floor(cur / P.w), x = cur % P.w;
+    for (;;) {
+      y += dy; x += dx;
+      if (y < 0 || x < 0 || y >= P.h || x >= P.w) return;
+      if (P.sol[y * P.w + x]) { cur = y * P.w + x; return; }
+    }
+  }
+
+  /* ---------- typing ---------- */
+  function type(ch) {
+    if (S.done || paused) return;
+    if (S.marks[cur] === 'r' || S.marks[cur] === 'v') { advance(); paint(); return; }
+    S.fill[cur] = ch;
+    S.marks[cur] = '';
+    if (auto) checkCells([cur], true);
+    advance();
+    after();
+  }
+  function advance() {
+    const w = word();
+    const i = w.cells.indexOf(cur);
+    // next empty cell after this one in the word, else the next cell, else next word
+    const rest = w.cells.slice(i + 1);
+    const empty = rest.find(k => !S.fill[k]);
+    if (empty != null) { cur = empty; return; }
+    if (w.cells.every(k => S.fill[k])) {
+      if (i < w.cells.length - 1 && !P.entries.some(e => e.cells.some(k => !S.fill[k]))) { cur = w.cells[i + 1]; return; }
+      nextWord(1);
+      return;
+    }
+    const wrap = w.cells.find(k => !S.fill[k]);
+    if (wrap != null && i === w.cells.length - 1) { cur = wrap; return; }
+    if (i < w.cells.length - 1) cur = w.cells[i + 1];
+  }
+  function back() {
+    if (S.done || paused) return;
+    const locked = k => S.marks[k] === 'r' || S.marks[k] === 'v';
+    if (S.fill[cur] && !locked(cur)) { S.fill[cur] = ''; S.marks[cur] = ''; after(); return; }
+    const w = word(); const i = w.cells.indexOf(cur);
+    if (i > 0) cur = w.cells[i - 1];
+    else { nextWord(-1); const e = word(); cur = e.cells[e.cells.length - 1]; }
+    if (!locked(cur)) { S.fill[cur] = ''; S.marks[cur] = ''; }
+    after();
+  }
+  function after() { paint(); maybeDone(); save(); }
+
+  /* ---------- check, reveal, clear ---------- */
+  function checkCells(cells, quiet) {
+    let bad = 0;
+    cells.forEach(k => {
+      if (!S.fill[k] || S.marks[k] === 'r') return;
+      if (S.fill[k] === P.sol[k]) S.marks[k] = 'v'; else { S.marks[k] = 'x'; bad++; }
+    });
+    if (!quiet) { S.help++; flash(bad ? bad + ' wrong' : 'all good'); }
+  }
+  function revealCells(cells) {
+    let n = 0;
+    cells.forEach(k => { if (S.fill[k] !== P.sol[k] || S.marks[k] !== 'v') { if (S.fill[k] !== P.sol[k]) n++; S.fill[k] = P.sol[k]; S.marks[k] = 'r'; } });
+    S.help += n ? 1 : 0;
+  }
+  function allCells() { return P.sol.map((c, k) => c ? k : -1).filter(k => k >= 0); }
+  const scope = () => ({ letter: [cur], word: word().cells, all: allCells() });
+  let scopeName = 'word';
+  function setScope(s) {
+    scopeName = s;
+    document.querySelectorAll('[data-scope]').forEach(b => { b.classList.toggle('sel', b.dataset.scope === s); b.previousElementSibling.classList.toggle('on', b.dataset.scope === s); });
+  }
+  function doCheck() { if (S.done) return; checkCells(scope()[scopeName]); after(); }
+  function doReveal() {
+    if (S.done) return;
+    if (scopeName === 'all' && !confirmTwice('reveal')) return;
+    revealCells(scope()[scopeName]); after();
+  }
+  function doClear() {
+    if (scopeName === 'all' || S.done) {
+      if (!confirmTwice('clear')) return;
+      S = { fill: P.sol.map(() => ''), marks: P.sol.map(() => ''), time: 0, done: false, help: 0 };
+      cur = P.entries[0].cells[0]; dir = P.entries[0].dir;
+    } else {
+      scope()[scopeName].forEach(k => { if (S.marks[k] !== 'r' && S.marks[k] !== 'v') { S.fill[k] = ''; S.marks[k] = ''; } });
+    }
+    after();
+  }
+  let armed = null, armT = 0;
+  function confirmTwice(what) {
+    if (armed === what && performance.now() - armT < 2500) { armed = null; return true; }
+    armed = what; armT = performance.now();
+    flash('press ' + what + ' again for the whole grid');
+    return false;
+  }
+
+  let flashT = 0;
+  function flash(msg) {
+    const el = $('#s-msg');
+    el.textContent = msg; el.hidden = false;
+    clearTimeout(flashT); flashT = setTimeout(() => { el.hidden = true; }, 2200);
+  }
+
+  function maybeDone() {
+    if (S.done) return;
+    const cells = allCells();
+    if (!cells.every(k => S.fill[k])) return;
+    const wrong = cells.filter(k => S.fill[k] !== P.sol[k]).length;
+    if (wrong) { flash('grid full · ' + wrong + (wrong === 1 ? ' letter is' : ' letters are') + ' wrong'); return; }
+    S.done = true;
+    cells.forEach(k => { if (S.marks[k] !== 'r') S.marks[k] = ''; });
+    const stats = store.get('cw1-stats', { solved: 0, clean: 0, best: {}, days: [] });
+    stats.solved++;
+    if (!S.help) stats.clean++;
+    const b = stats.best[mode];
+    if (!S.help && (!b || S.time < b)) stats.best[mode] = Math.round(S.time);
+    if (mode === 'daily' && !stats.days.includes(dayKey(day))) stats.days.push(dayKey(day));
+    store.set('cw1-stats', stats);
+    paint(); save(); showSolved();
+  }
+  function showSolved() {
+    const t = $('#s-time').textContent;
+    $('#sv-time').textContent = t;
+    $('#sv-help').textContent = S.help ? S.help + (S.help === 1 ? ' help used' : ' helps used') : 'no help · clean solve';
+    const stats = store.get('cw1-stats', { solved: 0, days: [], best: {} });
+    $('#sv-streak').textContent = streak(stats.days) + ' day streak · ' + stats.solved + ' solved';
+    $('#k-share').hidden = mode !== 'daily';
+  }
+  function streak(days) {
+    const set = new Set(days); let n = 0; const d = today();
+    if (!set.has(dayKey(d))) d.setDate(d.getDate() - 1);
+    while (set.has(dayKey(d))) { n++; d.setDate(d.getDate() - 1); }
+    return n;
+  }
+
+  /* ---------- input ---------- */
+  function focusGrid() { if (!touch) gridEl.focus({ preventScroll: true }); }
+  gridEl.addEventListener('pointerdown', e => {
+    const el = e.target.closest('.c'); if (!el || !el.dataset.k) return;
+    const k = +el.dataset.k;
+    if (k === cur) dir = dir === 'a' ? 'd' : 'a';
+    else { cur = k; if (!P.at[k][dir]) dir = dir === 'a' ? 'd' : 'a'; }
+    if (paused) { paused = false; }
+    paint();
+    e.preventDefault(); focusGrid();
+  });
+  document.addEventListener('keydown', e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target.closest && e.target.closest('input, textarea')) return;
+    const k = e.key;
+    if (k === 'Escape' && !$('#help').hidden) { toggleHelp(false); return; }
+    if (!P) return;
+    if (/^[a-zA-Z]$/.test(k)) { if (paused) { paused = false; } type(k.toUpperCase()); e.preventDefault(); return; }
+    const was = dir;
+    switch (k) {
+      case 'Backspace': back(); break;
+      case 'Delete': if (S.marks[cur] !== 'r' && S.marks[cur] !== 'v') { S.fill[cur] = ''; S.marks[cur] = ''; } after(); break;
+      case 'ArrowLeft': if (dir !== 'a' && P.at[cur].a) dir = 'a'; else move(0, -1); paint(); break;
+      case 'ArrowRight': if (dir !== 'a' && P.at[cur].a) dir = 'a'; else move(0, 1); paint(); break;
+      case 'ArrowUp': if (dir !== 'd' && P.at[cur].d) dir = 'd'; else move(-1, 0); paint(); break;
+      case 'ArrowDown': if (dir !== 'd' && P.at[cur].d) dir = 'd'; else move(1, 0); paint(); break;
+      case 'Tab': nextWord(e.shiftKey ? -1 : 1); paint(); break;
+      case 'Enter': nextWord(e.shiftKey ? -1 : 1); paint(); break;
+      case ' ': if (P.at[cur][was === 'a' ? 'd' : 'a']) dir = was === 'a' ? 'd' : 'a'; paint(); break;
+      default: return;
+    }
+    e.preventDefault();
+  });
+
+  // on-screen keys (phones and tablets)
+  const kb = $('#kb');
+  ['QWERTYUIOP', 'ASDFGHJKL', '>ZXCVBNM<'].forEach(row => {
+    const r = document.createElement('div'); r.className = 'kr';
+    for (const ch of row) {
+      const b = document.createElement('button');
+      if (ch === '<') { b.className = 'k black wide'; b.textContent = '⌫'; b.dataset.act = 'back'; b.setAttribute('aria-label', 'Delete'); }
+      else if (ch === '>') { b.className = 'k orange wide'; b.textContent = '⇄'; b.dataset.act = 'turn'; b.setAttribute('aria-label', 'Turn direction'); }
+      else { b.className = 'k grey'; b.textContent = ch; b.dataset.ch = ch; }
+      r.appendChild(b);
+    }
+    kb.appendChild(r);
+  });
+  if (touch) { kb.prepend($('.clue')); document.body.classList.add('touch'); }
+  kb.addEventListener('pointerdown', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    e.preventDefault();
+    b.classList.add('press'); setTimeout(() => b.classList.remove('press'), 90);
+    if (b.dataset.ch) { paused = false; type(b.dataset.ch); }
+    else if (b.dataset.act === 'back') back();
+    else if (b.dataset.act === 'turn') { const o = dir === 'a' ? 'd' : 'a'; if (P.at[cur][o]) dir = o; paint(); }
+  });
+  $('#c-prev').addEventListener('click', () => { nextWord(-1); paint(); });
+  $('#c-next').addEventListener('click', () => { nextWord(1); paint(); });
+  $('#c-mid').addEventListener('click', () => { const o = dir === 'a' ? 'd' : 'a'; if (P.at[cur][o]) dir = o; paint(); });
+
+  /* ---------- keys ---------- */
+  document.querySelectorAll('[data-mode]').forEach(b => b.addEventListener('click', () => {
+    if (b.dataset.mode === mode && mode !== 'daily') return;
+    load(b.dataset.mode, b.dataset.mode === 'daily' ? { day: today() } : {});
+  }));
+  $('#k-new').addEventListener('click', () => load(mode, { seed: newSeed() }));
+  $('#k-prev').addEventListener('click', () => { const d = new Date(day); d.setDate(d.getDate() - 1); load('daily', { day: d }); });
+  $('#k-next').addEventListener('click', () => { const d = new Date(day); d.setDate(d.getDate() + 1); load('daily', { day: d }); });
+  document.querySelectorAll('[data-scope]').forEach(b => b.addEventListener('click', () => setScope(b.dataset.scope)));
+  $('#k-check').addEventListener('click', doCheck);
+  $('#k-reveal').addEventListener('click', doReveal);
+  $('#k-clear').addEventListener('click', doClear);
+  $('#k-auto').addEventListener('click', () => {
+    auto = !auto; store.set('cw1-auto', auto);
+    if (auto) { checkCells(allCells(), true); }
+    else S.marks = S.marks.map(m => m === 'v' || m === 'x' ? '' : m);
+    after();
+  });
+  $('#k-pause').addEventListener('click', () => { if (S.done) return; paused = !paused; paint(); });
+  $('#grid-wrap .pz').addEventListener('click', () => { paused = false; paint(); });
+  $('#k-share').addEventListener('click', () => {
+    const txt = 'CW-1 daily ' + dayKey(day) + ' · ' + $('#s-time').textContent + (S.help ? ' · ' + S.help + ' help' : ' · clean') + ' · hammi.ca/crossword/';
+    (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => flash('copied'), () => flash(txt));
+  });
+  $('#k-again').addEventListener('click', () => {
+    if (mode === 'daily') load('mini', { seed: newSeed() }); else load(mode, { seed: newSeed() });
+  });
+
+  function toggleHelp(show) {
+    const h = $('#help');
+    show = show ?? h.hidden;
+    h.hidden = !show; $('#help-led').classList.toggle('on', show); $('#help-key').setAttribute('aria-expanded', show);
+  }
+  $('#help-key').addEventListener('click', () => toggleHelp());
+  $('#help-close').addEventListener('click', () => toggleHelp(false));
+
+  setScope('word');
+  const params = new URLSearchParams(location.search);
+  const m0 = params.get('m');
+  load(MODES[m0] ? m0 : 'daily', { day: today() });
+  focusGrid();
+  if (!store.get('cw1-seen', false)) { toggleHelp(true); store.set('cw1-seen', true); }
+})();

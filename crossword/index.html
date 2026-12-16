@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CW-1 crossword · hammi.ca</title>
+<meta name="description" content="CW-1, a crossword on hammi.ca. A new daily puzzle for everyone, quick minis and free grids. Type, check, reveal, keep your streak.">
+<meta name="theme-color" content="#dcdcd9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a1a1b" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/img/logo/hammi-icon.svg" type="image/svg+xml">
+<link rel="icon" href="/img/logo/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/img/logo/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script>
+  try {
+    const t = localStorage.getItem('hammi-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    if (localStorage.getItem('hammi-accent') === 'blue') document.documentElement.classList.add('accent-blue');
+  } catch (e) {}
+</script>
+<link rel="stylesheet" href="cw.css?v=1">
+</head>
+<body>
+<div class="backdrop" aria-hidden="true">
+  <div class="ruler"></div><div class="ruler v"></div>
+  <span class="cross" style="left:18px;top:18px"></span><span class="cross" style="right:18px;top:18px"></span><span class="cross" style="left:18px;bottom:18px"></span><span class="cross" style="right:18px;bottom:18px"></span>
+  <span class="coord" style="right:44px;bottom:22px">cw-1 · rev 1 · hammi.ca</span>
+</div>
+
+<div class="app">
+  <header class="top">
+    <a class="brand" href="/" title="Back to hammi.ca">
+      <svg viewBox="0 0 100 100" aria-hidden="true"><rect x="20" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="4"/><rect x="64" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="4"/><circle cx="50" cy="50" r="9" fill="var(--orange)"/></svg>
+      <span>hammi<i>.</i>ca</span>
+    </a>
+    <div class="model"><h1>CW<i>-</i>1</h1><div class="spec"><span><b>crossword</b> · daily grid</span><span>minis · free play</span></div></div>
+    <div class="topkeys">
+      <div class="tk"><span class="led" id="help-led"></span><button class="k grey" id="help-key" aria-expanded="false">help</button></div>
+      <div class="tk"><span class="led"></span><button class="k2 k" id="theme-key" title="Light, dark or auto"><span class="t">mode</span><span class="b" id="theme-val">auto</span></button></div>
+    </div>
+  </header>
+
+  <div class="help" id="help" hidden>
+    <div class="display help-in">
+      <div class="dbar"><span class="lit">●</span><span>how to play cw-1</span><button class="x" id="help-close" aria-label="Close help">esc</button></div>
+      <div class="help-cols">
+        <div>
+          <h3>Fill the grid</h3>
+          <p>Click a square and type. The <b>orange</b> square is where your letter goes, the light row is the word you are on. Its clue sits above the grid.</p>
+          <p>Click the same square again, or press <b>space</b>, to turn between across and down.</p>
+        </div>
+        <div>
+          <h3>Keys</h3>
+          <dl>
+            <dt>a-z</dt><dd>type a letter</dd>
+            <dt>⌫</dt><dd>delete, then step back</dd>
+            <dt>arrows</dt><dd>move around</dd>
+            <dt>tab</dt><dd>next word (shift: back)</dd>
+            <dt>space</dt><dd>turn direction</dd>
+          </dl>
+        </div>
+        <div>
+          <h3>Help</h3>
+          <p>Pick <b>letter</b>, <b>word</b> or <b>grid</b>, then <b>check</b> or <b>reveal</b>. Checked letters that are right lock in place. <b>Auto</b> checks as you type.</p>
+          <p>Each use counts as one help. A solve with none is a clean solve.</p>
+        </div>
+        <div>
+          <h3>Puzzles</h3>
+          <p><b>Daily</b> is the same grid for everyone today, with ◂ ▸ for earlier days. <b>Mini</b> is a quick 7 × 7. <b>Free</b> is a big grid you can roll again with <b>new</b>.</p>
+          <p>Your progress is saved in this browser.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <main class="board">
+    <div class="display play">
+      <div class="dbar"><span class="lit">●</span><span id="p-name">daily</span><span class="r" id="p-size"></span></div>
+      <div class="clue" aria-live="polite">
+        <button class="cn" id="c-prev" aria-label="Previous word">◂</button>
+        <button class="cm" id="c-mid" title="Turn direction"><b id="c-num">1A</b><span id="c-txt"></span><small id="c-len"></small></button>
+        <button class="cn" id="c-next" aria-label="Next word">▸</button>
+      </div>
+      <div class="gw" id="grid-wrap">
+        <div class="grid" id="grid" tabindex="0" aria-label="Crossword grid"></div>
+        <button class="pz" aria-label="Resume">paused · tap to go on</button>
+        <div class="doneov" id="solved" hidden>
+          <div class="sv-in">
+            <span class="sm">solved</span>
+            <span class="big" id="sv-time">0:00</span>
+            <span class="sm" id="sv-help"></span>
+            <span class="sm" id="sv-streak"></span>
+            <div class="sv-k"><button class="k orange" id="k-share">copy result</button><button class="k grey" id="k-again">another one</button></div>
+          </div>
+        </div>
+      </div>
+      <div class="dbar foot"><span>time <b id="s-time">0:00</b></span><span>filled <b id="s-fill">0</b></span><span>help <b id="s-help">0</b></span><span class="msg" id="s-msg" hidden></span><span class="r prog"><i id="s-bar"></i></span></div>
+    </div>
+    <div class="kb" id="kb" aria-label="Letter keys"></div>
+  </main>
+
+  <aside class="side">
+    <section class="group">
+      <h2 class="legend"><span>puzzle</span><span class="ln"></span><span class="dim">pick one</span></h2>
+      <div class="row4">
+        <div class="kk"><span class="led"></span><button class="k grey" data-mode="daily">daily</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" data-mode="mini">mini</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" data-mode="big">free</button></div>
+        <div class="kk nav"><span class="led"></span><span class="pair"><button class="k black" id="k-prev" aria-label="Day before">◂</button><button class="k black" id="k-next" aria-label="Day after">▸</button><button class="k black" id="k-new" hidden>new</button></span></div>
+      </div>
+    </section>
+    <section class="group">
+      <h2 class="legend"><span>help</span><span class="ln"></span><span class="dim">counts against a clean solve</span></h2>
+      <div class="row3">
+        <div class="kk"><span class="led"></span><button class="k grey" data-scope="letter">letter</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" data-scope="word">word</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" data-scope="all">grid</button></div>
+      </div>
+      <div class="row5">
+        <div class="kk"><span class="led"></span><button class="k orange" id="k-check">check</button></div>
+        <div class="kk"><span class="led"></span><button class="k black" id="k-reveal">reveal</button></div>
+        <div class="kk"><span class="led"></span><button class="k black" id="k-clear">clear</button></div>
+        <div class="kk"><span class="led" id="auto-led"></span><button class="k grey" id="k-auto">auto</button></div>
+        <div class="kk"><span class="led" id="pause-led"></span><button class="k grey" id="k-pause">pause</button></div>
+      </div>
+    </section>
+    <section class="clues">
+      <div>
+        <h2 class="legend"><span>across</span><span class="ln"></span><span class="dim" id="n-across">0</span></h2>
+        <ol id="across"></ol>
+      </div>
+      <div>
+        <h2 class="legend"><span>down</span><span class="ln"></span><span class="dim" id="n-down">0</span></h2>
+        <ol id="down"></ol>
+      </div>
+    </section>
+  </aside>
+</div>
+
+<script src="js/words.js?v=1"></script>
+<script src="js/gen.js?v=1"></script>
+<script src="js/app.js?v=1"></script>
+</body>
+</html>
