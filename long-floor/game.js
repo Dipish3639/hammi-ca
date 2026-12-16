@@ -98,10 +98,13 @@ function enter(text, from = [.0, .35, -.42]) {
   seat = call = aim = motif = null; phrase = calls = days = 0; job++;
   if (held) props.set(held.id = bag + ++bagged, held); // what is in your hand rides along
   seedText = text; seed = seedFrom(text); history.replaceState(null, '', '#' + encodeURIComponent(text));
-  adopt(0, 0, build(seed, 0, 0)); // the first chunk always has an elevator
-  const lift = chunks.get('0,0').items.find(i => i.t === 'lift'), [a, b, yaw] = from; // a to the right of its middle, b towards the back, turned yaw from its doors
+  showFloor(text); goes(soon()); toLift(from); joinFloor();
+}
+function toLift([a, b, yaw]) { // a to the right of its middle, b towards the back, turned yaw from its doors
+  if (!chunks.has('0,0')) adopt(0, 0, build(seed, 0, 0)); // the first chunk always has an elevator
+  const lift = chunks.get('0,0').items.find(i => i.t === 'lift');
   me = { x: lift.cx - lift.v[1] * -a + lift.v[0] * b, z: lift.cz - lift.v[0] * a + lift.v[1] * b, yaw: Math.atan2(lift.v[0], lift.v[1]) + yaw, pitch: me.pitch };
-  showFloor(text); stream(); joinFloor();
+  trail = []; stream();
 }
 // ---------- the elevator ----------
 let typed = '', ride = null;
@@ -166,10 +169,10 @@ function startAudio() {
   const air = audio.createBufferSource(), low = audio.createBiquadFilter(); air.buffer = noise; air.loop = true; low.frequency.value = 260; air.connect(low); air.start(); hum(low, .03);
   startMusic();
 }
-function thud(freq, dur, gain, q = 1, type = 'lowpass') { // shaped noise: steps, clicks, latches
+function thud(freq, dur, gain, q = 1, type = 'lowpass', to = master) { // shaped noise: steps, clicks, latches
   const s = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain(), t = audio.currentTime;
   s.buffer = noise; f.type = type; f.Q.value = q; f.frequency.value = freq; g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
-  s.connect(f).connect(g).connect(master); s.start(t, Math.random() * .4, dur);
+  s.connect(f).connect(g).connect(to); s.start(t, Math.random() * .4, dur);
 }
 function tone(freq, dur, gain, at = 0, type = 'sine') {
   const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + at; o.type = type; o.frequency.value = freq;
@@ -181,14 +184,17 @@ function rumble(secs) { // the elevator's motor, starting and stopping
   f.frequency.value = 170; s.buffer = noise; s.loop = true; o.type = 'sawtooth'; o.frequency.setValueAtTime(34, t); o.frequency.linearRampToValueAtTime(52, t + 1.2); o.frequency.setValueAtTime(52, t + secs - 1.2); o.frequency.linearRampToValueAtTime(30, t + secs);
   s.connect(f); o.connect(f); f.connect(g).connect(master); for (const n of [s, o]) { n.start(t); n.stop(t + secs); }
 }
+function from(x, z) { // somewhere to connect a sound that is to be heard from there
+  const dx = x - me.x, dz = z - me.z, c = Math.cos(me.yaw), s = Math.sin(me.yaw), pan = new PannerNode(audio, { panningModel: 'HRTF', refDistance: 4, rolloffFactor: 1.3, positionX: dx * c - dz * s, positionZ: dx * s + dz * c });
+  pan.connect(master); return pan;
+}
 function ring(p) { // an electric bell, heard from where the phone stands
-  const dx = p.x - me.x, dz = p.z - me.z, c = Math.cos(me.yaw), s = Math.sin(me.yaw), t = audio.currentTime;
-  const pan = new PannerNode(audio, { panningModel: 'HRTF', refDistance: 4, rolloffFactor: 1.3, positionX: dx * c - dz * s, positionZ: dx * s + dz * c }), g = audio.createGain();
+  const t = audio.currentTime, g = audio.createGain();
   g.gain.value = 0;
   for (const at of [0, .6]) for (let i = 0; i < 9; i++) { g.gain.setValueAtTime(.14, t + at + i * .045); g.gain.exponentialRampToValueAtTime(.02, t + at + i * .045 + .04); }
   g.gain.setValueAtTime(0, t + 1.05);
   for (const f of [1180, 1490]) { const o = audio.createOscillator(); o.type = 'triangle'; o.frequency.value = f; o.connect(g); o.start(t); o.stop(t + 1.1); }
-  g.connect(pan).connect(master);
+  g.connect(from(p.x, p.z));
 }
 
 // ---------- music: made up as you walk, its tune and key drawn from the seed and the department ----------
@@ -221,7 +227,8 @@ function playPhrase() {
   } else voice('sine', hz(key - 12), 0, t + 4, 6, 15, .16, score); // now and then, only something large breathing below
   phrase++; nextPhrase = t + 14;
 }
-function toggleMusic() { musicOn = !musicOn; score.gain.setTargetAtTime(musicOn ? MUSIC : 0, audio.currentTime, .4); say(musicOn ? 'The music resumes. It had not stopped.' : 'The music stops. The building continues.', 3); }
+const hush = () => score.gain.setTargetAtTime(musicOn && !him ? MUSIC : 0, audio.currentTime, .6); // the music knows before you do
+function toggleMusic() { musicOn = !musicOn; hush(); say(musicOn ? 'The music resumes. It had not stopped.' : 'The music stops. The building continues.', 3); }
 
 // ---------- words ----------
 const WHO = ['Good morning. This is upstairs.', 'Please do not give your name.', 'You are speaking to a recording of you.', 'Thank you for holding.', 'This call was placed in advance.', 'Is this the other office?'];
@@ -359,15 +366,16 @@ $('form').onsubmit = e => {
 };
 document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && playing) pause(); });
 canvas.onclick = () => {
-  if (!playing || term) return;
+  if (!playing || term || him?.got) return;
   if (!document.pointerLockElement) lock(); else if (held) release(7); else use();
 };
 addEventListener('mousemove', e => { if (playing && !term && document.pointerLockElement) look(e.movementX * .0021, e.movementY * .0021); });
-function look(x, y) { me.yaw -= x; me.pitch = Math.max(-1.45, Math.min(1.45, me.pitch - y)); }
+function look(x, y) { if (him?.got) return; me.yaw -= x; me.pitch = Math.max(-1.45, Math.min(1.45, me.pitch - y)); }
 addEventListener('keydown', e => {
   if (!playing) return;
   if (e.code === 'Escape') return pause();
   if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
+  if (him?.got) return;
   if (term) return termKey(e.code);
   if (e.code === 'KeyE') { if (!e.repeat) use(); return; }
   const digit = /^(?:Digit|Numpad)(\d)$/.exec(e.code); // the keyboard works the elevator buttons too
@@ -414,12 +422,13 @@ function update(dt, now) {
 
   for (const c of chunks.values()) {
     for (const i of c.items) if (i.solid && i.a !== +i.open) { i.a = i.open ? Math.min(1, i.a + dt * 1.6) : Math.max(0, i.a - dt * 1.9); if (!i.a) thud(180, .18, .5); }
-    for (let q = 2; q < 12; q++) {
+    for (let q = 1; q < 12; q++) {
       const tired = q === c.flicker && !calm.matches && Math.sin(now * .0011) + Math.sin(now * .0037) > 1.5 ? .85 + .15 * Math.sin(now * .015) : 1; // one room per few chunks, gently
-      c.lv[q] += ((dark.has(c.key + ',' + q) ? .03 : tired) - c.lv[q]) * Math.min(1, dt * 18);
+      c.lv[q] += ((blackout > .1 || dark.has(c.key + ',' + q) ? .03 : tired) - c.lv[q]) * Math.min(1, dt * 18);
     }
   }
   if (ride) travel(dt);
+  haunt(dt, now);
   if (held) {
     const d = forward(), s = Math.sin(me.yaw), c = Math.cos(me.yaw); let reach = .6;
     while (reach > .2 && wallBetween(me.x + d[0] * (reach + .1), me.z + d[2] * (reach + .1))) reach -= .1;
@@ -438,14 +447,14 @@ function update(dt, now) {
     for (const c of chunks.values()) for (const i of c.items) if (i.t === 'phone' && !answered.has(i.key)) {
       const x = i.x + c.ox, z = i.z + c.oz, d = Math.hypot(x - me.x, z - me.z); if (d < near) { near = d; bell = { x, z }; }
     }
-    if (bell) { ring(bell); nextRing = audio.currentTime + 3.2; }
+    if (bell && !him) { ring(bell); nextRing = audio.currentTime + 3.2; }
   }
 
   aim = held || seat || term ? null : findAim();
   const hint = term ? '' : held ? 'E  put down    F  throw' : seat ? 'E  stand up' : aim ? 'E  ' + aim.text : '';
   if ($('hint').textContent !== hint) { $('hint').textContent = hint; $('dot').className = aim ? 'on' : ''; }
   if (now > sayUntil && $('say').textContent) $('say').textContent = '';
-  const hud = `Floor ${ride ? '...' : seedText}\n${chunkAt(me.x, me.z).dept}\nCalls answered: ${calls}\nDays levelled: ${days}${others.size ? '\nWith you: ' + [...others.values()].slice(0, 5).map(p => p.name).join(', ') + (others.size > 5 ? ` and ${others.size - 5} more` : '') : ''}`;
+  const hud = `Floor ${ride ? '...' : seedText}\n${chunkAt(me.x, me.z).dept}\nCalls answered: ${calls}\nDays levelled: ${days}${others.size || him ? '\nWith you: ' + [him, ...others.values()].filter(p => p).slice(0, 5).map(p => p.name).join(', ') + (others.size > 5 ? ` and ${others.size - 5} more` : '') : ''}`;
   if ($('hud').textContent !== hud) $('hud').textContent = hud;
 }
 const spin = (yaw, roll = 0) => { const c = Math.cos(yaw), s = Math.sin(yaw), a = Math.cos(roll), b = Math.sin(roll); return [c, 0, -s, s * b, a, c * b, s * a, -b, c * a]; };
@@ -478,13 +487,13 @@ function draw(now) {
     }
   }
   const people = [];
-  for (const p of others.values()) {
+  for (const p of him ? [...others.values(), him] : others.values()) {
     const dx = p.x - me.x, dz = p.z - me.z, far = Math.hypot(dx, dz), c = chunkAt(p.x, p.z);
     if (!p.at || !man.vao || far < .3 || far > 45 || -dx * sy - dz * cy < -1.5 || !c?.regs?.[c.cells[cellOf(c, p.x, p.z)]]) continue;
-    const light = lightAt(p.x, p.z), [hx, hy, hz] = headOf(p);
-    things.push({ mesh: man, off: [dx, -view, dz], rot: spin(p.body).map(v => v * p.size), tint: light, regs: p.regs, bones: p.bones, dye: p.dye, cut: p.cut, far: far > SIZE });
+    const light = p.got ? [1.5, 1.4, 1.3] : lightAt(p.x, p.z), [hx, hy, hz] = headOf(p);
+    things.push({ mesh: man, off: [dx, -view, dz], rot: spin(p.body).map((v, i) => v * p.size * (i > 2 && i < 6 ? 1 : p.slim || 1)), tint: light, regs: p.regs, bones: p.bones, dye: p.dye, cut: p.cut, far: far > SIZE });
     if (p.thing) { const [x, y, z] = pointOn(p, p.hand); add('prop' + p.kind, x, y - .03, z, spin(p.body + .4), light); }
-    people.push({ far, head: [hx - me.x, hy - view, hz - me.z], feet: [dx, dz], tag: p.tag });
+    people.push({ far, head: [hx - me.x, hy - view, hz - me.z], feet: [dx, dz], tag: p.tag, tear: p.tear || 1 });
   }
   people.sort((a, b) => a.far - b.far);
   for (const p of props.values()) {

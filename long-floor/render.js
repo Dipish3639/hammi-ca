@@ -231,7 +231,7 @@ in vec2 uv; uniform sampler2D a; out vec4 o; void main() { o = texture(a, uv) * 
       for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
       return { tex, wide: image.width / image.height, free() { gl.deleteTexture(tex); } };
     },
-    // people: [{ head, feet, tag }], nearest first, relative to the camera. Their bodies are among the things, with bones and dye.
+    // people: [{ head, feet, tag, tear }], nearest first (tear: how far the ruin of the face spreads, 1 is the face alone), relative to the camera. Their bodies are among the things, with bones and dye.
     // things: [{ mesh, off, rot?, tint?, lv?, regs?, far? }], positions relative to the camera's x and z; far ones are left out of the reflection
     draw({ things, people, yaw, pitch, eye, time, beat, width, height }) {
       resize(width, height);
@@ -241,7 +241,7 @@ in vec2 uv; uniform sampler2D a; out vec4 o; void main() { o = texture(a, uv) * 
       gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.disable(gl.BLEND);
       const feet = new Float32Array(32), heads = new Float32Array(24);
       people.slice(0, 8).forEach((p, i) => feet.set([p.feet[0], p.feet[1], .7], i * 4));
-      people.slice(0, 6).forEach(({ head: [x, y, z] }, i) => { const [X, Y, , W] = [0, 1, 2, 3].map(r => vp[r] * x + vp[4 + r] * y + vp[8 + r] * z + vp[12 + r]); if (W > .1) heads.set([X / W / 2 + .5, Y / W / 2 + .5, .165 * F / W / 2, Math.hypot(x, y, z)], i * 4); });
+      people.slice(0, 6).forEach(({ head: [x, y, z], tear }, i) => { const [X, Y, , W] = [0, 1, 2, 3].map(r => vp[r] * x + vp[4 + r] * y + vp[8 + r] * z + vp[12 + r]); if (W > .1) heads.set([X / W / 2 + .5, Y / W / 2 + .5, .165 * tear * F / W / 2, Math.hypot(x, y, z)], i * 4); });
       for (const mir of [-1, 1]) {
         const to = mir < 0 ? T.mirror : T.main, u = world.u;
         gl.bindFramebuffer(gl.FRAMEBUFFER, to.fb); gl.viewport(0, 0, to.w, to.h); gl.frontFace(mir < 0 ? gl.CW : gl.CCW);

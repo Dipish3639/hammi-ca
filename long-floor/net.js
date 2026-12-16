@@ -51,11 +51,12 @@ function change(k, v) {
 const SUITS = [[.034, .036, .042], [.016, .021, .042], [.013, .013, .015], [.085, .088, .094], [.055, .042, .032], [.024, .031, .029]], SHIRTS = [[.78, .78, .77], [.78, .78, .77], [.5, .6, .74]];
 const TIES = [[.23, .018, .02], [.02, .045, .13], [.03, .09, .055], [.28, .15, .03], [.11, .03, .09], [.05, .05, .055]], SHOES = [[.011, .01, .009], [.011, .01, .009], [.045, .019, .01]];
 const SKINS = [[.62, .39, .29], [.53, .32, .23], [.4, .23, .15], [.24, .13, .08], [.12, .064, .043], [.075, .042, .03]], HAIRS = [[.009, .008, .008], [.022, .014, .009], [.055, .031, .017], [.2, .2, .21], [.24, .16, .075]];
+const figure = name => ({ name, at: null, x: 0, z: 0, yaw: 0, pitch: 0, body: 0, phase: 0, pace: 0, sit: 0, sits: 0, hold: 0, thing: '', kind: 0, since: 0, bones: new Float32Array(240), hand: [0, 0, 0], tag: R3.tag(nameTag(name)) });
 function meet({ id, name }) {
   const k = n => hash(seedFrom(name), n), from = (list, n) => list[k(n) % list.length];
   others.get(id)?.tag.free();
-  others.set(id, { id, name, at: null, x: 0, z: 0, yaw: 0, pitch: 0, body: 0, phase: 0, pace: 0, sit: 0, hold: 0, thing: '', kind: 0, since: 0, odd: k(1) % 1000, bones: new Float32Array(240), hand: [0, 0, 0],
-    size: .955 + k(2) % 100 / 1100, regs: [true, ...[0, 1, 2].map(s => s === k(3) % 3)], cut: [k(4) % 3 ? 0 : 1, k(5) % 2], dye: new Float32Array([SUITS, SHIRTS, TIES, SKINS, HAIRS, SHOES].flatMap((l, n) => from(l, 6 + n))), tag: R3.tag(nameTag(name)) });
+  others.set(id, { ...figure(name), id, odd: k(1) % 1000,
+    size: .955 + k(2) % 100 / 1100, regs: [true, ...[0, 1, 2].map(s => s === k(3) % 3)], cut: [k(4) % 3 ? 0 : 1, k(5) % 2], dye: new Float32Array([SUITS, SHIRTS, TIES, SKINS, HAIRS, SHOES].flatMap((l, n) => from(l, 6 + n))) });
 }
 function nameTag(name) { // in the manner of the door plates
   const c = document.createElement('canvas'), g = c.getContext('2d'), font = '500 52px Georgia, serif'; g.font = font;
@@ -83,19 +84,21 @@ function moveOthers(dt, now) {
   for (const p of others.values()) {
     if (!p.at) continue;
     p.since += dt; const k = Math.min(1, p.since / .13), ox = p.x, oz = p.z; [p.x, p.z, p.yaw, p.pitch] = p.from.map((v, i) => v + (p.at[i] - v) * k);
-    const dx = p.x - ox, dz = p.z - oz, gone = Math.hypot(dx, dz), speed = gone / Math.max(dt, .001), near = (v, to, rate) => v + (to - v) * Math.min(1, dt * rate);
-    p.pace = near(p.pace, speed < .15 || p.sits ? 0 : Math.min(1.5, .35 + speed / 3.8), 8); p.sit = near(p.sit, p.sits, 6); p.hold = near(p.hold, p.thing ? 1 : 0, 9);
-    p.phase += gone / (1.5 + .7 * Math.max(0, p.pace - 1)) * Math.PI * 2 * (-dx * Math.sin(p.body) - dz * Math.cos(p.body) < -gone * .3 ? -1 : 1); // backwards when he steps back
-    const off = p.yaw - p.body; p.turning = Math.abs(off) > (p.turning ? .05 : .8) || p.pace > .1 || p.sits; if (p.turning) p.body += off * Math.min(1, dt * 7);
+    stride(p, ox, oz, dt, now);
     const t = props.get(p.thing); if (t && t !== held) t.by = p.id;
-
-    const a = p.pace, run = Math.max(0, a - 1), S = p.sit, H = p.hold, s = Math.sin(p.phase), c = Math.cos(p.phase), slow = now / 1000 + p.odd, mix = (u, v, w) => u + (v - u) * w;
-    const leg = (s, c) => { const hip = mix(a * .44 * s + .04 * a, 1.46, S), knee = mix(-.04 - a * (.1 + (.85 + run) * Math.pow(Math.max(0, c), 1.4)), -1.48, S); return [[hip, 0, 0], [knee, 0, 0], [mix(-(hip + knee) * .8 - a * .25 * Math.max(0, -s) * Math.max(0, c + .6), .02, S), 0, 0]]; };
-    const [r1, r2, r3] = leg(s, c), [l1, l2, l3] = leg(-s, -c), look = Math.max(-1.1, Math.min(1.1, p.yaw - p.body));
-    const right = mix(mix(.03 - a * .36 * s, .4, S), .55 + a * .04 * s, H), left = mix(.03 + a * .36 * s, .4, S);
-    p.hand = bend([[0, a * .07 * s, .012 * Math.sin(slow * .6) * (1 - a * .6)], [-.025 * a - .18 * run + .05 * S + .008 * Math.sin(slow * 1.5) + p.pitch * .12, -a * .13 * s + look * .2, -.01 * Math.sin(slow * .6)], [p.pitch * .65 + .02 * a + .1 * run, look * .8, .03 * Math.sin(slow * .37)],
-      [right, 0, -.09 + .05 * S], [mix(mix(.14 + a * .22 + .9 * run + a * .16 * Math.max(0, -s), .85, S), 1.15, H), 0, mix(0, -.25, S)], [0, 0, 0], [left, 0, .09 - .05 * S], [mix(.14 + a * .22 + .9 * run + a * .16 * Math.max(0, s), .85, S), 0, mix(0, .25, S)], [0, 0, 0], r1, r2, r3, l1, l2, l3], p.bones);
   }
+}
+function stride(p, ox, oz, dt, now) { // how his body follows from having been at ox, oz a moment ago
+  const dx = p.x - ox, dz = p.z - oz, gone = Math.hypot(dx, dz), speed = gone / Math.max(dt, .001), near = (v, to, rate) => v + (to - v) * Math.min(1, dt * rate);
+  p.pace = near(p.pace, speed < .15 || p.sits ? 0 : Math.min(1.5, .35 + speed / 3.8), 8); p.sit = near(p.sit, p.sits, 6); p.hold = near(p.hold, p.thing ? 1 : 0, 9);
+  p.phase += gone / (1.5 + .7 * Math.max(0, p.pace - 1)) * Math.PI * 2 * (-dx * Math.sin(p.body) - dz * Math.cos(p.body) < -gone * .3 ? -1 : 1); // backwards when he steps back
+  const off = p.yaw - p.body; p.turning = Math.abs(off) > (p.turning ? .05 : .8) || p.pace > .1 || p.sits; if (p.turning) p.body += off * Math.min(1, dt * 7);
+  const a = p.pace, run = Math.max(0, a - 1), S = p.sit, H = p.hold, s = Math.sin(p.phase), c = Math.cos(p.phase), slow = now / 1000 + p.odd, mix = (u, v, w) => u + (v - u) * w;
+  const leg = (s, c) => { const hip = mix(a * .44 * s + .04 * a, 1.46, S), knee = mix(-.04 - a * (.1 + (.85 + run) * Math.pow(Math.max(0, c), 1.4)), -1.48, S); return [[hip, 0, 0], [knee, 0, 0], [mix(-(hip + knee) * .8 - a * .25 * Math.max(0, -s) * Math.max(0, c + .6), .02, S), 0, 0]]; };
+  const [r1, r2, r3] = leg(s, c), [l1, l2, l3] = leg(-s, -c), look = Math.max(-1.1, Math.min(1.1, p.yaw - p.body)), G = p.grab || 0;
+  const right = mix(mix(mix(.03 - a * .36 * s, .4, S), .55 + a * .04 * s, H), 1.5, G), left = mix(mix(.03 + a * .36 * s, .4, S), 1.5, G);
+  p.hand = bend([[0, a * .07 * s, .012 * Math.sin(slow * .6) * (1 - a * .6)], [-.025 * a - .18 * run + .05 * S + .008 * Math.sin(slow * 1.5) + p.pitch * .12, -a * .13 * s + look * .2, -.01 * Math.sin(slow * .6)], [p.pitch * .65 + .02 * a + .1 * run, look * .8, .03 * Math.sin(slow * .37)],
+    [right, 0, -.09 + .05 * S], [mix(mix(.14 + a * .22 + .9 * run + a * .16 * Math.max(0, -s), .85, S), 1.15, H), 0, mix(0, -.25, S)], [0, 0, 0], [left, 0, .09 - .05 * S], [mix(.14 + a * .22 + .9 * run + a * .16 * Math.max(0, s), .85, S), 0, mix(0, .25, S)], [0, 0, 0], r1, r2, r3, l1, l2, l3], p.bones, p.long);
 }
 // a point on somebody, from his own measure to the world, with the floor at 0
 function pointOn(p, [x, y, z]) { const c = Math.cos(p.body), s = Math.sin(p.body), k = p.size; return [p.x + (x * c + z * s) * k, y * k, p.z + (z * c - x * s) * k]; }
