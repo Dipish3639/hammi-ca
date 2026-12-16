@@ -311,3 +311,19 @@ button, .c { -webkit-tap-highlight-color: transparent; }
 .play .dbar .sync.lit { color: var(--g-mute); }
 .play .dbar .sync.lit::before { content: "● "; color: var(--orange); }
 @media (max-width: 560px) { .play .dbar .sync { max-width: 120px; overflow: hidden; text-overflow: ellipsis; } .play .prog { display: none; } }
+/* custom puzzles */
+.custom .cu-in { width: 100%; height: 40px; }
+.custom form { display: grid; grid-template-columns: minmax(0, 1fr) 84px; gap: 10px 12px; align-items: end; }
+.custom input, .custom select { width: 100%; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid var(--rule); border-radius: 4px; background: var(--glass); color: var(--g-ink); font: 300 16px var(--sans); }
+.custom input::placeholder { color: var(--g-mute); }
+.cu-msg { grid-column: 1 / -1; font: 400 10.5px/1.4 var(--mono); letter-spacing: .06em; color: var(--print); min-height: 1.4em; }
+.custom select { grid-column: 1 / -1; font-size: 14px; }
+.custom details { margin-top: 12px; font-size: 13.5px; }
+.custom summary { cursor: pointer; color: var(--print); }
+#cu-rows { display: grid; gap: 6px; margin: 10px 0 12px; }
+#cu-rows div { display: grid; grid-template-columns: 96px minmax(0, 1fr) 32px; gap: 8px; align-items: center; }
+#cu-rows b { font: 400 11px var(--mono); overflow-wrap: anywhere; }
+#cu-rows input { height: 34px; font-size: 14px; padding: 0 8px; }
+#cu-rows button { height: 34px; font-size: 18px; }
+#cu-save { height: 38px; width: 100%; }
+.cu-note { margin: 10px 0 0; font-size: 12px; color: var(--print-dim); }

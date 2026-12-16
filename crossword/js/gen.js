@@ -41,10 +41,13 @@
     for (let i = 0; i < word.length; i++) g[(r + dr * i) * n + c + dc * i] = word[i];
   }
 
-  function attempt(words, n, target, rand) {
+  // `fill` (custom puzzles only): the normal words, used just until the grid holds FILL_TO of them.
+  const FILL_TO = 14;
+  function attempt(words, n, target, rand, fill) {
     const g = new Array(n * n).fill(null);
-    const pool = words.filter(w => w.a.length <= n);
-    const longs = pool.filter(w => w.a.length >= Math.min(n, Math.ceil(n * 0.6)));
+    let pool = words.filter(w => w.a.length <= n);
+    let longs = pool.filter(w => w.a.length >= Math.min(n, Math.ceil(n * 0.6)));
+    if (!longs.length) longs = pool; // a custom list of short words
     const first = longs[Math.floor(rand() * longs.length)];
     const placed = [];
     const used = new Set([first.a]);
@@ -53,7 +56,11 @@
     lay(g, n, first.a, r0, c0, 'a');
     placed.push({ ...first, r: r0, c: c0, dir: 'a' });
     let misses = 0;
-    while (placed.length < target && misses < 6) {
+    for (;;) {
+      if (placed.length >= target || misses >= 6) {
+        if (!fill || placed.length >= FILL_TO) break;
+        pool = fill; target = FILL_TO; misses = 0; fill = null;
+      }
       let best = null;
       for (let k = 0; k < 90; k++) {
         const w = pool[Math.floor(rand() * pool.length)];
@@ -83,12 +90,12 @@
     return { g, placed, filled };
   }
 
-  function build(seedStr, n, target) {
+  function build(seedStr, n, target, custom) {
     const rand = rng(hash(seedStr));
-    const words = window.CW_WORDS;
+    const words = custom || window.CW_WORDS, fill = custom && window.CW_WORDS;
     let best = null;
     for (let t = 0; t < 14; t++) {
-      const a = attempt(words, n, target, rand);
+      const a = attempt(words, n, target, rand, fill);
       const score = a.placed.length * 10 + a.filled;
       if (!best || score > best.score) best = { ...a, score };
     }
@@ -119,7 +126,7 @@
         entries.push({ num, dir: p.dir, ans: p.a, clue: p.c, cells });
       }
     });
-    entries.forEach(e => { e.clue = window.CW_WORDS.find(x => x.a === e.ans).c; });
+    entries.forEach(e => { e.clue = (words.find(x => x.a === e.ans) || window.CW_WORDS.find(x => x.a === e.ans)).c; });
     entries.sort((a, b) => (a.dir === b.dir ? a.num - b.num : a.dir === 'a' ? -1 : 1));
     return { w, h, sol, nums, entries };
   }

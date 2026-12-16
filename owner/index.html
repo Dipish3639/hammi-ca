@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Owner panel · hammi.ca</title>
+<link rel="icon" href="/img/logo/hammi-icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script>
+  try {
+    const t = localStorage.getItem('hammi-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    if (localStorage.getItem('hammi-accent') === 'blue') document.documentElement.classList.add('accent-blue');
+  } catch (e) {}
+</script>
+<!-- the shared drawing-sheet look: keys, LEDs, black display -->
+<link rel="stylesheet" href="/crossword/cw.css?v=4">
+<style>
+  .app { display: flex; flex-direction: column; max-width: 860px; height: 100dvh; padding-bottom: 20px; }
+  .talk { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  #log { flex: 1; min-height: 0; overflow-y: auto; padding: 20px 18px; display: flex; flex-direction: column; gap: 18px; scrollbar-width: thin; }
+  #log p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 16px; line-height: 1.55; color: var(--g-ink); }
+  #log .me { color: var(--g-mute); padding-left: 14px; border-left: 2px solid var(--orange); }
+  #log .note { font: 400 11px/1.5 var(--mono); color: var(--g-mute); }
+  #log a { color: var(--orange); }
+  form { display: grid; grid-template-columns: minmax(0, 1fr) 84px 84px; gap: 12px; align-items: end; margin-top: 16px; }
+  textarea { height: 64px; resize: none; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 4px; background: var(--glass); color: var(--g-ink); font: 300 16px/1.4 var(--sans); }
+  .fine { margin: 10px 0 0; font-size: 12px; color: var(--print-dim); }
+  @media (max-width: 560px) { form { grid-template-columns: 1fr 1fr; } textarea { grid-column: 1 / -1; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <a class="brand" href="/" title="Back to hammi.ca"><span>hammi<i>.</i>ca</span></a>
+    <div class="model"><h1>owner</h1></div>
+  </header>
+  <main class="display talk">
+    <div class="dbar"><span class="lit">●</span><span>chat</span><span class="r" id="state">checking…</span></div>
+    <div id="log" role="log" aria-live="polite"></div>
+  </main>
+  <form id="f" hidden>
+    <textarea id="q" aria-label="Message" placeholder="Say something" maxlength="8000"></textarea>
+    <div class="kk"><span class="led" id="led"></span><button class="k orange" id="go">send</button></div>
+    <div class="kk"><span class="led"></span><button class="k grey" id="clear" type="button">new chat</button></div>
+  </form>
+  <p class="fine">Not saved: closing or reloading the page clears the chat. Answers can be wrong. Built with Llama.</p>
+</div>
+<script src="/account/hammi-account.js?v=3"></script>
+<script>
+(() => {
+  const $ = s => document.querySelector(s);
+  let AI = 'https://ai.hammi.ca';
+  const q = new URLSearchParams(location.search).get('ai');
+  if (q && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) AI = q.replace(/\/+$/, '');
+  const SAY = { owner_only: 'owner only', slow_down: 'Too fast, wait a minute.', too_slow: 'That took too long and was cut off.', too_long: 'That message is too long.' };
+  const why = c => SAY[c] || 'The AI is offline right now.';
+  const log = $('#log');
+  let talk = [], running = null;
+
+  function put(cls, text) {
+    const p = document.createElement('p'); p.className = cls; p.textContent = text; log.append(p); log.scrollTop = log.scrollHeight; return p;
+  }
+  const ask = (method, body, signal) => fetch(AI + '/api/chat', { method, credentials: 'include', cache: 'no-store', signal, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body) });
+
+  async function start() {
+    let r, d = {};
+    try { r = await ask('GET'); d = await r.json(); } catch (e) { $('#state').textContent = 'offline'; put('note', why()); return; }
+    if (r.status === 401) { $('#state').textContent = 'signed out'; const p = put('note', ''); const a = document.createElement('a'); a.href = '/account/?back=/owner/'; a.textContent = 'Sign in'; p.append(a); return; }
+    if (!r.ok) { $('#state').textContent = r.status === 403 ? 'owner only' : 'offline'; put('note', why(d.error)); return; }
+    $('#state').textContent = d.model; $('#f').hidden = false; $('#q').focus();
+  }
+
+  async function send() {
+    const text = $('#q').value.trim();
+    if (!text || running) return;
+    $('#q').value = ''; put('me', text);
+    const before = talk;
+    const mine = talk = [...talk, { role: 'user', content: text }];
+    // the gateway takes 10,000 characters: forget the oldest messages first
+    const sent = talk.slice();
+    while (sent.length > 1 && sent.reduce((n, m) => n + m.content.length, 0) > 9500) sent.shift();
+    const p = put('ai', '…'); let got = '', err = null;
+    running = new AbortController(); $('#go').textContent = 'stop'; $('#led').classList.add('on', 'blink');
+    try {
+      const r = await ask('POST', { messages: sent }, running.signal);
+      if (!r.ok) throw new Error((await r.json()).error);
+      const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '', done = false;
+      const take = l => { if (!l.trim()) return; const x = JSON.parse(l); if (x.t) { got += x.t; p.textContent = got; log.scrollTop = log.scrollHeight; } if (x.error) err = x.error; if (x.done) done = true; };
+      for (;;) { const c = await rd.read(); if (c.done) break; buf += dec.decode(c.value, { stream: true }); const ls = buf.split('\n'); buf = ls.pop(); ls.forEach(take); }
+      take(buf);
+      if (!done && !err) err = 'cut';
+    } catch (e) { if (e.name !== 'AbortError') err = e.message; }
+    if (!got) p.remove();
+    if (talk !== mine) err = null; // "new chat" was pressed meanwhile
+    else if (got) talk.push({ role: 'assistant', content: got }); else talk = before;
+    if (err) { put('note', why(err)); if (!got) $('#q').value = text; }
+    running = null; $('#go').textContent = 'send'; $('#led').classList.remove('on', 'blink');
+  }
+  $('#f').addEventListener('submit', e => { e.preventDefault(); if (running) running.abort(); else send(); });
+  $('#q').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+  $('#clear').addEventListener('click', () => { if (running) running.abort(); talk = []; log.replaceChildren(); $('#q').focus(); });
+  start();
+})();
+</script>
+</body>
+</html>
