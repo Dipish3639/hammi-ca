@@ -70,7 +70,7 @@ function adopt(cx, cz, data) {
     const id = `${key},${i}`;
     if (!props.has(id)) props.set(id, { t: 'prop', id, kind: p.kind, x: p.x + ox, y: p.y, z: p.z + oz, yaw: p.yaw, roll: 0, v: null });
   });
-  chunks.set(key, c);
+  hire(c); chunks.set(key, c);
 }
 // Chunks are built in workers so walking never waits for them.
 let workers = [], job = 0;
@@ -98,13 +98,10 @@ function enter(text, from = [.0, .35, -.42]) {
   seat = call = aim = motif = null; phrase = calls = days = 0; job++;
   if (held) props.set(held.id = bag + ++bagged, held); // what is in your hand rides along
   seedText = text; seed = seedFrom(text); history.replaceState(null, '', '#' + encodeURIComponent(text));
-  showFloor(text); goes(soon()); toLift(from); joinFloor();
-}
-function toLift([a, b, yaw]) { // a to the right of its middle, b towards the back, turned yaw from its doors
-  if (!chunks.has('0,0')) adopt(0, 0, build(seed, 0, 0)); // the first chunk always has an elevator
-  const lift = chunks.get('0,0').items.find(i => i.t === 'lift');
+  adopt(0, 0, build(seed, 0, 0)); // the first chunk always has an elevator
+  const lift = chunks.get('0,0').items.find(i => i.t === 'lift'), [a, b, yaw] = from; // a to the right of its middle, b towards the back, turned yaw from its doors
   me = { x: lift.cx - lift.v[1] * -a + lift.v[0] * b, z: lift.cz - lift.v[0] * a + lift.v[1] * b, yaw: Math.atan2(lift.v[0], lift.v[1]) + yaw, pitch: me.pitch };
-  trail = []; stream();
+  showFloor(text); stream(); joinFloor();
 }
 // ---------- the elevator ----------
 let typed = '', ride = null;
@@ -227,8 +224,7 @@ function playPhrase() {
   } else voice('sine', hz(key - 12), 0, t + 4, 6, 15, .16, score); // now and then, only something large breathing below
   phrase++; nextPhrase = t + 14;
 }
-const hush = () => score.gain.setTargetAtTime(musicOn && !him ? MUSIC : 0, audio.currentTime, .6); // the music knows before you do
-function toggleMusic() { musicOn = !musicOn; hush(); say(musicOn ? 'The music resumes. It had not stopped.' : 'The music stops. The building continues.', 3); }
+function toggleMusic() { musicOn = !musicOn; score.gain.setTargetAtTime(musicOn ? MUSIC : 0, audio.currentTime, .4); say(musicOn ? 'The music resumes. It had not stopped.' : 'The music stops. The building continues.', 3); }
 
 // ---------- words ----------
 const WHO = ['Good morning. This is upstairs.', 'Please do not give your name.', 'You are speaking to a recording of you.', 'Thank you for holding.', 'This call was placed in advance.', 'Is this the other office?'];
@@ -366,16 +362,15 @@ $('form').onsubmit = e => {
 };
 document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && playing) pause(); });
 canvas.onclick = () => {
-  if (!playing || term || him?.got) return;
+  if (!playing || term) return;
   if (!document.pointerLockElement) lock(); else if (held) release(7); else use();
 };
 addEventListener('mousemove', e => { if (playing && !term && document.pointerLockElement) look(e.movementX * .0021, e.movementY * .0021); });
-function look(x, y) { if (him?.got) return; me.yaw -= x; me.pitch = Math.max(-1.45, Math.min(1.45, me.pitch - y)); }
+function look(x, y) { me.yaw -= x; me.pitch = Math.max(-1.45, Math.min(1.45, me.pitch - y)); }
 addEventListener('keydown', e => {
   if (!playing) return;
   if (e.code === 'Escape') return pause();
   if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
-  if (him?.got) return;
   if (term) return termKey(e.code);
   if (e.code === 'KeyE') { if (!e.repeat) use(); return; }
   const digit = /^(?:Digit|Numpad)(\d)$/.exec(e.code); // the keyboard works the elevator buttons too
@@ -414,7 +409,7 @@ function update(dt, now) {
     }
     swing = Math.min(1, swing + dt * 5);
   } else swing = Math.max(0, swing - dt * 5);
-  if (!seat) for (const p of others.values()) { // two people cannot quite stand in one place: you are eased apart
+  if (!seat) for (const p of [...others.values(), ...staff()]) { // two people cannot quite stand in one place: you are eased apart
     const dx = me.x - p.x, dz = me.z - p.z, d = Math.hypot(dx, dz), push = (.6 - d) * dt * 5; if (!p.at || push <= 0) continue;
     const x = me.x + (d ? dx / d : 1) * push, z = me.z + (d ? dz / d : 0) * push; if (!hits(x, me.z)) me.x = x; if (!hits(me.x, z)) me.z = z;
   }
@@ -422,13 +417,13 @@ function update(dt, now) {
 
   for (const c of chunks.values()) {
     for (const i of c.items) if (i.solid && i.a !== +i.open) { i.a = i.open ? Math.min(1, i.a + dt * 1.6) : Math.max(0, i.a - dt * 1.9); if (!i.a) thud(180, .18, .5); }
-    for (let q = 1; q < 12; q++) {
+    for (let q = 2; q < 12; q++) {
       const tired = q === c.flicker && !calm.matches && Math.sin(now * .0011) + Math.sin(now * .0037) > 1.5 ? .85 + .15 * Math.sin(now * .015) : 1; // one room per few chunks, gently
-      c.lv[q] += ((blackout > .1 || dark.has(c.key + ',' + q) ? .03 : tired) - c.lv[q]) * Math.min(1, dt * 18);
+      c.lv[q] += ((dark.has(c.key + ',' + q) ? .03 : tired) - c.lv[q]) * Math.min(1, dt * 18);
     }
   }
   if (ride) travel(dt);
-  haunt(dt, now);
+  patrol(dt, now);
   if (held) {
     const d = forward(), s = Math.sin(me.yaw), c = Math.cos(me.yaw); let reach = .6;
     while (reach > .2 && wallBetween(me.x + d[0] * (reach + .1), me.z + d[2] * (reach + .1))) reach -= .1;
@@ -447,17 +442,18 @@ function update(dt, now) {
     for (const c of chunks.values()) for (const i of c.items) if (i.t === 'phone' && !answered.has(i.key)) {
       const x = i.x + c.ox, z = i.z + c.oz, d = Math.hypot(x - me.x, z - me.z); if (d < near) { near = d; bell = { x, z }; }
     }
-    if (bell && !him) { ring(bell); nextRing = audio.currentTime + 3.2; }
+    if (bell) { ring(bell); nextRing = audio.currentTime + 3.2; }
   }
 
   aim = held || seat || term ? null : findAim();
   const hint = term ? '' : held ? 'E  put down    F  throw' : seat ? 'E  stand up' : aim ? 'E  ' + aim.text : '';
   if ($('hint').textContent !== hint) { $('hint').textContent = hint; $('dot').className = aim ? 'on' : ''; }
   if (now > sayUntil && $('say').textContent) $('say').textContent = '';
-  const hud = `Floor ${ride ? '...' : seedText}\n${chunkAt(me.x, me.z).dept}\nCalls answered: ${calls}\nDays levelled: ${days}${others.size || him ? '\nWith you: ' + [him, ...others.values()].filter(p => p).slice(0, 5).map(p => p.name).join(', ') + (others.size > 5 ? ` and ${others.size - 5} more` : '') : ''}`;
+  const hud = `Floor ${ride ? '...' : seedText}\n${chunkAt(me.x, me.z).dept}\nCalls answered: ${calls}\nDays levelled: ${days}${others.size ? '\nWith you: ' + [...others.values()].slice(0, 5).map(p => p.name).join(', ') + (others.size > 5 ? ` and ${others.size - 5} more` : '') : ''}`;
   if ($('hud').textContent !== hud) $('hud').textContent = hud;
 }
 const spin = (yaw, roll = 0) => { const c = Math.cos(yaw), s = Math.sin(yaw), a = Math.cos(roll), b = Math.sin(roll); return [c, 0, -s, s * b, a, c * b, s * a, -b, c * a]; };
+const staff = () => [...chunks.values()].flatMap(c => c.staff);
 function draw(now) {
   const dpr = Math.min(devicePixelRatio, 1.5) * scale, view = eye + (calm.matches ? 0 : Math.sin(walked / .8 * Math.PI * 2) * .022 * swing + (ride?.t ? Math.sin(now * .045) * .004 * Math.min(1, ride.t, Math.max(0, 4.6 - ride.t)) : 0));
   const things = [], w = innerWidth, h = innerHeight, edge = Math.atan(.58 * w / h), sy = Math.sin(me.yaw), cy = Math.cos(me.yaw), home = chunkAt(me.x, me.z);
@@ -487,13 +483,14 @@ function draw(now) {
     }
   }
   const people = [];
-  for (const p of him ? [...others.values(), him] : others.values()) {
+  for (const p of [...others.values(), ...staff()]) {
     const dx = p.x - me.x, dz = p.z - me.z, far = Math.hypot(dx, dz), c = chunkAt(p.x, p.z);
-    if (!p.at || !man.vao || far < .3 || far > 45 || -dx * sy - dz * cy < -1.5 || !c?.regs?.[c.cells[cellOf(c, p.x, p.z)]]) continue;
-    const light = p.got ? [1.5, 1.4, 1.3] : lightAt(p.x, p.z), [hx, hy, hz] = headOf(p);
-    things.push({ mesh: man, off: [dx, -view, dz], rot: spin(p.body).map((v, i) => v * p.size * (i > 2 && i < 6 ? 1 : p.slim || 1)), tint: light, regs: p.regs, bones: p.bones, dye: p.dye, cut: p.cut, far: far > SIZE });
+    if (!p.at || !man?.vao || far < .3 || far > 45 || -dx * sy - dz * cy < -1.5 || !c?.regs?.[c.cells[cellOf(c, p.x, p.z)]]) continue;
+    const light = lightAt(p.x, p.z), [hx, hy, hz] = headOf(p);
+    things.push({ mesh: man, off: [dx, -view, dz], rot: spin(p.body).map(v => v * p.size), tint: light, regs: p.regs, bones: p.bones, dye: p.dye, cut: p.cut, far: far > SIZE });
     if (p.thing) { const [x, y, z] = pointOn(p, p.hand); add('prop' + p.kind, x, y - .03, z, spin(p.body + .4), light); }
-    people.push({ far, head: [hx - me.x, hy - view, hz - me.z], feet: [dx, dz], tag: p.tag, tear: p.tear || 1 });
+    if (p.load) { const [x, y, z] = pointOn(p, p.hand); add('case', x, y, z, spin(p.body), light, far > SIZE); }
+    people.push({ far, head: [hx - me.x, hy - view, hz - me.z], feet: [dx, dz], tag: p.tag });
   }
   people.sort((a, b) => a.far - b.far);
   for (const p of props.values()) {
@@ -513,5 +510,5 @@ function frame(now) {
   draw(now); requestAnimationFrame(frame);
 }
 let first = ''; try { first = decodeURIComponent(location.hash.slice(1)).slice(0, 60); } catch { /* malformed link: use a random seed */ }
-enter(first || '1', [Math.random() - .5, Math.random() * .8 - .25, -.42]); // everyone arrives in the same elevator
+tailorMan(); enter(first || '1', [Math.random() - .5, Math.random() * .8 - .25, -.42]); // everyone arrives in the same elevator
 requestAnimationFrame(frame);

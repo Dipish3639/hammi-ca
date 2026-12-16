@@ -151,12 +151,12 @@ void main() { vec2 p = 1. / vec2(textureSize(a, 0)); vec3 c = vec3(0);
 in vec2 uv; uniform sampler2D a; out vec4 o;
 void main() { vec2 p = 1. / vec2(textureSize(a, 0)); vec3 c = vec3(0); for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) c += textureLod(a, uv + vec2(i, j) * p, 0.).rgb * float((2 - abs(i)) * (2 - abs(j))); o = vec4(c / 16., 1.); }`);
   const film = program(FULL, `
-in vec2 uv; uniform sampler2D a, ao, glow; uniform float t, beat; uniform vec2 res; uniform vec4 heads[6]; out vec4 o; // heads: middle on screen, radius, distance; radius 0: nobody
+in vec2 uv; uniform sampler2D a, ao, glow; uniform float t, beat; uniform vec2 res; uniform vec4 heads[8]; out vec4 o; // heads: middle on screen, radius, distance; radius 0: nobody
 float h(vec2 p) { vec3 q = fract(p.xyx * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main() {
   vec2 p = 1. / vec2(textureSize(ao, 0)), c = uv - .5; vec4 s = textureLod(a, uv, 0.); float k = 0.;
   for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) k += textureLod(ao, uv + (vec2(i, j) - 1.5) * p, 0.).r;
-  for (int i = 0; i < 6; i++) { // faces will not hold still: blurred, torn into strips, their colours apart
+  for (int i = 0; i < 8; i++) { // faces will not hold still: blurred, torn into strips, their colours apart
     vec4 f = heads[i]; if (f.z <= 0. || s.a < f.w - .3) continue; // something stands in front
     vec2 wide = vec2(res.y / res.x, 1.), e = (uv - f.xy) / wide / f.z; float in_ = smoothstep(1., .62, length(e * vec2(1.2, 1.))); if (in_ <= 0.) continue;
     float b = floor(beat * 11.) + float(i) * 17., burst = step(.6, h(vec2(floor(beat * 1.7), float(i)))), row = floor(e.y * (3. + 5. * h(vec2(b, 4.))) + h(vec2(b, 2.)) * 5.);
@@ -231,7 +231,7 @@ in vec2 uv; uniform sampler2D a; out vec4 o; void main() { o = texture(a, uv) * 
       for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
       return { tex, wide: image.width / image.height, free() { gl.deleteTexture(tex); } };
     },
-    // people: [{ head, feet, tag, tear }], nearest first (tear: how far the ruin of the face spreads, 1 is the face alone), relative to the camera. Their bodies are among the things, with bones and dye.
+    // people: [{ head, feet, tag? }], nearest first, relative to the camera. Their bodies are among the things, with bones and dye.
     // things: [{ mesh, off, rot?, tint?, lv?, regs?, far? }], positions relative to the camera's x and z; far ones are left out of the reflection
     draw({ things, people, yaw, pitch, eye, time, beat, width, height }) {
       resize(width, height);
@@ -239,9 +239,9 @@ in vec2 uv; uniform sampler2D a; out vec4 o; void main() { o = texture(a, uv) * 
       // projection x view rotation; the camera sits at the origin, so places far from the start stay sharp
       const vp = [F / aspect * cy, F * sy * sp, A * sy * cp, -sy * cp, 0, F * cp, -A * sp, sp, -F / aspect * sy, F * cy * sp, A * cy * cp, -cy * cp, 0, 0, B, 0];
       gl.enable(gl.DEPTH_TEST); gl.enable(gl.CULL_FACE); gl.disable(gl.BLEND);
-      const feet = new Float32Array(32), heads = new Float32Array(24);
+      const feet = new Float32Array(32), heads = new Float32Array(32);
       people.slice(0, 8).forEach((p, i) => feet.set([p.feet[0], p.feet[1], .7], i * 4));
-      people.slice(0, 6).forEach(({ head: [x, y, z], tear }, i) => { const [X, Y, , W] = [0, 1, 2, 3].map(r => vp[r] * x + vp[4 + r] * y + vp[8 + r] * z + vp[12 + r]); if (W > .1) heads.set([X / W / 2 + .5, Y / W / 2 + .5, .165 * tear * F / W / 2, Math.hypot(x, y, z)], i * 4); });
+      people.slice(0, 8).forEach(({ head: [x, y, z] }, i) => { const [X, Y, , W] = [0, 1, 2, 3].map(r => vp[r] * x + vp[4 + r] * y + vp[8 + r] * z + vp[12 + r]); if (W > .1) heads.set([X / W / 2 + .5, Y / W / 2 + .5, .165 * F / W / 2, Math.hypot(x, y, z)], i * 4); });
       for (const mir of [-1, 1]) {
         const to = mir < 0 ? T.mirror : T.main, u = world.u;
         gl.bindFramebuffer(gl.FRAMEBUFFER, to.fb); gl.viewport(0, 0, to.w, to.h); gl.frontFace(mir < 0 ? gl.CW : gl.CCW);
@@ -260,7 +260,7 @@ in vec2 uv; uniform sampler2D a; out vec4 o; void main() { o = texture(a, uv) * 
       }
       gl.frontFace(gl.CCW); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.disable(gl.CULL_FACE); gl.depthMask(false); gl.colorMask(true, true, true, false); // names; the last channel holds distance
       gl.useProgram(sign.p); gl.bindVertexArray(none); gl.uniformMatrix4fv(sign.u.vp, false, vp); gl.uniform2f(sign.u.side, cy, -sy); gl.uniform1i(sign.u.a, 0);
-      for (const { head: [x, y, z], tag } of [...people].reverse()) { const tall = Math.max(.13, Math.hypot(x, z) * .04); bind(0, tag.tex); gl.uniform3f(sign.u.at, x, y + .2, z); gl.uniform2f(sign.u.size, tall * tag.wide, tall); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
+      for (const { head: [x, y, z], tag } of people.filter(p => p.tag).reverse()) { const tall = Math.max(.13, Math.hypot(x, z) * .04); bind(0, tag.tex); gl.uniform3f(sign.u.at, x, y + .2, z); gl.uniform2f(sign.u.size, tall * tag.wide, tall); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
       gl.depthMask(true); gl.colorMask(true, true, true, true); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, T.main.fb); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, T.flat.fb); gl.blitFramebuffer(0, 0, T.w, T.h, 0, 0, T.w, T.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
       pass(contact, T.ao, { a: T.flat.tex }, u => gl.uniform2f(u.lens, tan * aspect, tan));

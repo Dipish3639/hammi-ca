@@ -235,6 +235,13 @@ function world(root) {
       m.box(-.002, .054, .03, .002, .083, .032, DARK, PAINT, 0); m.box(-.002, .052, .03, .022, .056, .032, RED, PAINT, 0);
       for (const x of [-.035, .035]) m.lathe(x, 0, 0, [[.006, 0], [.006, .012]], STEEL, METAL, 0, 8);
     }].forEach((fn, i) => { out['prop' + i] = make(fn); });
+    out.case = make(m => { // a briefcase, hanging from its handle
+      const HIDE = hex(0x4a2c1c), BRASS = hex(0xc39a4a);
+      m.rbox(-.048, -.4, -.215, .048, -.07, .215, .014, HIDE, PLASTIC, 0); m.box(-.0495, -.165, -.212, .0495, -.159, .212, DARK, PAINT, 0);
+      m.rbox(-.013, -.014, -.065, .013, .012, .065, .01, DARK, PLASTIC, 0);
+      for (const z of [-.06, .06]) m.box(-.007, -.08, z - .007, .007, 0, z + .007, BRASS, METAL, 0);
+      for (const z of [-.13, .13]) m.box(-.054, -.185, z - .02, .054, -.135, z + .02, BRASS, METAL, 0);
+    });
     return out;
   }
 

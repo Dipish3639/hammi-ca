@@ -130,12 +130,11 @@ function tailor(Gen) {
 const JOINTS = [[0, .96, 0, -1], [0, 1.08, 0, 0], [0, 1.54, .012, 1], [.19, 1.425, .006, 1], [.239, 1.15, 0, 3], [.272, .875, -.025, 4], [-.19, 1.425, .006, 1], [-.239, 1.15, 0, 6], [-.272, .875, -.025, 7],
   [.09, .92, 0, 0], [.095, .5, .002, 9], [.1, .085, .01, 10], [-.09, .92, 0, 0], [-.095, .5, .002, 12], [-.1, .085, .01, 13]];
 const HAND = [.262, .79, -.06]; // what his right hand closes on
-function bend(angles, out, long = 1) { // angles: [about x, y, z] for each joint; returns where his right hand ended up. out: 15 matrices. long: how much too long his arms are
+function bend(angles, out) { // angles: [about x, y, z] for each joint; returns where his right hand ended up. out: 15 matrices
   const M = [], put = (k, [x, y, z]) => { const m = M[k]; return [0, 1, 2].map(r => m[r] * x + m[3 + r] * y + m[6 + r] * z + m[9 + r]); }; let low = 9;
   JOINTS.forEach(([x, y, z, up], k) => {
     const [a, b, c] = angles[k] || [0, 0, 0], ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b), cc = Math.cos(c), sc = Math.sin(c);
-    const r = [cb * cc + sb * sa * sc, ca * sc, -sb * cc + cb * sa * sc, -cb * sc + sb * sa * cc, ca * cc, sb * sc + cb * sa * cc, sb * ca, -sa, cb * ca]; if (k === 3 || k === 6) for (const i of [3, 4, 5]) r[i] *= long;
-    const p = M[up], joint = p ? put(up, [x, y, z]) : [x, y, z];
+    const r = [cb * cc + sb * sa * sc, ca * sc, -sb * cc + cb * sa * sc, -cb * sc + sb * sa * cc, ca * cc, sb * sc + cb * sa * cc, sb * ca, -sa, cb * ca], p = M[up], joint = p ? put(up, [x, y, z]) : [x, y, z];
     const m = p ? [0, 3, 6].flatMap(i => [0, 1, 2].map(j => p[j] * r[i] + p[3 + j] * r[i + 1] + p[6 + j] * r[i + 2])) : r;
     M[k] = [...m, ...[0, 1, 2].map(j => joint[j] - m[j] * x - m[3 + j] * y - m[6 + j] * z)];
     if (k === 11 || k === 14) low = Math.min(low, joint[1] - y);
