@@ -46,6 +46,8 @@ function world(root) {
   const edgeKey = (x, z, d) => d < 2 ? (z * 32 + x + d) : 1024 + (z + d - 2) * 32 + x;
   const KINDS = 10, LIFT = 10; // ten kinds of room, and the elevator, which is a room one cell big
   const PHONES = 11, MEADOW = 12, UPSIDE = 13, PARTY = 14, RARE = [PHONES, MEADOW, UPSIDE, PARTY];
+  const SKY = 15, ENDLESS = 16, SHAFT = 17, SHRINK = 18, WATCH = 19, IMPOSSIBLE = [SKY, ENDLESS, SHAFT, SHRINK, WATCH]; // rooms that do not make sense; each has a single door
+  const HOLES = { [SKY]: 23, [ENDLESS]: 24, [SHAFT]: 25 }; // their surfaces are windows on a space worked out in render.js, under these material numbers, and are kept apart as region 12
   const RULES = ['float', 'dark', 'shift', 'small']; // about half the floors break one; floor 1, where everybody starts, does not
   const ruleOf = text => text === '1' ? '' : RULES[hash(seedFrom(text), 50) % 8] || '';
   function floorAfter(text) { // where the way out leads: the same for everyone, and never anywhere ordinary
@@ -101,6 +103,9 @@ function world(root) {
     return { cells, rooms, doors, hub: [hx, hz], openings: { w, e, n, s } };
   }
   const biggest = rooms => rooms.reduce((a, b) => b.kind !== LIFT && (!a || b.w * b.h > a.w * a.h) ? b : a, null);
+  function doorsOf(q, doors) { // [x, z, side] of each
+    const out = []; for (let z = q.z; z < q.z + q.h; z++) for (let x = q.x; x < q.x + q.w; x++) for (let d = 0; d < 4; d++) if (doors.has(edgeKey(x, z, d)) && (d === 0 ? x === q.x : d === 1 ? x === q.x + q.w - 1 : d === 2 ? z === q.z : z === q.z + q.h - 1)) out.push([x, z, d]); return out;
+  }
   // a place to stand something .5 m wide, .1 m off both walls of a room's corner
   const cornerOf = (q, i) => [i % 2 ? (q.x + q.w) * S - .35 : q.x * S + .35, i > 1 ? (q.z + q.h) * S - .35 : q.z * S + .35];
   let asked = null;
@@ -108,14 +113,14 @@ function world(root) {
     if (asked?.seed === seed) return asked;
     const r = rng(hash(seed, 40)), mix = list => { for (let i = list.length - 1; i; i--) { const j = Math.floor(r() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; } return list; };
     const around = []; for (let z = -2; z <= 2; z++) for (let x = -2; x <= 2; x++) if (x || z) around.push([x, z]);
-    const kinds = mix([...RARE]), cards = []; let exit = null;
+    const kinds = mix([...mix([...IMPOSSIBLE]).slice(0, 2), mix([...RARE])[0]]), cards = []; let exit = null;
     for (const [cx, cz] of mix(around)) {
-      const { cells, rooms } = plain(seed, cx, cz, 0), room = biggest(rooms);
+      const { cells, rooms, doors } = plain(seed, cx, cz, 0), room = biggest(rooms);
       if (!exit && Math.max(Math.abs(cx), Math.abs(cz)) === 2) {
         const walls = []; for (let z = 1; z < N - 1; z++) for (let x = 1; x < N - 1; x++) if (cells[z * N + x] === 1) DIRS.forEach(([dx, dz], d) => { if (!cells[(z + dz) * N + x + dx]) walls.push([x, z, d]); });
         if (walls.length) { const [x, z, d] = walls[Math.floor(r() * walls.length)]; exit = { cx, cz, at: [x, z, d], x: cx * SIZE + x * S + 1, z: cz * SIZE + z * S + 1, key: `${cx},${cz},9009` }; continue; }
       }
-      if (cards.length < 3 && room) { const n = cards.length, corner = Math.floor(r() * 4), [x, z] = cornerOf(room, corner); cards.push({ cx, cz, n, corner, kind: kinds[n], x: cx * SIZE + x, z: cz * SIZE + z, key: `${cx},${cz},${9000 + n}` }); }
+      if (cards.length < 3 && room) { const n = cards.length, side = doorsOf(room, doors)[0][2], far = Math.floor(r() * 2), corner = [far * 2 + 1, far * 2, 2 + far, far][side], [x, z] = cornerOf(room, corner); cards.push({ cx, cz, n, corner, kind: kinds[n], x: cx * SIZE + x, z: cz * SIZE + z, key: `${cx},${cz},${9000 + n}` }); }
       if (exit && cards.length === 3) break;
     }
     return asked = { seed, cards, exit };
@@ -123,7 +128,10 @@ function world(root) {
   function layout(seed, cx, cz, turn = 0) {
     const plan = plain(seed, cx, cz, turn), room = biggest(plan.rooms), { cards, exit } = quest(seed), here = p => p.cx === cx && p.cz === cz, card = cards.find(here);
     if (here(exit)) plan.exit = exit;
-    if (room && (card || hash(seed, 13, cx, cz, turn) % 6 === 0)) Object.assign(room, { kind: card ? card.kind : RARE[hash(seed, 14, cx, cz, turn) % 4], phone: -1, slats: false, card });
+    if (room && (card || hash(seed, 13, cx, cz, turn) % 4 === 0)) {
+      const odd = [...IMPOSSIBLE, ...RARE], mine = doorsOf(room, plan.doors); Object.assign(room, { kind: card ? card.kind : odd[hash(seed, 14, cx, cz, turn) % odd.length], phone: -1, slats: false, card, door: mine[0] });
+      if (IMPOSSIBLE.includes(room.kind)) for (const [x, z, d] of mine.slice(1)) plan.doors.delete(edgeKey(x, z, d));
+    }
     return plan;
   }
 
@@ -230,6 +238,10 @@ function world(root) {
       m.rbox(-.08, -.05, -.004, .08, .05, .004, .003, hex(parseInt(col, 16)), PLASTIC, 0);
       for (const s of [-1, 1]) { m.box(-.08, .02, s < 0 ? -.005 : .004, .08, .036, s < 0 ? -.004 : .005, DARK, PLASTIC, 0); m.box(-.06, -.032, s < 0 ? -.005 : .004, -.022, .006, s < 0 ? -.004 : .005, CREAM, PAPER, 0); }
     }); });
+    out.watcher = make(m => { // a chair, facing -z
+      m.lathe(0, 0, 0, [[.23, 0], [.23, .015], [.05, .04], [.022, .06], [.022, .4]], STEEL, METAL, 0, 14);
+      m.rbox(-.24, .4, -.24, .24, .49, .24, .04, hex(0x6d2a2a), FABRIC, 0); m.rbox(-.22, .6, .2, .22, 1.02, .27, .033, hex(0x6d2a2a), FABRIC, 0); m.box(-.02, .42, .235, .02, .65, .25, STEEL, METAL, 0);
+    });
     out.sign = make(m => { // the way out, hung square to its wall so it can be seen from along the hall
       const [u, v, w, h] = PANEL.out.map(c => c / 2048); m.box(-.03, 2.4, .12, .03, 2.64, 1.24, DARK, PLASTIC, 0);
       for (const s of [-1, 1]) m.decal(s * .032, 2.52, .68, [s, 0], 1.08, .21, WHITE, PRINT, 0, [u + .001, v + .001, u + w - .001, v + h - .001], 1.9);
@@ -291,7 +303,7 @@ function world(root) {
     const bins = [];
 
     // Which cells have a light slot. Corridors go by world position, so neighbouring chunks agree at the seam.
-    const DIM = [4, 5, 9, LIFT, MEADOW, UPSIDE]; // rooms lit by their own furniture
+    const DIM = [4, 5, 9, LIFT, MEADOW, UPSIDE, SKY, ENDLESS, SHAFT]; // rooms lit by their own furniture
     const slot = (x, z) => {
       const reg = at(x, z); if (!reg) return false;
       if (reg === 1) return hash(seed, 5, cx * N + x, cz * N + z) % 24 !== 0;
@@ -357,7 +369,7 @@ function world(root) {
     let cast = false; // only floors and walls receive furniture shadows
     function shade(x, y, z, nx, ny, nz, reg) {
       const px = x + nx * .02, pz = z + nz * .02, py = clamp(y + ny * .02, 0, H - .01), kind = reg > 1 ? rooms[reg - 2].kind : -1;
-      const base = kind === LIFT ? .3 : kind === MEADOW || kind === UPSIDE ? .5 : DIM.includes(kind) ? .07 : reg === 1 ? .36 : .3, bounce = ny < -.5 ? 1.5 : 1;
+      const base = kind === LIFT ? .3 : HOLES[kind] ? .8 : kind === MEADOW || kind === UPSIDE ? .5 : DIM.includes(kind) ? .07 : reg === 1 ? .36 : .3, bounce = ny < -.5 ? 1.5 : 1;
       const out = [base * bounce, base * bounce, base * bounce];
       if (reg > 1) for (let k = 0; k < 3; k++) out[k] *= tint[k]; // a little carpet colour in the shadows
       let cellX = Math.floor(px / S), cellZ = Math.floor(pz / S);
@@ -397,12 +409,12 @@ function world(root) {
         const ox = (x0 + x1 - nx * w - (nx - 1) * gx) / 2, oz = (z0 + z1 - nz * d - (nz - 1) * gz) / 2;
         for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) fn(ox + i * (w + gx), oz + j * (d + gz));
       };
-      const chair = (x, z, col) => { // faces north; x, z is the middle
-        block(x - .25, z - .25, x + .25, z + .25, .5, reg);
-        lathe(x, 0, z, [[.23, 0], [.23, .015], [.05, .04], [.022, .06], [.022, .4]], STEEL, METAL, reg, 14);
-        rbox(x - .24, .4, z - .24, x + .24, .49, z + .24, .04, col, FABRIC, reg); rbox(x - .22, .6, z + .2, x + .22, .95, z + .27, .033, col, FABRIC, reg);
-        box(x - .02, .42, z + .235, x + .02, .65, z + .25, STEEL, METAL, reg);
-        item('chair', x, .5, z);
+      const chair = (x, z, col, k = 1) => { // faces north; x, z is the middle; k times the proper size
+        block(x - .25 * k, z - .25 * k, x + .25 * k, z + .25 * k, .5 * k, reg);
+        lathe(x, 0, z, [[.23, 0], [.23, .015], [.05, .04], [.022, .06], [.022, .4]].map(p => p.map(v => v * k)), STEEL, METAL, reg, 14);
+        rbox(x - .24 * k, .4 * k, z - .24 * k, x + .24 * k, .49 * k, z + .24 * k, .04 * k, col, FABRIC, reg); rbox(x - .22 * k, .6 * k, z + .2 * k, x + .22 * k, .95 * k, z + .27 * k, .033 * k, col, FABRIC, reg);
+        box(x - .02 * k, .42 * k, z + .235 * k, x + .02 * k, .65 * k, z + .25 * k, STEEL, METAL, reg);
+        if (k === 1) item('chair', x, .5, z);
       };
       const plant = (x, y, z, size) => {
         const n = 7 + Math.floor(r() * 5), g = r(), col = [52 + g * 40, 96 + g * 34, 62 + g * 16], a0 = r() * 6;
@@ -542,13 +554,19 @@ function world(root) {
             lathe(x, y, z, [[0, 0], [.02, .01], [.1, .12], [.145, .23], [.13, .31], [.07, .365], [0, .38]], [RED, hex(0x2c6fb5), hex(0xe0ab2a), hex(0x4f9a6a), WHITE][i % 5], PLASTIC, reg, 16); box(x - .002, y - .7 - r() * .4, z - .002, x + .002, y, z + .002, WHITE, PAINT, reg);
           }
         },
+        () => {}, () => {}, () => {}, // sky, endless, shaft: nothing at all
+        () => { // chairs that grow as you go in (and you shrink: see game.js)
+          const d = room.door[2], deep = d < 2 ? x1 - x0 : z1 - z0, wide = d < 2 ? z1 - z0 : x1 - x0;
+          for (let s = .5, n = 0; s < deep - .6; n++) { const k = 1.01 + 1.55 * s / deep, a = (n % 2 ? 1 : -1) * wide / 4, p = d % 2 ? -s : s; d < 2 ? chair((d ? x1 : x0) + p, mz + a, dept.trim, k) : chair(mx + a, (d === 3 ? z1 : z0) + p, dept.trim, k); s += .6 * k + .4; }
+        },
+        () => { let n = 0; spread(.5, .5, 1.2, 1.2, (x, z) => { if (n++ < 16) { block(x, z, x + .5, z + .5, .9, reg); item('watcher', x + .25, .5, z + .25); } }); },
       ];
       fill[room.kind]();
       if (room.kind === LIFT) return;
 
       const corner = i => cornerOf(room, i);
       if (room.card) { const { n, key, corner: i } = room.card, [x, z] = corner(i); stand(x, z); lamp(x, 2.3, z, [1.2, 1.1, .9], reg); item('card', x, 1, z, { n, key }); }
-      if (RARE.includes(room.kind)) return;
+      if (room.kind >= PHONES) return;
       if (room.phone >= 0) {
         const [x, z] = corner(room.phone);
         stand(x, z);
@@ -573,7 +591,10 @@ function world(root) {
       const reg = at(x, z); if (!reg) continue;
       const X = x * S, Z = z * S, hall = reg === 1, room = rooms[reg - 2], hard = hall || [3, 6, 8, LIFT].includes(room.kind);
       const sky = room?.kind === MEADOW, over = room?.kind === UPSIDE;
-      if (over) { face(4, X, 0, Z, X + S, 0, Z + S, WHITE, CEILING, reg); if ((x + z) % 2) face(4, X + .6, 0, Z + .6, X + 1.4, .004, Z + 1.4, hex(0xf4fbff), GLOW, reg, 2, [1.6, 1.6, 1.6]); }
+      // What a window needs to know, sent in place of its light: the room's sides, and where its door is (or the time of day)
+      const hole = HOLES[room?.kind], about = hole && [(room.x * 32 + room.x + room.w) / 256, (room.z * 32 + room.z + room.h) / 256, (room.kind === SKY ? hash(seed, 15, cx, cz) % 3 : room.door[2] * 16 + room.door[room.door[2] < 2 ? 1 : 0]) / 256];
+      if (hole) { face(4, X, 0, Z, X + S, 0, Z + S, dept.trim, hole, 12, 2, about); face(5, X, H, Z, X + S, H, Z + S, dept.trim, hole, 12, 2, about); }
+      else if (over) { face(4, X, 0, Z, X + S, 0, Z + S, WHITE, CEILING, reg); if ((x + z) % 2) face(4, X + .6, 0, Z + .6, X + 1.4, .004, Z + 1.4, hex(0xf4fbff), GLOW, reg, 2, [1.6, 1.6, 1.6]); }
       else face(4, X, 0, Z, X + S, 0, Z + S, sky ? hex(0x5d9440) : hard ? hex(0xd6d2c8) : dept.carpet, hard ? TERRAZZO : CARPET, reg, shadows[reg] ? .25 : .5);
 
       // Ceiling in 3 x 3 pieces; lit cells have a recessed slot that runs on into lit neighbours
@@ -582,7 +603,7 @@ function world(root) {
       if (sky) face(5, X, H, Z, X + S, H, Z + S, hex(0x8cc4ee), GLOW, reg, 2, [1.3, 1.3, 1.3]);
       if (over) face(5, X, H, Z, X + S, H, Z + S, dept.carpet, CARPET, reg);
       const open = [[0, arm(2), 0], [arm(0), on, arm(1)], [0, arm(3), 0]]; // [row z][column x]
-      if (!sky && !over) for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
+      if (!sky && !over && !hole) for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) {
         const c = [X + cut[i], Z + cut[j], X + cut[i + 1], Z + cut[j + 1]];
         if (!open[j][i]) { face(5, c[0], H, c[1], c[2], H, c[3], WHITE, CEILING, reg); continue; }
         face(5, c[0], H + .07, c[1], c[2], H + .07, c[3], hall || room.cool ? hex(0xf4fbff) : hex(0xfff3dc), GLOW, reg, 2, [2.6, 2.6, 2.6]);
@@ -604,9 +625,11 @@ function world(root) {
         };
         const spot = (p, t) => d < 2 ? [PX + n[0] * t, Z + p] : [X + p, PZ + n[1] * t]; // a place on this wall, t out from it
         const slats = !hall && room.slats && (room.kind === LIFT || d === (room.w > room.h ? 2 : 0));
+        const open = hole && !(room.kind === ENDLESS && d === room.door[2]); // the endless hall does have one end
+        const wall = (p, q, y) => open ? face(d, ...(d < 2 ? [PX, y, Z + p, PX, H, Z + q] : [X + p, y, PZ, X + q, H, PZ]), dept.trim, hole, 12, 2, about) : strip(p, q, y, H, 0, WHITE);
         const panel = (p, q) => {
-          strip(p, q, 0, .07, 0, SHADOW);
-          if (hall) { strip(p, q, .07, 1, 0, WHITE); strip(p, q, 1, 1.06, 0, dept.trim); strip(p, q, 1.06, H, 0, WHITE); }
+          if (open) wall(p, q, 0); else strip(p, q, 0, .07, 0, SHADOW);
+          if (open); else if (hall) { strip(p, q, .07, 1, 0, WHITE); strip(p, q, 1, 1.06, 0, dept.trim); strip(p, q, 1.06, H, 0, WHITE); }
           else strip(p, q, .07, H, 0, slats ? OAK : sky ? hex(0xa9d4ee) : WHITE, slats ? SLATS : PAINT);
           const w = .05; // half wall thickness, for walking and throwing only
           solids.push(d < 2 ? { x0: PX - w, x1: PX + w, z0: Z + p, z1: Z + q, y1: H, wall: 1 } : { x0: X + p, x1: X + q, z0: PZ - w, z1: PZ + w, y1: H, wall: 1 });
@@ -616,7 +639,7 @@ function world(root) {
 
         const edge = edgeKey(x, z, d);
         if (doors.has(edge)) {
-          panel(0, .45); panel(1.55, 2); strip(.45, 1.55, 2.2, H, 0, WHITE); frame();
+          panel(0, .45); panel(1.55, 2); wall(.45, 1.55, 2.2); frame();
           const show = (p, y, t, w, h, bright) => { const [a, b] = spot(p, t), [u, v, s, q] = PANEL.show.map(c => c / 2048); decal(a, y, b, n, w, h, WHITE, PRINT, reg, [u + .004, v + .004, u + s - .004, v + q - .004], bright); };
           if (edge === liftDoor) {
             if (hall) { strip(.76, 1.24, 2.34, 2.52, .03, DARK, PLASTIC); show(1, 2.43, .032, .42, .138, 2.4); strip(1.74, 1.86, 1.05, 1.25, .012, STEEL, METAL); strip(1.77, 1.83, 1.12, 1.18, .02, hex(0xffb057), PLASTIC); return; }
@@ -647,6 +670,7 @@ function world(root) {
             hx, hz, u: d < 2 ? [0, along] : [along, 0], v: n, reg, open: startsOpen(edge), model: 'door' + dept.name,
             solid: d < 2 ? { x0: PX - w, x1: PX + w, z0: mz - .55, z1: mz + .55, y1: 2.2, wall: 1 } : { x0: mx - .55, x1: mx + .55, z0: PZ - w, z1: PZ + w, y1: 2.2, wall: 1 },
           });
+          if (hole) return; // no lights to switch
           const s = first ? .22 : 1.78, [sx, sz] = spot(s, .01);
           strip(s - .04, s + .04, 1.14, 1.26, .008, WHITE, PLASTIC); strip(s - .015, s + .015, 1.18, 1.22, .016, CREAM, PLASTIC);
           item('switch', sx, 1.2, sz, { reg, v: n });
@@ -663,7 +687,7 @@ function world(root) {
           frame(); strip(.45, 1.55, .01, 2.2, .02, dept.trim, PLASTIC); strip(.55, 1.45, .06, .24, .026, STEEL, METAL);
           strip(1.4, 1.47, .93, 1.13, .026, STEEL, METAL); strip(1.32, 1.46, 1.02, 1.045, .06, STEEL, METAL); plate();
           const [lx, lz] = spot(1, .02); item('locked', lx, 1.1, lz);
-        } else if (q > (hall ? .93 : .88) && !slats) { // a poster
+        } else if (q > (hall ? .93 : .88) && !slats && !hole) { // a poster
           const k = Math.floor(r() * 8), [px, pz] = spot(1, .035);
           strip(.63, 1.37, 1.12, 2.1, .03, OAK, WOOD);
           decal(px, 1.61, pz, n, .69, .92, WHITE, PRINT, reg, [k % 4 / 4, Math.floor(k / 4) / 3, (k % 4 + 1) / 4, (Math.floor(k / 4) + 1) / 3], shade(px, 1.6, pz, n[0], 0, n[1], reg)[1]);
@@ -678,7 +702,7 @@ function world(root) {
     return { cells, rooms, dept: dept.name, ...M.pack(), solids, items, props, bins, glow };
   }
 
-  const api = { N, S, H, SIZE, PROPS, LIFT, UPSIDE, PANEL, quest, ruleOf, floorAfter, hash, seedFrom, rng, opening, layout, mesher, models, build };
+  const api = { N, S, H, SIZE, PROPS, LIFT, UPSIDE, SKY, ENDLESS, SHAFT, SHRINK, WATCH, IMPOSSIBLE, PANEL, quest, ruleOf, floorAfter, hash, seedFrom, rng, opening, layout, mesher, models, build };
   if (typeof module !== 'undefined') module.exports = api; else root.Gen = api;
 }
 world(globalThis);

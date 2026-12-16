@@ -16,29 +16,34 @@ function makeRenderer(canvas) {
     return { p, u };
   }
 
-  const world = program(`
+  const CORNERS = `
 layout(location=0) in vec3 p; layout(location=1) in vec4 nr; layout(location=2) in vec4 cm; layout(location=3) in vec3 li;
-uniform mat4 vp, bones[15]; uniform mat3 rot; uniform vec3 off, tint, dye[6]; uniform float eye, mir, dyn, man, lv[12];
-out vec3 P, L, N, B, C, G; out float Y; flat out int m;
+uniform mat4 vp, bones[15]; uniform mat3 rot; uniform vec3 off, tint, dye[6]; uniform float eye, mir, dyn, man, lv[13];
+out vec3 P, L, N, B, C, G; out float Y, On; flat out int m;
 void main() {
   vec3 q = p, k = nr.xyz;
   if (man > 0.) { mat4 b = bones[int(li.x * 32. + .5)] * (1. - li.z * 4.) + bones[int(li.y * 32. + .5)] * li.z * 4.; q = (b * vec4(p, 1.)).xyz; k = mat3(b) * k; } // people: light holds the two joints to follow
   L = p; B = nr.xyz; P = rot * q + off; N = normalize(rot * k); Y = P.y + eye; C = pow(cm.rgb, vec3(2.2)); m = int(cm.a * 255. + .5);
   float on = lv[int(nr.w * 127. + .5)];
-  G = li * 4.; if (man > 0.) { G = vec3(1. + .24 * dot(N, vec3(.8, 0., .6))); C *= dye[m == 22 ? 0 : m - 16]; }
-  if (m == 13) G.z *= 1.; else if (m == 14) G.z *= on; else G *= on;
+  On = on; G = li * 4.; if (man > 0.) { G = vec3(1. + .24 * dot(N, vec3(.8, 0., .6))); C *= dye[m == 22 ? 0 : m - 16]; }
+  if (m == 13) G.z *= 1.; else if (m == 14) G.z *= on; else if (m < 23) G *= on; // 23 and up: not light but facts about the room
   if (dyn > 0. && m != 5) G *= tint * (.78 + .3 * N.y);
   if (mir < 0.) { P.y = -P.y - 2. * eye; N.y = -N.y; }
   gl_Position = vp * vec4(P, 1.);
-}`, `
-in vec3 P, L, N, B, C, G; in float Y; flat in int m;
-uniform vec4 feet[8]; uniform vec2 cut; // where people stand (x, z, strength); pinstripe and tie stripe
-uniform float t, mir, eye; uniform vec2 res; uniform sampler2D refl, prints; uniform vec3 beam, mist; // beam: which way the torch points (0: none); mist: what far away fades to
-out vec4 o;
+}`;
+  const NOISE = `
+uniform vec3 beam, mist; // beam: which way the torch points (0: none); mist: what far away fades to
 float h1(vec2 p) { vec3 q = fract(p.xyx * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float ns(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + 1.), f.x), f.y); }
 float fbm(vec2 p) { return ns(p) * .55 + ns(p * 2.1 + 7.) * .3 + ns(p * 4.3 + 3.) * .15; }
-vec3 bump(vec3 n, float h, float k) { // tilt the normal by a height map, using screen derivatives
+float lampAt(vec3 e, vec3 k, float q) { return dot(beam, beam) > 0. ? smoothstep(.8, .97, dot(e, beam)) * max(.12, -dot(e, k)) * 2.6 / (1. + q * q * .07) : 0.; } // the torch
+`;
+  const world = program(CORNERS, `
+in vec3 P, L, N, B, C, G; in float Y, On; flat in int m;
+uniform vec4 feet[8]; uniform vec2 cut; // where people stand (x, z, strength); pinstripe and tie stripe
+uniform float t, mir, eye; uniform vec2 res; uniform sampler2D refl, prints;
+out vec4 o;
+${NOISE}vec3 bump(vec3 n, float h, float k) { // tilt the normal by a height map, using screen derivatives
   vec3 a = dFdx(P), b = dFdy(P), r1 = cross(b, n), r2 = cross(n, a); float d = dot(a, r1);
   return normalize(abs(d) * n - k * sign(d) * (dFdx(h) * r1 + dFdy(h) * r2) + n * 1e-9);
 }
@@ -48,6 +53,10 @@ vec3 around(vec3 r) { // what a shiny thing sees: rows of ceiling light, pale wa
   float strip = smoothstep(.62, .3, abs(mod(z, 4.) - 1.)) * smoothstep(.05, .35, r.y);
   return mix(vec3(.16), vec3(.55), smoothstep(-.35, .25, r.y)) + vec3(2.6) * strip;
 }
+
+
+
+
 void main() {
   if (mir < 0. && Y < .025 && N.y < -.5) discard; // the mirror itself
   float d = length(P), near = exp(-d * .22); vec3 v = P / d, n = normalize(N), g = G, alb = C, add = vec3(0);
@@ -96,8 +105,7 @@ void main() {
   if (Y < .03 && m < 16 && n0.y > .5) for (int i = 0; i < 8; i++) g *= 1. - feet[i].z * smoothstep(.42, .04, length(P.xz - feet[i].xy)); // shadow under people
   // surface relief reads as slightly more or less light
   g *= clamp(1. + (dot(n, up) - dot(n0, up)) * 1.6, .4, 1.7);
-  float torch = 0.;
-  if (dot(beam, beam) > 0.) { vec3 w = vec3(P.x, Y - eye, P.z), e = normalize(w); torch = smoothstep(.8, .97, dot(e, beam)) * max(.12, -dot(e, vec3(n.x, n.y * mir, n.z))) * 2.6 / (1. + dot(w, w) * .07); g += torch * vec3(1., .94, .8); }
+  float torch = lampAt(normalize(vec3(P.x, Y - eye, P.z)), vec3(n.x, n.y * mir, n.z), d); g += torch * vec3(1., .94, .8);
   vec3 col = alb * g;
   float fres = pow(1. - clamp(-dot(n, v), 0., 1.), 5.), room = dot(g, vec3(.33));
   if (gloss > 0.) col += around(reflect(v, n)) * min(room, 1.3) * (m == 7 ? C * 1.1 : vec3(1)) * (f0 + (1. - f0) * fres) * gloss * .8;
@@ -130,6 +138,69 @@ void main() {
 
   col = mix(col, mist, 1. - exp(-pow(d / 50., 3.)));
   o = vec4(min(col, vec3(9)), d);
+}`);
+
+  // A program of its own: added to the one above, it was more than some drivers would compile.
+  // If a driver gives up all the same, those rooms are painted plainly the next time this tab loads the page.
+  let plain = false; try { plain = !!sessionStorage.plainRooms; } catch { /* storage is off */ }
+  canvas.addEventListener('webglcontextlost', () => { try { sessionStorage.plainRooms = 1; } catch { /* as above */ } });
+  const hole = program(CORNERS, plain ? `
+in vec3 P, C; in float On; out vec4 o; void main() { o = vec4(mix(vec3(.5), C, .4) * On, length(P)); }` : `
+in vec3 P, L, N, B, C, G; in float Y, On; flat in int m;
+uniform float t, mir; uniform vec2 drift; // drift: how far the space has slid past, while you thought you were walking
+out vec4 o;
+${NOISE}float band(float x, float a, float b, float w) { return clamp((x - a) / w + .5, 0., 1.) - clamp((x - b) / w + .5, 0., 1.); } // 1 between a and b; w: how wide a pixel is there
+float puff(vec2 q) { return fbm(q) * .5 + fbm(q * 2.7 + 11.) * .32 + fbm(q * 7.3 + 5.) * .18; }
+vec3 sky(vec3 ro, vec3 r, int hour) { // 0 day, 1 dusk, 2 night; clouds overhead, and a floor of them far below
+  bool day = hour == 0, dusk = hour == 1; float a = abs(r.y);
+  vec3 high = day ? vec3(.09, .27, .72) : dusk ? vec3(.1, .13, .36) : vec3(.005, .009, .028), low = day ? vec3(.52, .72, .95) : dusk ? vec3(1.15, .5, .24) : vec3(.03, .045, .095);
+  vec3 s = normalize(dusk ? vec3(-.7, .1, -.7) : vec3(.5, .62, .4)), c = mix(low, high, pow(a, dusk ? .4 : .55)); float g = max(dot(r, s), 0.);
+  c += (day ? vec3(1., .9, .7) : dusk ? vec3(1., .5, .2) : vec3(.5, .6, .8)) * (smoothstep(.9988, .9993, g) * (hour == 2 ? 2. : 8.) + pow(g, 60.) * .35 + pow(g, 6.) * (hour == 2 ? .02 : .16));
+  if (hour == 2) { vec3 q = r * 70., id = floor(q); float k = h1(id.xy + id.z * 17.3); c += vec3(1.1, 1.15, 1.3) * step(.972, k) * smoothstep(.32, .05, length(fract(q) - .5)) * (.4 + 40. * (k - .972)); }
+  if (a > .012) {
+    vec2 q = (ro.xz + r.xz * ((r.y > 0. ? 55. : -24.) - ro.y) / r.y) * .02 + t * vec2(.006, .002); float f = puff(q), lit = clamp(.72 + (f - puff(q + s.xz * .07)) * 3.2, .35, 1.25);
+    float cover = r.y > 0. ? smoothstep(.5, .72, f) : smoothstep(.36, .56, f); c = mix(c, (day ? vec3(1.02, 1.04, 1.08) : dusk ? vec3(1.05, .58, .46) : vec3(.06, .075, .125)) * lit, cover * smoothstep(.012, .16, a));
+  }
+  return c;
+}
+// Both of these start from the room's own surface l and go on through it. They give the colour, the light on it, what shines by itself, the way it faces, and the distance gone.
+float endless(vec3 l, vec3 r, vec4 box, int side, float d, out vec3 alb, out vec3 g, out vec3 shine, out vec3 n) { // a hall with one end
+  bool ax = side < 2; float a0 = ax ? box.z : box.x, a1 = ax ? box.w : box.y, a = ax ? l.z : l.x, ra = ax ? r.z : r.x, way = side == 0 || side == 2 ? 1. : -1., from = side == 0 ? box.x : side == 1 ? box.y : side == 2 ? box.z : box.w;
+  float ts = abs(ra) < 1e-5 ? 1e4 : ((ra > 0. ? a1 : a0) - a) / ra, tv = abs(r.y) < 1e-5 ? 1e4 : ((r.y > 0. ? 2.8 : 0.) - l.y) / r.y, tt = clamp(min(ts, tv), 0., 400.);
+  vec3 h = l + r * tt; float s = ((ax ? h.x + drift.x : h.z + drift.y) - from) * way, b = ax ? h.z : h.x, c = floor(s / 4.), f = s - c * 4., e = min(b - a0, a1 - b); shine = vec3(0);
+  float on = step(.12, h1(vec2(c, 3.))), lamp = .42 + .5 * on * exp(-(f - 2.) * (f - 2.) * .55) + .1; float back = ra > 0. ? -1. : 1.; n = vec3(0.); if (tv < ts) n.y = r.y > 0. ? -1. : 1.; else if (ax) n.z = back; else n.x = back; // sign() and nested choices here are more than Direct3D will compile
+  float px = (d + tt) * .0013 / max(.04, abs(dot(n, r)));
+  if (tv < ts && r.y < 0.) { float k = mod(floor(s) + floor(b), 2.); alb = mix(vec3(.62, .58, .5), C * .7, mix(k, .5, smoothstep(.3, 1., px))); lamp *= .7 + .3 * smoothstep(0., .6, e); }
+  else if (tv < ts) { alb = vec3(.8) * (1. - .22 * max(band(fract(s), -.01, .01, px), band(fract(b), -.01, .01, px))); shine = vec3(2.3, 2.45, 2.5) * on * band(f, 1.1, 2.9, px) * band(b, (a0 + a1) * .5 - .18, (a0 + a1) * .5 + .18, px); lamp *= .9; }
+  else {
+    float door = band(f, .95, 2.05, px) * band(h.y, 0., 2.2, px), frame = band(f, .88, 2.12, px) * band(h.y, 0., 2.27, px) - door, ajar = step(.88, h1(vec2(c, b > a0 + .5 ? 1. : 0.)));
+    alb = mix(vec3(.82), C, band(h.y, 1., 1.06, px)); alb = mix(alb, vec3(.06), band(h.y, 0., .07, px)); alb = mix(alb, vec3(.35), frame); alb = mix(alb, ajar > 0. ? vec3(.004) : C * (1. - .5 * band(f, 1.85, 1.92, px) * band(h.y, .95, 1.12, px)), door);
+    lamp *= .72 + .28 * smoothstep(0., .5, min(h.y, 2.8 - h.y));
+  }
+  g = vec3(.97, 1., 1.02) * lamp; return tt;
+}
+float shaft(vec3 l, vec3 r, vec4 box, int side, float cell, float d, out vec3 alb, out vec3 g, out vec3 shine, out vec3 n) { // the same room, above and below itself
+  float tx = abs(r.x) < 1e-5 ? 1e4 : ((r.x > 0. ? box.y : box.x) - l.x) / r.x, tz = abs(r.z) < 1e-5 ? 1e4 : ((r.z > 0. ? box.w : box.z) - l.z) / r.z, tt = clamp(min(tx, tz), 0., 900.);
+  vec3 h = l + r * tt; float lev = floor(h.y / 3.2), y = h.y - lev * 3.2, u = tx < tz ? h.z : h.x, c = floor(u * .5), f = u - c * 2.; int w = tx < tz ? (r.x > 0. ? 1 : 0) : (r.z > 0. ? 3 : 2);
+  n = vec3(0.); if (tx < tz) n.x = r.x > 0. ? -1. : 1.; else n.z = r.z > 0. ? -1. : 1.; float px = (d + tt) * .0013 / max(.04, abs(dot(n, r)));
+  bool here = w == side && abs(c - cell) < .5; float any = lev != 0. && (here || h1(vec2(c + float(w) * 7., lev * 1.7)) > .66) ? 1. : 0., lit = step(.62, h1(vec2(lev * 3.1 + float(w), c)));
+  float door = any * band(f, .45, 1.55, px) * band(y, 0., 2.2, px), frame = any * band(f, .38, 1.62, px) * band(y, 0., 2.27, px) - door, slab = band(y, 2.8, 3.2, px);
+  alb = mix(vec3(.8), C, band(y, 1., 1.06, px)); alb = mix(alb, vec3(.3), max(frame, slab)); alb = mix(alb, C, door); shine = vec3(1.9, 1.25, .62) * door * lit + vec3(1.5, 1.55, 1.6) * On * band(y, 2.95, 3.03, px);
+  g = vec3(.4 + .35 * smoothstep(0., 2.8, y)) * (.75 + .25 * smoothstep(0., .4, min(f, 2. - f) + 1.)); return tt;
+}
+void main() {
+  if (mir < 0. && Y < .025 && N.y < -.5) discard;
+  float d = length(P), gone; vec3 r = vec3(P.x, P.y * mir, P.z) / d, alb, g, shine, k, c; // r: seen from under the floor in the reflection
+  if (m == 23) { o = vec4(min(sky(L - r * d + vec3(drift.x, 0, drift.y), r, int(G.z * 256. + .5)), 9.), 120.); return; }
+  ivec3 q = ivec3(G * 256. + .5); vec4 box = vec4(q.x >> 5, q.x & 31, q.y >> 5, q.y & 31) * 2.;
+  if (m == 24) gone = endless(L, r, box, q.z >> 4, d, alb, g, shine, k); else gone = shaft(L, r, box, q.z >> 4, float(q.z & 15), d, alb, g, shine, k);
+  d += gone; c = alb * (g * On + lampAt(r, k, d) * vec3(1., .94, .8)) + shine * (m == 24 ? On : 1.);
+  if (m == 24) c = mix(c, mist, 1. - exp(-pow(d / 50., 3.)));
+  else { // the shaft fades into the dark below and the light above, and has a glass floor
+    c = mix(c, r.y < 0. ? vec3(.006, .01, .022) : vec3(.62, .68, .74) * On, 1. - exp(-pow(gone / 34., 1.5)));
+    if (Y < .02 && k.y == 0. && N.y * mir > .5) { float w = (d - gone) * .0013 / max(.04, -r.y); vec2 e = abs(fract(L.xz * .5 - .5) - .5) * 2.; c = mix(c, vec3(.55, .62, .66) * max(On, .1), .25 * max(band(e.x, -.012, .012, w), band(e.y, -.012, .012, w)) + .5 * pow(1. - abs(r.y), 5.)); }
+  }
+  o = vec4(min(c, vec3(9)), d);
 }`);
 
   const FULL = `out vec2 uv; void main() { uv = vec2(gl_VertexID << 1 & 2, gl_VertexID & 2); gl_Position = vec4(uv * 2. - 1., 0., 1.); }`;
@@ -216,7 +287,7 @@ in vec2 uv; uniform sampler2D a; out vec4 o; void main() { o = texture(a, uv) * 
     if (set) set(prog.u); gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
-  const SAME = [1, 0, 0, 0, 1, 0, 0, 0, 1], FULL_ON = new Float32Array(12).fill(1);
+  const SAME = [1, 0, 0, 0, 1, 0, 0, 0, 1], FULL_ON = new Float32Array(13).fill(1), STILL = [0, 0], HOLE = 12; // the part of a chunk drawn by the program for holes
   return {
     mesh({ buf, index, ranges }) {
       const vao = gl.createVertexArray(), b = [gl.createBuffer(), gl.createBuffer()]; gl.bindVertexArray(vao);
@@ -245,18 +316,21 @@ in vec2 uv; uniform sampler2D a; out vec4 o; void main() { o = texture(a, uv) * 
       people.slice(0, 8).forEach((p, i) => feet.set([p.feet[0], p.feet[1], .7], i * 4));
       people.slice(0, 6).forEach(({ head: [x, y, z], size }, i) => { const [X, Y, , W] = [0, 1, 2, 3].map(r => vp[r] * x + vp[4 + r] * y + vp[8 + r] * z + vp[12 + r]); if (W > .1) heads.set([X / W / 2 + .5, Y / W / 2 + .5, .165 * Math.min(1, size) * F / W / 2, Math.hypot(x, y, z)], i * 4); });
       for (const mir of [-1, 1]) {
-        const to = mir < 0 ? T.mirror : T.main, u = world.u;
+        const to = mir < 0 ? T.mirror : T.main;
         gl.bindFramebuffer(gl.FRAMEBUFFER, to.fb); gl.viewport(0, 0, to.w, to.h); gl.frontFace(mir < 0 ? gl.CW : gl.CCW);
         if (mir < 0) gl.clearColor(0, 0, 0, 120); else gl.clearColor(...mist, 120); // past a wall's foot the mirror sees nothing: keep that dark, or it bleeds out as a bright seam
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-        gl.useProgram(world.p); bind(0, mir < 0 ? blank : T.mirror.tex); bind(1, prints); gl.uniform1i(u.refl, 0); gl.uniform1i(u.prints, 1);
-        gl.uniformMatrix4fv(u.vp, false, vp); gl.uniform1f(u.eye, eye); gl.uniform3fv(u.mist, mist); gl.uniform3fv(u.beam, torch ? [-sy * cp, sp, -cy * cp] : [0, 0, 0]); gl.uniform1f(u.mir, mir); gl.uniform1f(u.t, time); gl.uniform2f(u.res, to.w, to.h); gl.uniform4fv(u.feet, feet);
-        for (const o of things) {
-          if (mir < 0 && o.far) continue;
-          gl.uniform3fv(u.off, o.off); gl.uniformMatrix3fv(u.rot, false, o.rot || SAME); gl.uniform1f(u.dyn, o.tint ? 1 : 0); gl.uniform3fv(u.tint, o.tint || [1, 1, 1]); gl.uniform1fv(u.lv, o.lv || FULL_ON);
-          gl.uniform1f(u.man, o.bones ? 1 : 0); if (o.bones) { gl.uniformMatrix4fv(u.bones, false, o.bones); gl.uniform3fv(u.dye, o.dye); gl.uniform2fv(u.cut, o.cut); }
-          gl.bindVertexArray(o.mesh.vao);
-          o.mesh.ranges.forEach((r, reg) => { if (r && (!o.regs || o.regs[reg])) gl.drawElements(gl.TRIANGLES, r[1], gl.UNSIGNED_INT, r[0] * 4); });
+        bind(0, mir < 0 ? blank : T.mirror.tex); bind(1, prints);
+        for (const { p, u } of [world, hole]) {
+          gl.useProgram(p); gl.uniform1i(u.refl, 0); gl.uniform1i(u.prints, 1);
+          gl.uniformMatrix4fv(u.vp, false, vp); gl.uniform1f(u.eye, eye); gl.uniform3fv(u.mist, mist); gl.uniform3fv(u.beam, torch ? [-sy * cp, sp, -cy * cp] : [0, 0, 0]); gl.uniform1f(u.mir, mir); gl.uniform1f(u.t, time); gl.uniform2f(u.res, to.w, to.h); gl.uniform4fv(u.feet, feet);
+          for (const o of things) {
+            if ((mir < 0 && o.far) || (p === hole.p && !(o.mesh.ranges[HOLE] && o.regs?.[HOLE]))) continue;
+            gl.uniform3fv(u.off, o.off); gl.uniformMatrix3fv(u.rot, false, o.rot || SAME); gl.uniform1f(u.dyn, o.tint ? 1 : 0); gl.uniform3fv(u.tint, o.tint || [1, 1, 1]); gl.uniform1fv(u.lv, o.lv || FULL_ON); gl.uniform2fv(u.drift, o.drift || STILL);
+            gl.uniform1f(u.man, o.bones ? 1 : 0); if (o.bones) { gl.uniformMatrix4fv(u.bones, false, o.bones); gl.uniform3fv(u.dye, o.dye); gl.uniform2fv(u.cut, o.cut); }
+            gl.bindVertexArray(o.mesh.vao);
+            o.mesh.ranges.forEach((r, reg) => { if (r && (reg === HOLE) === (p === hole.p) && (!o.regs || o.regs[reg])) gl.drawElements(gl.TRIANGLES, r[1], gl.UNSIGNED_INT, r[0] * 4); });
+          }
         }
         if (mir < 0) { bind(0, T.mirror.tex); gl.generateMipmap(gl.TEXTURE_2D); }
       }

@@ -73,7 +73,7 @@ function adopt(cx, cz, data) {
     for (const [id, p] of props) if (p !== held && !p.by && chunkAt(p.x, p.z) === old) props.delete(id);
   }
   const key = ck(cx, cz), { buf, index, ranges, ...c } = data, ox = cx * SIZE, oz = cz * SIZE;
-  Object.assign(c, { key, cx, cz, ox, oz, mesh: R3.mesh({ buf, index, ranges }), turn: turnOf(key), lv: new Float32Array(12).fill(1), flicker: hash(seed, 8, cx, cz) % 3 ? 0 : 2 + hash(seed, 9, cx, cz) % 8 });
+  Object.assign(c, { key, cx, cz, ox, oz, mesh: R3.mesh({ buf, index, ranges }), turn: turnOf(key), drift: [0, 0], lv: new Float32Array(13).fill(1), flicker: hash(seed, 8, cx, cz) % 3 ? 0 : 2 + hash(seed, 9, cx, cz) % 8 });
   for (const i of c.items) {
     i.c = c;
     if (i.solid) { i.open = doorState.get(i.key) ?? i.open; i.a = i.open ? 1 : 0; }
@@ -111,7 +111,7 @@ function stream() {
 }
 function enter(text, from = [.0, .35, -.42]) {
   for (const c of chunks.values()) c.mesh.free();
-  for (const kept of [chunks, answered, levelled, doorState, dark, props]) kept.clear();
+  for (const kept of [chunks, answered, levelled, doorState, dark, props, told]) kept.clear();
   seat = call = aim = motif = null; phrase = calls = days = 0; job++;
   if (held) props.set(held.id = bag + ++bagged, held); // what is in your hand rides along
   seedText = text; seed = seedFrom(text); quest = Gen.quest(seed); rule = Gen.ruleOf(text); turn = warned = clockTurn(); outUntil = spent = up = rise = 0; history.replaceState(null, '', '#' + encodeURIComponent(text));
@@ -166,6 +166,43 @@ function rearrange(now) { // on some floors, every so often, the lights go out a
 const chunkAt = (x, z) => chunks.get(ck(here(x), here(z)));
 const cellOf = (c, x, z) => Math.floor((z - c.oz) / S) * N + Math.floor((x - c.ox) / S);
 const regionAt = (x, z) => { const c = chunkAt(x, z); return c ? c.cells[cellOf(c, x, z)] : 0; };
+// ---------- rooms that do not make sense ----------
+const { SKY, ENDLESS, SHAFT, SHRINK, WATCH } = Gen, told = new Set();
+const ENTER = { [SKY]: 'There is no floor here. It is holding you anyway.', [SHAFT]: 'It is the same room, all the way down. Try not to wave.', [WATCH]: 'You were expected.' };
+function roomAt(x, z) { // the room, its chunk, the way in from its door, and how deep into it this is
+  const c = chunkAt(x, z), q = c?.rooms[c.cells[cellOf(c, x, z)] - 2]; if (!q?.door) return null;
+  const d = q.door[2], long = (d < 2 ? q.w : q.h) * S, at = d < 2 ? x - c.ox - q.x * S : z - c.oz - q.z * S;
+  return { c, q, v: [[1, 0], [-1, 0], [0, 1], [0, -1]][d], long, deep: d % 2 ? long - at : at };
+}
+const shrinkAt = (x, z) => { const r = roomAt(x, z); return r?.q.kind === SHRINK ? 1 - .7 * Math.max(0, Math.min(1, (r.deep - 1) / (r.long - 2))) : 1; };
+function strange(now) { // what to say, and chairs that turn when nobody is looking
+  const r = roomAt(me.x, me.z), id = r && r.c.key + r.q.kind;
+  if (r && ENTER[r.q.kind] && r.deep > .8 && !told.has(id)) { told.add(id); say(ENTER[r.q.kind], 5); }
+  if (r?.q.kind === SHRINK && r.deep > r.long * .7 && !told.has(id)) { told.add(id); say('Nothing in here has grown. Look at your hands.', 5); }
+  if (gust) gust.gain.setTargetAtTime(r?.q.kind === SKY ? .11 : r?.q.kind === SHAFT ? .04 : 0, audio.currentTime, .5);
+  const edge = Math.cos(Math.atan(.58 * innerWidth / innerHeight) + .15), sy = Math.sin(me.yaw), cy = Math.cos(me.yaw); if (Math.abs(me.pitch) > .7) return; // looking down, you see all round you
+  for (const c of chunks.values()) for (const i of c.items) if (i.t === 'watcher') {
+    const dx = i.x + c.ox - me.x, dz = i.z + c.oz - me.z, d = Math.hypot(dx, dz), seen = c.regs?.[c.cells[cellOf(c, i.x + c.ox, i.z + c.oz)]] && (-dx * sy - dz * cy) / d > edge; if (seen && i.w !== undefined) continue;
+    const w = Math.atan2(dx, dz), turned = Math.abs(Math.sin((w - (i.w ?? w)) / 2)); if (turned < .12 && i.w !== undefined) continue; i.w = w;
+    if (r?.c === c && d < 7 && now > creak) { creak = now + 1400; thud(520, .16, .16, 9, 'bandpass'); }
+  }
+}
+let gust = null, creak = 0;
+function walk(mx, mz) { // one step; gives the distance you seem to have gone
+  let slid = 0;
+  const r = roomAt(me.x, me.z), kind = r?.q.kind, [vx, vz] = r?.v || [0, 0], slip = (x, z) => {
+    slid += Math.hypot(x, z);
+    const was = Math.hypot(...r.c.drift); r.c.drift[0] += x; r.c.drift[1] += z; const is = Math.hypot(...r.c.drift);
+    if (kind === ENDLESS && Math.floor((was + 8) / 20) < Math.floor((is + 8) / 20)) say(r.q.card && !levelled.has(r.q.card.key) ? 'The key card is no closer. Perhaps it does not like being looked at.' : 'You have been walking for some time. Turn around.', 6);
+  };
+  if (kind === ENDLESS) { // go in as far as you like while you look where you are going: the hall moves, you do not. With your back to it, you do.
+    const deep = mx * vx + mz * vz; if (deep > 0 && r.deep > 2.6 && -Math.sin(me.yaw) * vx - Math.cos(me.yaw) * vz > 0) { mx -= vx * deep; mz -= vz * deep; slip(vx * deep, vz * deep); }
+  }
+  const x = me.x + mx, z = me.z + mz, ox = me.x, oz = me.z;
+  if (!hits(x, me.z)) me.x = x; else if (kind === SKY) slip(mx, 0); // nothing there to show that you have stopped
+  if (!hits(me.x, z)) me.z = z; else if (kind === SKY) slip(0, mz);
+  return slid + Math.hypot(me.x - ox, me.z - oz);
+}
 function lightAt(x, z) {
   const c = chunkAt(x, z); if (!c) return [.5, .5, .5];
   const i = cellOf(c, x, z), k = c.lv[c.cells[i]];
@@ -196,6 +233,7 @@ function startAudio() {
   const hum = (node, gain) => { const g = audio.createGain(); g.gain.value = gain; node.connect(g).connect(audio.destination); };
   [[60, .022], [120, .012], [241, .003]].forEach(([f, g]) => { const o = audio.createOscillator(); o.frequency.value = f; o.start(); hum(o, g); });
   const air = audio.createBufferSource(), low = audio.createBiquadFilter(); air.buffer = noise; air.loop = true; low.frequency.value = 260; air.connect(low); air.start(); hum(low, .03);
+  const wind = audio.createBufferSource(), soft = audio.createBiquadFilter(); gust = audio.createGain(); wind.buffer = noise; wind.loop = true; wind.playbackRate.value = .6; soft.frequency.value = 420; gust.gain.value = 0; wind.connect(soft).connect(gust).connect(audio.destination); wind.start();
   startMusic();
 }
 function thud(freq, dur, gain, q = 1, type = 'lowpass') { // shaped noise: steps, clicks, latches
@@ -279,7 +317,7 @@ const USE = { // radius of the target, lowest and highest point (0, 0: just wher
   locked: [.45, .2, 2, () => 'Try the handle'], switch: [.1, 1.15, 1.25, () => 'Light switch'],
   terminal: [.24, .85, 1.1, i => levelled.has(i.key) ? '' : 'Level the day'], memo: [.13, 0, 0, () => 'Read'],
   cooler: [.22, .3, 1.3, () => 'Have some water'], chair: [.28, .4, .8, i => [...others.values()].some(p => p.sits && Math.hypot(p.x - i.x - i.c.ox, p.z - i.z - i.c.oz) < .5) ? '' : 'Sit down'], prop: [.1, 0, 0, i => i.by ? '' : 'Pick up the ' + PROPS[i.kind]],
-  card: [.22, 0, 0, i => levelled.has(i.key) ? '' : `Take the ${COLOURS[i.n]} key card`], exit: [.5, .2, 2, () => leaving ? '' : found() < 3 ? 'Try the way out' : 'Leave this floor'], cake: [.25, 0, 0, () => 'Have some cake'],
+  card: [.22, 0, 0, i => levelled.has(i.key) ? '' : `Take the ${COLOURS[i.n]} key card`], exit: [.5, .2, 2, () => leaving ? '' : found() < 3 ? 'Try the way out' : 'Leave this floor'], cake: [.25, 0, 0, () => 'Have some cake'], watcher: [.28, .4, .9, () => 'Sit down'],
   lift: [.5, .2, 2, i => i.open || ride || liftHere() ? '' : 'Call the elevator'],
   button: [.034, 0, 0, i => ride || !liftHere() ? '' : i.k === 'GO' ? (typed && typed !== seedText ? 'Go to floor ' + typed : liftHere().open ? 'Close the doors' : 'Open the doors') : i.k === 'ANY' ? 'Any floor at all' : i.k === '⌫' ? 'Take one back' : i.k],
 };
@@ -328,6 +366,7 @@ function use() {
     levelled.add(i.key); share('t:' + i.key, 1); [659, 880, 1319].forEach((f, k) => tone(f, .7, .12, k * .1)); const n = found();
     say(n < 3 ? `The ${COLOURS[i.n]} key card. ${3 - n} to go.` : 'That is all three. Now find the way out.', 6);
   } else if (i.t === 'exit') { if (found() === 3) leaveFloor(); else { thud(1100, .06, .35); tone(180, .35, .12, .1, 'square'); say(`It wants three key cards. ${found() ? `It has ${found()}.` : 'You have none.'}`, 5); } }
+  else if (i.t === 'watcher') say('It would rather you stood.', 3);
   else if (i.t === 'cake') { thud(500, .12, .2); say(CAKE[drinks++ % CAKE.length], 4); }
   else if (i.t === 'memo') { thud(5000, .18, .1, 1, 'highpass'); say(pick(MEMOS, i.key), 8); }
   else if (i.t === 'cooler') { for (let k = 0; k < 4; k++) tone(170 + k * 45 + Math.random() * 30, .14, .16, k * .16); say(DRINK[drinks++ % DRINK.length], 4); }
@@ -397,6 +436,7 @@ $('form').onsubmit = e => {
   document.activeElement.blur(); $('menu').hidden = true; playing = true; startAudio(); lock(); connect();
 };
 document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && playing) pause(); });
+canvas.addEventListener('webglcontextlost', () => { pause(); $('form').textContent = 'The graphics card has stopped drawing. Wait two minutes, then refresh this page.'; }); // browsers refuse to draw again any sooner
 canvas.onclick = () => {
   if (!playing || term) return;
   if (!document.pointerLockElement) lock(); else if (held) release(7); else use();
@@ -433,14 +473,12 @@ function update(dt, now) {
   const f = k('KeyW') - k('KeyS'), r = k('KeyD') - k('KeyA');
   if ((f || r) && seat) stand();
   if (f || r) {
-    const v = (k('ShiftLeft', 'ShiftRight') ? 4.8 : 2.5) * (rule === 'small' ? .6 : 1) * dt / Math.hypot(f, r), s = Math.sin(me.yaw), c = Math.cos(me.yaw);
-    const x = me.x + (r * c - f * s) * v, z = me.z - (f * c + r * s) * v, ox = me.x, oz = me.z;
-    if (!hits(x, me.z)) me.x = x;
-    if (!hits(me.x, z)) me.z = z;
-    const before = Math.floor(walked / .8); walked += Math.hypot(me.x - ox, me.z - oz);
+    const v = (k('ShiftLeft', 'ShiftRight') ? 4.8 : 2.5) * (rule === 'small' ? .6 : 1) * (.35 + .65 * shrinkAt(me.x, me.z)) * dt / Math.hypot(f, r), s = Math.sin(me.yaw), c = Math.cos(me.yaw);
+    const before = Math.floor(walked / .8); walked += walk((r * c - f * s) * v, -(f * c + r * s) * v);
     if (Math.floor(walked / .8) > before && !up) {
-      const reg = regionAt(me.x, me.z);
-      if (reg > 1 && ![3, 6, 8, Gen.UPSIDE].includes(chunkAt(me.x, me.z).rooms[reg - 2].kind)) thud(260, .1, .22); // carpet
+      const reg = regionAt(me.x, me.z), kind = reg > 1 && chunkAt(me.x, me.z).rooms[reg - 2].kind;
+      if (kind === SKY); else if (kind === SHAFT) tone(1900 + Math.random() * 200, .09, .05); // nothing underfoot; glass
+      else if (reg > 1 && ![3, 6, 8, Gen.UPSIDE, ENDLESS].includes(kind)) thud(260, .1, .22); // carpet
       else { thud(1500 + Math.random() * 500, .05, .13); thud(320, .1, .22); }
     }
     swing = Math.min(1, swing + dt * 5);
@@ -449,11 +487,12 @@ function update(dt, now) {
     const dx = me.x - p.x, dz = me.z - p.z, d = Math.hypot(dx, dz), push = (.6 - d) * dt * 5; if (!p.at || push <= 0) continue;
     const x = me.x + (d ? dx / d : 1) * push, z = me.z + (d ? dz / d : 0) * push; if (!hits(x, me.z)) me.x = x; if (!hits(me.x, z)) me.z = z;
   }
-  tall += ((seat ? 1.15 : 1.62) * (rule === 'small' ? .36 : 1) - tall) * Math.min(1, dt * 7);
+  tall += ((seat ? 1.15 : 1.62) * Math.max(.25, (rule === 'small' ? .36 : 1) * shrinkAt(me.x, me.z)) - tall) * Math.min(1, dt * 7);
   if (rule === 'float' && k('Space') && !up && !seat) { rise = 1.85; thud(300, .15, .2); }
   if (up || rise) { rise -= 1.6 * dt; up += rise * dt; if (up > .98) { up = .98; rise = Math.min(rise, 0); } if (up <= 0 || seat) { up = rise = 0; thud(240, .15, .25); } } // up to the ceiling, slowly
   eye = tall + up; spent += dt;
   if (rule === 'shift') rearrange(now);
+  strange(now);
 
   for (const c of chunks.values()) {
     for (const i of c.items) if (i.solid && i.a !== +i.open) { i.a = i.open ? Math.min(1, i.a + dt * 1.6) : Math.max(0, i.a - dt * 1.9); if (!i.a) thud(180, .18, .5); }
@@ -505,9 +544,10 @@ function draw(now) {
     const regs = c.regs = [false, true];
     for (const i of c.items) if (i.solid && i.a > 0) regs[i.reg] = true; // a shut room cannot be seen
     if (c === home) regs[regionAt(me.x, me.z)] = true;
-    things.push({ mesh: c.mesh, off: [c.ox - me.x, -view, c.oz - me.z], lv: c.lv, regs, far });
+    regs[12] = c.rooms.some((q, i) => q.kind >= SKY && q.kind <= SHAFT && regs[i + 2]); c.lv[12] = c.lv[1]; // surfaces that are holes
+    things.push({ mesh: c.mesh, off: [c.ox - me.x, -view, c.oz - me.z], lv: c.lv, drift: c.drift, regs, far });
     for (const i of c.items) {
-      if (!i.solid && !['phone', 'card', 'exit'].includes(i.t)) continue;
+      if (!i.solid && !['phone', 'card', 'exit', 'watcher'].includes(i.t)) continue;
       const ix = i.x + c.ox, iz = i.z + c.oz; if (Math.hypot(ix - me.x, iz - me.z) > 40) continue;
       if (i.t === 'lift') {
         const [x1, z1] = i.u, a = i.a * i.a * (3 - 2 * i.a) * .46, light = lightAt(i.cx + c.ox, i.cz + c.oz).map(v => v * .8);
@@ -518,7 +558,8 @@ function draw(now) {
       } else if (i.t === 'exit') {
         const face = Math.atan2(i.v[0], i.v[1]), rot = spin(face); add('sign', ix, 0, iz, rot, null, far); // untinted: it shines by itself
         for (const q of quest.cards) if (levelled.has(q.key)) add('card' + q.n, i.slot[0] + c.ox, 1.11 + q.n * .14, i.slot[1] + c.oz, rot, lightAt(ix + i.v[0], iz + i.v[1]), far);
-      } else if (i.t === 'card') { if (regs[c.cells[cellOf(c, ix, iz)]] && !levelled.has(i.key)) add('card' + i.n, ix, i.y + (calm.matches ? 0 : Math.sin(now * .002) * .015), iz, spin(calm.matches ? 0 : now * .001 % 6.2832), lightAt(ix, iz), far); }
+      } else if (i.t === 'watcher') { if (regs[c.cells[cellOf(c, ix, iz)]]) add('watcher', ix, 0, iz, spin(i.w || 0), lightAt(ix, iz), far); }
+      else if (i.t === 'card') { if (regs[c.cells[cellOf(c, ix, iz)]] && !levelled.has(i.key)) add('card' + i.n, ix, i.y + (calm.matches ? 0 : Math.sin(now * .002) * .015), iz, spin(calm.matches ? 0 : now * .001 % 6.2832), lightAt(ix, iz), far); }
       else if (regs[c.cells[cellOf(c, ix, iz)]]) {
         const rot = spin(i.yaw), light = lightAt(ix, iz), k = Math.cos(i.yaw); add('phone', ix, i.y, iz, rot, light, far);
         if (call?.i !== i) add('handset', ix, i.y + .1, iz - k * .035, rot, light, far);

@@ -55,7 +55,7 @@ function meet({ id, name }) {
   const k = n => hash(seedFrom(name), n), from = (list, n) => list[k(n) % list.length];
   others.get(id)?.tag.free();
   others.set(id, { id, name, at: null, x: 0, z: 0, yaw: 0, pitch: 0, body: 0, phase: 0, pace: 0, sit: 0, hold: 0, up: 0, thing: '', kind: 0, since: 0, odd: k(1) % 1000, bones: new Float32Array(240), hand: [0, 0, 0],
-    size: (.955 + k(2) % 100 / 1100) * (rule === 'small' ? .36 : 1), regs: [true, ...[0, 1, 2].map(s => s === k(3) % 3)], cut: [k(4) % 3 ? 0 : 1, k(5) % 2], dye: new Float32Array([SUITS, SHIRTS, TIES, SKINS, HAIRS, SHOES].flatMap((l, n) => from(l, 6 + n))), tag: R3.tag(nameTag(name)) });
+    full: (.955 + k(2) % 100 / 1100) * (rule === 'small' ? .36 : 1), size: 1, regs: [true, ...[0, 1, 2].map(s => s === k(3) % 3)], cut: [k(4) % 3 ? 0 : 1, k(5) % 2], dye: new Float32Array([SUITS, SHIRTS, TIES, SKINS, HAIRS, SHOES].flatMap((l, n) => from(l, 6 + n))), tag: R3.tag(nameTag(name)) });
 }
 function nameTag(name) { // in the manner of the door plates
   const c = document.createElement('canvas'), g = c.getContext('2d'), font = '500 52px Georgia, serif'; g.font = font;
@@ -83,7 +83,7 @@ function place(p, [x, y, z, yaw, pitch, sits, thing, kind]) {
 function moveOthers(dt, now) {
   for (const p of others.values()) {
     if (!p.at) continue;
-    p.since += dt; const k = Math.min(1, p.since / .13), ox = p.x, oz = p.z; [p.x, p.z, p.yaw, p.pitch, p.up] = p.from.map((v, i) => v + (p.at[i] - v) * k);
+    p.since += dt; const k = Math.min(1, p.since / .13), ox = p.x, oz = p.z; [p.x, p.z, p.yaw, p.pitch, p.up] = p.from.map((v, i) => v + (p.at[i] - v) * k); p.size = p.full * shrinkAt(p.x, p.z);
     const dx = p.x - ox, dz = p.z - oz, gone = Math.hypot(dx, dz), speed = gone / Math.max(dt, .001), near = (v, to, rate) => v + (to - v) * Math.min(1, dt * rate);
     p.pace = near(p.pace, speed < .15 || p.sits ? 0 : Math.min(1.5, .35 + speed / 3.8), 8); p.sit = near(p.sit, p.sits, 6); p.hold = near(p.hold, p.thing ? 1 : 0, 9);
     p.phase += gone / p.size / (1.5 + .7 * Math.max(0, p.pace - 1)) * Math.PI * 2 * (-dx * Math.sin(p.body) - dz * Math.cos(p.body) < -gone * .3 ? -1 : 1); // backwards when he steps back
