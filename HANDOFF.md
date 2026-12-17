@@ -36,6 +36,7 @@ The focus (since 2026-12-03) is **apps and tools first**. Games are equal citize
 | `swipe/` | Swipe to Pick: two people swipe on movies, TV, going out, staying in and games to find a match. Sign in with a hammi.ca account and pick a friend as partner. Talks to `swipe.hammi.ca` (a Cloudflare Worker, source not in this repo). |
 | `plotter/` | **PL-1**, a pen plotter in the browser: six programs, knobs, live plotting with motor sound, SVG/PNG/G-code/HPGL export. |
 | `pm-1/` | **PM-1** printer music: MP3 or MIDI in, G-code out that plays the song on a 3D printer's stepper motors. Never run on a real printer. |
+| `studio/` | **ST-1 Studio**, a multitrack music studio (Soundtrap-style layout): tracks + timeline, piano roll / drum grid, 50 synthesized instruments, 6 kits, 15 effects, 114 loops (`js/loops.js`, follow key + tempo), mic + MIDI recording, WAV export. Songs live in the browser's IndexedDB (`hammi-st1`). No server. |
 | `bu-1/` | **BU-1** budget: enter a salary, get take-home pay, a budget and a plan. Alberta + federal tax only. `js/tax.js` holds the 2026 tax figures and needs updating each January. |
 | `pcb/` | PCB designer test build (schematic, board, autorouter, DRC, Gerber export, 3D, Build mode with Arduino firmware). **Unlinked on purpose** and `noindex`. Only link it from the hub when Jakob says so. |
 | `loopsprout/` | Loopsprout, a browser music maker (single HTML file; source on Jakob's PC). |
@@ -115,6 +116,7 @@ Server source copies are kept in the project's shared files and on side branches
 - **12-03** `00711b4`, `ff31a4e` BU-1 budget, then roommates.
 - **12-03** `6bc69fe`, `a5dbf76` Account customisation (key-colour + mark avatars, pronouns, status, public profiles, theme synced to the account) and owner-only extras.
 - **12-04** `47e616d`, `b1ad44f` Swipe added as hub tile 13, then sign-in with hammi.ca accounts and friends on the account page.
+- **12-17** ST-1 Studio at `/studio/`, hub tile 17 and a log post.
 - **12-04** `9fca64c` LV-1 web added, then `3be9772` **removed** the same day at Jakob's request, along with its sync Worker and `lv.hammi.ca`. Don't re-add it.
 
 ## 4. How to deploy

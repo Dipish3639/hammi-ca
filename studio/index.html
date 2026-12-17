@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ST-1 studio · hammi.ca</title>
+<meta name="description" content="ST-1 is a music studio in your browser: tracks on a timeline, a piano roll, 50 instruments, 6 drum kits, 15 effects and 114 loops. Record from your mic, export a WAV.">
+<meta name="theme-color" content="#dcdcd9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a1a1b" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/img/logo/hammi-icon.svg" type="image/svg+xml">
+<link rel="icon" href="/img/logo/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/img/logo/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script>
+  try {
+    const t = localStorage.getItem('hammi-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    if (localStorage.getItem('hammi-accent') === 'blue') document.documentElement.classList.add('accent-blue');
+  } catch (e) {}
+</script>
+<link rel="stylesheet" href="st.css?v=1">
+</head>
+<body>
+<div class="studio" id="studio">
+  <header class="bar">
+    <a class="brand" href="/" title="Back to hammi.ca">
+      <svg viewBox="0 0 100 100" aria-hidden="true"><rect x="20" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="5"/><rect x="64" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="5"/><circle cx="50" cy="50" r="9" fill="var(--orange)"/></svg>
+    </a>
+    <div class="model"><h1>ST<i>-</i>1</h1><span class="lb">studio</span></div>
+    <div class="proj">
+      <input id="pname" class="pname" value="Untitled song" spellcheck="false" aria-label="Song name">
+      <button class="k grey" id="b-file" aria-haspopup="menu">file</button>
+      <span class="saved lb" id="saved" title="Songs save in this browser by themselves">saved</span>
+    </div>
+
+    <div class="transport">
+      <button class="k grey tbtn" id="t-start" title="Back to start (Home)"><svg viewBox="0 0 16 16"><path d="M3 3h2v10H3zM13 3v10L6 8z"/></svg></button>
+      <button class="k orange tbtn play" id="t-play" title="Play / pause (Space)"><svg class="i-play" viewBox="0 0 16 16"><path d="M4 2.5v11l9.5-5.5z"/></svg><svg class="i-pause" viewBox="0 0 16 16"><path d="M4 3h3v10H4zM9 3h3v10H9z"/></svg></button>
+      <button class="k black tbtn" id="t-rec" title="Record (R)"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.5"/></svg></button>
+      <div class="sk"><span class="led" id="loop-led"></span><button class="k grey sm" id="t-loop" title="Loop (L)">loop</button></div>
+      <div class="display lcd" id="lcd">
+        <div class="pos"><span id="pos">001.1.1</span><small id="ptime">0:00.0</small></div>
+        <div class="lcdf"><label>bpm</label><input id="bpm" type="number" min="40" max="240" value="100" inputmode="numeric"></div>
+        <div class="lcdf"><label>key</label><select id="key"></select></div>
+        <div class="lcdf sig"><label>beat</label><span id="sig">4/4</span></div>
+      </div>
+      <div class="sk"><span class="led" id="metro-led"></span><button class="k grey sm" id="t-metro" title="Metronome (C)">click</button></div>
+      <div class="sk"><span class="led" id="count-led"></span><button class="k grey sm" id="t-count" title="One bar count-in before recording">count</button></div>
+    </div>
+
+    <div class="tools">
+      <button class="k grey sm ico" id="b-undo" title="Undo (Ctrl+Z)"><svg viewBox="0 0 16 16"><path d="M6 4V1L1 5.5 6 10V7c3.5 0 6 1 7.5 4.5C13 7 11 4.5 6 4z"/></svg></button>
+      <button class="k grey sm ico" id="b-redo" title="Redo (Ctrl+Shift+Z)"><svg viewBox="0 0 16 16"><path d="M10 4V1l5 4.5-5 4.5V7C6.5 7 4 8 2.5 11.5 3 7 5 4.5 10 4z"/></svg></button>
+      <div class="vol"><span class="lb">master</span><input type="range" id="mvol" min="0" max="1.2" step="0.01" value="0.9" aria-label="Master volume"><div class="mm"><i id="mmL"></i><i id="mmR"></i></div></div>
+      <div class="sk"><span class="led" id="loops-led"></span><button class="k black sm" id="b-loops" title="Loops (B)">loops</button></div>
+      <button class="k grey sm ico" id="b-set" title="Settings"><svg viewBox="0 0 16 16"><path d="M8 5.5A2.5 2.5 0 1 0 8 10.5 2.5 2.5 0 0 0 8 5.5zM7 0h2l.4 2.1 1.6.7 1.8-1.2 1.4 1.4-1.2 1.8.7 1.6L16 7v2l-2.1.4-.7 1.6 1.2 1.8-1.4 1.4-1.8-1.2-1.6.7L9 16H7l-.4-2.1-1.6-.7-1.8 1.2-1.4-1.4 1.2-1.8-.7-1.6L0 9V7l2.1-.4.7-1.6-1.2-1.8 1.4-1.4 1.8 1.2 1.6-.7z" fill-rule="evenodd"/></svg></button>
+    </div>
+  </header>
+
+  <div class="main" id="main">
+    <section class="arr display" id="arr">
+      <div class="arr-in" id="arrin">
+        <div class="corner" id="corner">
+          <button class="k orange addt" id="b-add"><b>+</b> add track</button>
+          <div class="snapbox"><label class="gl">snap</label><select id="snap"><option value="4">bar</option><option value="1" selected>beat</option><option value="0.5">1/8</option><option value="0.25">1/16</option><option value="0">off</option></select>
+            <button class="zb" id="z-out" title="Zoom out (-)">−</button><button class="zb" id="z-in" title="Zoom in (+)">+</button></div>
+        </div>
+        <div class="ruler" id="rulerwrap"><canvas id="ruler"></canvas></div>
+        <div class="rows" id="rows"></div>
+        <div class="dropzone" id="dropzone"><span>Drop a loop here for a new track, or <button id="b-add2">add a track</button></span></div>
+        <div class="playhead" id="ph"></div>
+      </div>
+    </section>
+
+    <aside class="loops" id="loops" hidden>
+      <div class="lhead"><h2 class="legend"><span>loops</span><span class="ln"></span><span class="dim" id="lcount">114</span></h2>
+        <input id="lsearch" class="search" type="search" placeholder="Search loops" spellcheck="false">
+        <div class="chips" id="lgenres"></div>
+        <div class="chips" id="ltypes"></div>
+      </div>
+      <ul class="llist" id="llist"></ul>
+      <p class="lnote lb">Loops follow your key and tempo. Drag one to a track, or press + to add it.</p>
+    </aside>
+  </div>
+
+  <div class="split" id="split" title="Drag to resize"></div>
+  <section class="dock" id="dock">
+    <nav class="tabs" id="tabs">
+      <div class="trackcard" id="tcard"><i id="tc-col"></i><span id="tc-name">No track</span><small id="tc-inst"></small></div>
+      <div class="tabk"><span class="led"></span><button class="k grey" data-tab="notes">notes</button></div>
+      <div class="tabk"><span class="led"></span><button class="k grey" data-tab="sound">sound</button></div>
+      <div class="tabk"><span class="led"></span><button class="k grey" data-tab="fx">effects</button></div>
+      <div class="tabk"><span class="led"></span><button class="k grey" data-tab="keys">keys</button></div>
+      <button class="k grey sm ico hide" id="b-dock" title="Hide panel"><svg viewBox="0 0 16 16"><path d="M3 6l5 5 5-5z"/></svg></button>
+    </nav>
+    <div class="pane" id="p-notes">
+      <div class="ptools" id="ntools">
+        <label class="gl">grid</label><select id="ngrid"><option value="1">1/4</option><option value="0.5">1/8</option><option value="0.25" selected>1/16</option><option value="0.125">1/32</option><option value="0.3333333333">1/8t</option><option value="0.1666666667">1/16t</option></select>
+        <button class="k grey sm" id="n-quant" title="Snap selected notes to the grid (Q)">quantize</button>
+        <button class="k grey sm" id="n-down" title="Selected notes down a semitone">−1</button><button class="k grey sm" id="n-up" title="Selected notes up a semitone">+1</button>
+        <button class="k grey sm" id="n-oct-d" title="Down an octave">−12</button><button class="k grey sm" id="n-oct-u" title="Up an octave">+12</button>
+        <button class="k grey sm" id="n-dup" title="Repeat the loop part (double it)">double</button>
+        <button class="k grey sm" id="n-del" title="Delete selected (Del)">delete</button>
+        <label class="gl">loop part</label><select id="nclen"></select>
+        <span class="hint" id="nhint">Click to add a note · drag to move · drag the end to make it longer · right-click to delete · shift-drag to select</span>
+      </div>
+      <div class="display roll" id="roll"><canvas id="rollc"></canvas><div class="empty" id="rollempty"><p>Pick a region on the timeline, or double-click an empty spot on a track to make one.</p></div></div>
+    </div>
+    <div class="pane" id="p-sound"><div class="sound" id="soundlist"></div></div>
+    <div class="pane" id="p-fx">
+      <div class="ptools"><button class="k orange sm" id="fx-add">+ add effect</button><label class="gl">presets</label><select id="fx-pre"></select><span class="hint">Effects run left to right. The light turns one off for a moment.</span></div>
+      <div class="rack" id="rack"></div>
+    </div>
+    <div class="pane" id="p-keys">
+      <div class="ptools"><button class="k grey sm" id="k-oct-d">oct −</button><span class="mono" id="k-oct">C3</span><button class="k grey sm" id="k-oct-u">oct +</button><label class="gl">velocity</label><input type="range" id="k-vel" min="0.1" max="1" step="0.01" value="0.8"><span class="hint">Play with your computer keys: A W S E D F T G Y H U J K O L P. Z and X change octave. A MIDI keyboard works too.</span></div>
+      <div class="kb" id="kb"></div>
+    </div>
+  </section>
+</div>
+
+<div class="menu" id="menu" hidden role="menu"></div>
+<div class="modal" id="modal" hidden><div class="sheet" id="msheet"></div></div>
+<div class="toast" id="toast" hidden></div>
+<div class="ghost" id="ghost" hidden></div>
+
+<script src="js/synth.js?v=1"></script>
+<script src="js/fx.js?v=1"></script>
+<script src="js/loops.js?v=1"></script>
+<script src="js/app.js?v=1"></script>
+</body>
+</html>
