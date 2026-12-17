@@ -19,7 +19,7 @@
     if (localStorage.getItem('hammi-accent') === 'blue') document.documentElement.classList.add('accent-blue');
   } catch (e) {}
 </script>
-<link rel="stylesheet" href="cw.css?v=3">
+<link rel="stylesheet" href="cw.css?v=4">
 </head>
 <body>
 <div class="backdrop" aria-hidden="true">
@@ -78,6 +78,14 @@
       </div>
     </section>
     <section class="group">
+      <h2 class="legend"><span>level</span><span class="ln"></span><span class="dim" id="lv-note">everyday words</span></h2>
+      <div class="row3 lv">
+        <div class="kk"><span class="led"></span><button class="k grey" data-level="easy">easy</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" data-level="normal">normal</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" data-level="hard">hard</button></div>
+      </div>
+    </section>
+    <section class="group">
       <h2 class="legend"><span>help</span><span class="ln"></span><span class="dim">counts against a clean solve</span></h2>
       <div class="row3">
         <div class="kk"><span class="led"></span><button class="k grey" data-scope="letter">letter</button></div>
@@ -108,6 +116,6 @@
 <script src="/account/hammi-account.js?v=3"></script>
 <script src="js/words.js?v=2"></script>
 <script src="js/gen.js?v=2"></script>
-<script src="js/app.js?v=5"></script>
+<script src="js/app.js?v=6"></script>
 </body>
 </html>

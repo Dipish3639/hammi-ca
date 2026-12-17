@@ -44,10 +44,36 @@
   let auto = store.get('cw1-auto', false);
   let paused = false, tick = null, lastTick = 0;
 
+  // difficulty: easy = common words + some letters given, normal = most words, hard = rarer words
+  const LEVELS = { easy: 'e', normal: 'n', hard: 'h' };
+  let level = LEVELS[store.get('cw1-level', 'normal')] ? store.get('cw1-level', 'normal') : 'normal';
+  const CUTOFF = '2026-12-18'; // dailies before this have one grid only (made before levels)
+  const oldDaily = () => mode === 'daily' && dayKey(day) < CUTOFF;
   function pid() {
-    if (mode === 'daily') return 'd-' + dayKey(day);
-    return (mode === 'mini' ? 'm-' : 'b-') + seed;
+    if (mode === 'daily') return 'd-' + dayKey(day) + (oldDaily() ? '' : '-' + LEVELS[level]);
+    return (mode === 'mini' ? 'm-' : 'b-') + seed + '-' + LEVELS[level];
   }
+  function poolFor() {
+    const W = window.CW_WORDS, V = window.CW_V1;
+    if (oldDaily()) return W.slice(0, V);
+    if (level === 'easy') return W.slice(0, V + 1500);
+    if (level === 'hard') return W.slice(V + 5000);
+    return W.slice(0, V + 7000);
+  }
+  // easy: about one square in six starts filled in (grey, never counts as help)
+  function fresh() {
+    const st = { fill: P.sol.map(() => ''), marks: P.sol.map(() => ''), time: 0, done: false, help: 0 };
+    if (level === 'easy' && !oldDaily()) {
+      let h = 0; for (const ch of pid()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+      P.entries.forEach(e => {
+        h = (h * 1103515245 + 12345) >>> 0;
+        const k = e.cells[h % e.cells.length];
+        if (!st.fill[k] && (h >>> 8) % 3 !== 0) { st.fill[k] = P.sol[k]; st.marks[k] = 'g'; }
+      });
+    }
+    return st;
+  }
+  const locked = k => S.marks[k] === 'r' || S.marks[k] === 'v' || S.marks[k] === 'g';
 
 
   /* ---------- saving to a hammi.ca account (saves.hammi.ca) ---------- */
@@ -141,22 +167,21 @@
 
   /* ---------- load ---------- */
   function load(newMode, opts = {}) {
-    save();
+    if (!opts.noSave) save();
     mode = newMode;
     if (mode === 'daily') day = opts.day || day;
     else seed = opts.seed != null ? opts.seed : (store.get('cw1-last-' + mode, null) ?? newSeed());
     if (mode !== 'daily') { store.set('cw1-last-' + mode, seed); cloud.putLast(); }
     const m = MODES[mode];
     // dailies before the big word list keep their first grid, so saved progress still fits
-    const pool = mode === 'daily' && dayKey(day) < '2026-12-18' ? window.CW_WORDS.slice(0, window.CW_V1) : window.CW_WORDS;
-    P = window.CW_build(pid(), m.n, m.target, pool);
+    P = window.CW_build(pid(), m.n, m.target, poolFor());
     P.across = P.entries.filter(e => e.dir === 'a');
     P.down = P.entries.filter(e => e.dir === 'd');
     P.at = P.sol.map(() => ({ a: null, d: null }));
     P.entries.forEach(e => e.cells.forEach(k => { P.at[k][e.dir] = e; }));
     const saved = store.get('cw1-' + pid(), null);
     S = saved && saved.fill && saved.fill.length === P.sol.length ? saved
-      : { fill: P.sol.map(() => ''), marks: P.sol.map(() => ''), time: 0, done: false, help: 0 };
+      : fresh();
     paused = false;
     cur = P.entries[0].cells[0]; dir = P.entries[0].dir;
     renderAll();
@@ -213,6 +238,12 @@
       b.classList.toggle('sel', on);
       b.previousElementSibling.classList.toggle('on', on);
     });
+    document.querySelectorAll('[data-level]').forEach(b => {
+      const on = b.dataset.level === level;
+      b.classList.toggle('sel', on); b.previousElementSibling.classList.toggle('on', on);
+      b.disabled = oldDaily();
+    });
+    $('#lv-note').textContent = oldDaily() ? 'one grid before 18 dec' : level === 'easy' ? 'common words, some letters given' : level === 'hard' ? 'rarer words' : 'everyday words';
     const isDaily = mode === 'daily';
     $('#k-prev').hidden = !isDaily; $('#k-next').hidden = !isDaily;
     $('#k-new').hidden = isDaily;
@@ -221,6 +252,7 @@
     let label;
     if (isDaily) label = (dayKey(day) === dayKey(today()) ? 'daily · today · ' : 'daily · ') + DAYS[day.getDay()] + ' ' + day.getDate() + ' ' + MONTHS[day.getMonth()];
     else label = MODES[mode].label + ' · no. ' + String(seed % 100000).padStart(5, '0');
+    if (!oldDaily()) label += ' · ' + level;
     $('#p-name').textContent = label;
     $('#p-size').textContent = P.w + ' × ' + P.h + ' · ' + P.entries.length + ' words';
   }
@@ -239,6 +271,7 @@
       el.classList.toggle('bad', m === 'x' && !!S.fill[k]);
       el.classList.toggle('rev', m === 'r');
       el.classList.toggle('ok', m === 'v');
+      el.classList.toggle('giv', m === 'g');
     });
     $('#c-num').textContent = w.num + (w.dir === 'a' ? 'A' : 'D');
     $('#c-txt').textContent = w.clue;
@@ -333,7 +366,7 @@
   /* ---------- typing ---------- */
   function type(ch) {
     if (S.done || paused) return;
-    if (S.marks[cur] === 'r' || S.marks[cur] === 'v') { advance(); paint(); return; }
+    if (locked(cur)) { advance(); paint(); return; }
     S.fill[cur] = ch;
     S.marks[cur] = '';
     if (auto) checkCells([cur], true);
@@ -358,7 +391,6 @@
   }
   function back() {
     if (S.done || paused) return;
-    const locked = k => S.marks[k] === 'r' || S.marks[k] === 'v';
     if (S.fill[cur] && !locked(cur)) { S.fill[cur] = ''; S.marks[cur] = ''; after(); return; }
     const w = word(); const i = w.cells.indexOf(cur);
     if (i > 0) cur = w.cells[i - 1];
@@ -372,14 +404,14 @@
   function checkCells(cells, quiet) {
     let bad = 0;
     cells.forEach(k => {
-      if (!S.fill[k] || S.marks[k] === 'r') return;
+      if (!S.fill[k] || S.marks[k] === 'r' || S.marks[k] === 'g') return;
       if (S.fill[k] === P.sol[k]) S.marks[k] = 'v'; else { S.marks[k] = 'x'; bad++; }
     });
     if (!quiet) { S.help++; flash(bad ? bad + ' wrong' : 'all good'); }
   }
   function revealCells(cells) {
     let n = 0;
-    cells.forEach(k => { if (S.fill[k] !== P.sol[k] || S.marks[k] !== 'v') { if (S.fill[k] !== P.sol[k]) n++; S.fill[k] = P.sol[k]; S.marks[k] = 'r'; } });
+    cells.forEach(k => { if (S.marks[k] !== 'g' && (S.fill[k] !== P.sol[k] || S.marks[k] !== 'v')) { if (S.fill[k] !== P.sol[k]) n++; S.fill[k] = P.sol[k]; S.marks[k] = 'r'; } });
     S.help += n ? 1 : 0;
   }
   function allCells() { return P.sol.map((c, k) => c ? k : -1).filter(k => k >= 0); }
@@ -398,10 +430,10 @@
   function doClear() {
     if (scopeName === 'all' || S.done) {
       if (!confirmTwice('clear')) return;
-      S = { fill: P.sol.map(() => ''), marks: P.sol.map(() => ''), time: 0, done: false, help: 0 };
+      S = fresh();
       cur = P.entries[0].cells[0]; dir = P.entries[0].dir;
     } else {
-      scope()[scopeName].forEach(k => { if (S.marks[k] !== 'r' && S.marks[k] !== 'v') { S.fill[k] = ''; S.marks[k] = ''; } });
+      scope()[scopeName].forEach(k => { if (!locked(k)) { S.fill[k] = ''; S.marks[k] = ''; } });
     }
     after();
   }
@@ -427,7 +459,7 @@
     const wrong = cells.filter(k => S.fill[k] !== P.sol[k]).length;
     if (wrong) { flash('grid full · ' + wrong + (wrong === 1 ? ' letter is' : ' letters are') + ' wrong'); return; }
     S.done = true;
-    cells.forEach(k => { if (S.marks[k] !== 'r') S.marks[k] = ''; });
+    cells.forEach(k => { if (S.marks[k] !== 'r' && S.marks[k] !== 'g') S.marks[k] = ''; });
     const stats = store.get('cw1-stats', { solved: 0, clean: 0, best: {}, days: [] });
     stats.solved++;
     if (!S.help) stats.clean++;
@@ -472,7 +504,7 @@
     const was = dir;
     switch (k) {
       case 'Backspace': back(); break;
-      case 'Delete': if (S.marks[cur] !== 'r' && S.marks[cur] !== 'v') { S.fill[cur] = ''; S.marks[cur] = ''; } after(); break;
+      case 'Delete': if (!locked(cur)) { S.fill[cur] = ''; S.marks[cur] = ''; } after(); break;
       case 'ArrowLeft': if (dir !== 'a' && P.at[cur].a) dir = 'a'; else move(0, -1); paint(); break;
       case 'ArrowRight': if (dir !== 'a' && P.at[cur].a) dir = 'a'; else move(0, 1); paint(); break;
       case 'ArrowUp': if (dir !== 'd' && P.at[cur].d) dir = 'd'; else move(-1, 0); paint(); break;
@@ -519,6 +551,11 @@
     load(b.dataset.mode, b.dataset.mode === 'daily' ? { day: today() } : {});
   }));
   $('#k-new').addEventListener('click', () => load(mode, { seed: newSeed() }));
+  document.querySelectorAll('[data-level]').forEach(b => b.addEventListener('click', () => {
+    if (b.dataset.level === level) return;
+    save(); level = b.dataset.level; store.set('cw1-level', level);
+    load(mode, mode === 'daily' ? { day, noSave: true } : { seed, noSave: true });
+  }));
   $('#k-prev').addEventListener('click', () => { const d = new Date(day); d.setDate(d.getDate() - 1); load('daily', { day: d }); });
   $('#k-next').addEventListener('click', () => { const d = new Date(day); d.setDate(d.getDate() + 1); load('daily', { day: d }); });
   document.querySelectorAll('[data-scope]').forEach(b => b.addEventListener('click', () => setScope(b.dataset.scope)));
@@ -534,7 +571,7 @@
   $('#k-pause').addEventListener('click', () => { if (S.done) return; paused = !paused; paint(); });
   $('#grid-wrap .pz').addEventListener('click', () => { paused = false; paint(); });
   $('#k-share').addEventListener('click', () => {
-    const txt = 'CW-1 daily ' + dayKey(day) + ' · ' + $('#s-time').textContent + (S.help ? ' · ' + S.help + ' help' : ' · clean') + ' · hammi.ca/crossword/';
+    const txt = 'CW-1 daily ' + dayKey(day) + (oldDaily() ? '' : ' · ' + level) + ' · ' + $('#s-time').textContent + (S.help ? ' · ' + S.help + ' help' : ' · clean') + ' · hammi.ca/crossword/';
     (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => flash('copied'), () => flash(txt));
   });
   $('#k-again').addEventListener('click', () => {

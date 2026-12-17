@@ -311,3 +311,7 @@ button, .c { -webkit-tap-highlight-color: transparent; }
 .play .dbar .sync.lit { color: var(--g-mute); }
 .play .dbar .sync.lit::before { content: "● "; color: var(--orange); }
 @media (max-width: 560px) { .play .dbar .sync { max-width: 120px; overflow: hidden; text-overflow: ellipsis; } .play .prog { display: none; } }
+/* levels */
+.group .row3.lv { margin-bottom: 0; }
+.c.giv b { color: #6c6c69; }
+.c.cur.giv b { color: rgba(255,255,255,.8); }
