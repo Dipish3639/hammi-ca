@@ -43,7 +43,7 @@
     if (!dbp) dbp = new Promise((res, rej) => { const r = indexedDB.open('hammi-st1', 1); r.onupgradeneeded = () => { r.result.createObjectStore('songs', { keyPath: 'id' }); r.result.createObjectStore('audio', { keyPath: 'id' }); }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
     return dbp;
   }
-  async function idb(store, mode, fn) { const d = await db(); return new Promise((res, rej) => { const tx = d.transaction(store, mode), s = tx.objectStore(store); const r = fn(s); tx.oncomplete = () => res(r && r.result); tx.onerror = () => rej(tx.error); }); }
+  async function idb(store, mode, fn) { const d = await db(); return new Promise((res, rej) => { const tx = d.transaction(store, mode), s = tx.objectStore(store); const r = fn(s); tx.oncomplete = () => res(r && r.result); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error('aborted')); }); }
   let saveT = 0;
   function save() {
     $('#saved').textContent = 'saving';
@@ -60,10 +60,13 @@
   async function loadAudio(ids) {
     for (const id of ids) {
       if (audio.has(id)) continue;
-      const r = await idb('audio', 'readonly', s => s.get(id)).catch(() => null);
-      if (!r) continue;
-      const c = ensureCtx(true); const b = c.createBuffer(r.ch.length, r.ch[0].length, r.sr); r.ch.forEach((d, i) => b.copyToChannel(d, i));
-      audio.set(id, b); makePeaks(id);
+      try {
+        const r = await idb('audio', 'readonly', s => s.get(id)).catch(() => null);
+        if (!r || !r.ch || !r.ch.length) continue;
+        let b; try { b = new AudioBuffer({ numberOfChannels: r.ch.length, length: r.ch[0].length, sampleRate: r.sr }); } catch (e) { b = ensureCtx(true).createBuffer(r.ch.length, r.ch[0].length, r.sr); }
+        r.ch.forEach((d, i) => b.copyToChannel(d instanceof Float32Array ? d : new Float32Array(d), i));
+        audio.set(id, b); makePeaks(id);
+      } catch (e) { console.warn('ST-1: could not load recording', id, e); }
     }
   }
   function makePeaks(id) {
@@ -107,7 +110,7 @@
   }
   function audible(t) { const solo = P.tracks.some(x => x.solo); return !t.mute && (!solo || t.solo); }
   function syncStrips() {
-    if (!ctx) return;
+    if (!ctx || !P) return;
     env.bpm = P.bpm;
     for (const [id, s] of strips) if (!id.startsWith('__') && !track(id)) { try { s.vol.disconnect(); } catch (e) {} strips.delete(id); }
     if (MIC.mon && !track(MIC.mon)) setMonitor(null);
@@ -1909,12 +1912,13 @@
     bindTop(); bindArrange(); bindRoll(); bindFx(); bindKb(); bindLoops(); bindSprout(); bindIdeas();
     let s = null;
     try { const last = localStorage.getItem('st1-last'); if (last) s = await idb('songs', 'readonly', st => st.get(last)); if (!s) { const all = await listSongs(); s = all[0]; } } catch (e) {}
-    if (s) { migrate(s); await loadAudio(s.tracks.flatMap(t => t.clips.filter(c => c.audio).map(c => c.audio))).catch(() => {}); loadSong(s, true); }
+    if (s) { migrate(s); const ids = s.tracks.flatMap(t => t.clips.filter(c => c.audio).map(c => c.audio)); await loadAudio(ids).catch(() => {}); loadSong(s, true);
+      if (ids.some(id => !audio.has(id))) loadAudio(ids).then(() => { renderArrange(); if (ids.some(id => !audio.has(id))) toast('Some recordings in this song could not be loaded'); }).catch(() => {}); }
     else { loadSong(demoSong()); }
     toggleLoops(localStorage.getItem('st1-loops') !== '0' && innerWidth > 1180);
     setTab(UI.clip ? 'notes' : 'keys');
     if (navigator.permissions && navigator.permissions.query) navigator.permissions.query({ name: 'midi' }).then(r => { if (r.state === 'granted') midiInit(false); }).catch(() => {});
-    window.__st1 = { get P() { return P; }, MIC, get ideas() { return IDEAS; }, analysis: () => analysis(null), T, UI, PR, play, stop, renderMix, insertLoop, addTrack, curBeat, commit, syncAll, wav };
+    window.__st1 = { get P() { return P; }, MIC, audio, get ideas() { return IDEAS; }, analysis: () => analysis(null), T, UI, PR, play, stop, renderMix, insertLoop, addTrack, curBeat, commit, syncAll, wav };
   }
   init();
 })();
