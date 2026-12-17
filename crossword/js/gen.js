@@ -55,7 +55,7 @@
     let misses = 0;
     while (placed.length < target && misses < 6) {
       let best = null;
-      for (let k = 0; k < 90; k++) {
+      for (let k = 0; k < (words.length > 2000 ? 220 : 90); k++) {
         const w = pool[Math.floor(rand() * pool.length)];
         if (used.has(w.a)) continue;
         for (const p of placed) {
@@ -83,9 +83,9 @@
     return { g, placed, filled };
   }
 
-  function build(seedStr, n, target) {
+  function build(seedStr, n, target, pool) {
     const rand = rng(hash(seedStr));
-    const words = window.CW_WORDS;
+    const words = pool || window.CW_WORDS;
     let best = null;
     for (let t = 0; t < 14; t++) {
       const a = attempt(words, n, target, rand);
@@ -119,7 +119,8 @@
         entries.push({ num, dir: p.dir, ans: p.a, clue: p.c, cells });
       }
     });
-    entries.forEach(e => { e.clue = window.CW_WORDS.find(x => x.a === e.ans).c; });
+    const byA = new Map(words.map(x => [x.a, x.c]));
+    entries.forEach(e => { e.clue = byA.get(e.ans); });
     entries.sort((a, b) => (a.dir === b.dir ? a.num - b.num : a.dir === 'a' ? -1 : 1));
     return { w, h, sol, nums, entries };
   }

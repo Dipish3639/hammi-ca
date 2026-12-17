@@ -147,7 +147,9 @@
     else seed = opts.seed != null ? opts.seed : (store.get('cw1-last-' + mode, null) ?? newSeed());
     if (mode !== 'daily') { store.set('cw1-last-' + mode, seed); cloud.putLast(); }
     const m = MODES[mode];
-    P = window.CW_build(pid(), m.n, m.target);
+    // dailies before the big word list keep their first grid, so saved progress still fits
+    const pool = mode === 'daily' && dayKey(day) < '2026-12-18' ? window.CW_WORDS.slice(0, window.CW_V1) : window.CW_WORDS;
+    P = window.CW_build(pid(), m.n, m.target, pool);
     P.across = P.entries.filter(e => e.dir === 'a');
     P.down = P.entries.filter(e => e.dir === 'd');
     P.at = P.sol.map(() => ({ a: null, d: null }));
