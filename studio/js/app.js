@@ -138,6 +138,17 @@
     for (let i = 1; i < A.length; i++) if (b <= A[i].b) { const a = A[i - 1], z = A[i]; return z.b - a.b < 1e-9 ? z.v : a.v + (z.v - a.v) * (b - a.b) / (z.b - a.b); }
     return L.v;
   }
+  // each region plays through its own volume node on the track's strip, so the volume can change while it plays
+  function clipVol(c, s, cl) {
+    const m = s.cv || (s.cv = new Map()); let n = m.get(cl.id); const g = cl.gain ?? 1;
+    if (!n) { n = c.createGain(); n.gain.value = g; n._g = g; n.connect(s.input); m.set(cl.id, n); }
+    else if (Math.abs(n._g - g) > 1e-6) { n.gain.setTargetAtTime(g, c.currentTime, 0.015); n._g = g; } // undo, redo, song load
+    return n;
+  }
+  function setClipGain(cl, g) {
+    cl.gain = g;
+    for (const s of strips.values()) { const n = s.cv && s.cv.get(cl.id); if (n && ctx) { n.gain.setTargetAtTime(g, ctx.currentTime, 0.015); n._g = g; } }
+  }
   // schedule everything between beats b0 and b1. b2t maps beat -> context time.
   function scheduleRange(c, S, b0, b1, b2t, opt) {
     const sp = 60 / P.bpm;
@@ -159,7 +170,7 @@
           if (from == null) continue;
           const off = (cl.off || 0) * sp + (from - cl.start) * sp; if (off >= buf.duration) continue;
           const end = Math.min(ce, opt.until ?? ce);
-          const src = c.createBufferSource(); src.buffer = buf; const g = c.createGain(), base = cl.gain ?? 1; src.connect(g); g.connect(s.input);
+          const src = c.createBufferSource(); src.buffer = buf; const g = c.createGain(), base = 1; src.connect(g); g.connect(clipVol(c, s, cl));
           const when = b2t(from), dur = Math.max(0.01, (end - from) * sp);
           { const [fi, fo] = fadeLens(cl), x0 = from - cl.start, x1 = end - cl.start, tt = x => Math.max(b2t(cl.start + x), c.currentTime);
             g.gain.setValueAtTime(base * fadeAt(cl, x0), tt(x0));
@@ -180,11 +191,11 @@
             if (d <= 0) continue;
             const when = b2t(pos);
             if (when < c.currentTime - 0.01) continue;
-            let out = s.input;
+            const cvn = clipVol(c, s, cl); let out = cvn;
             if (cl.fi || cl.fo) { // a note inside a fade gets its own gain that follows the fade while it rings
               const [fi, fo] = fadeLens(cl), x0 = pos - cl.start, x1 = x0 + d;
               if (x0 < fi || x1 > cl.len - fo) {
-                const fg = c.createGain(), tt = x => Math.max(b2t(cl.start + x), c.currentTime); fg.connect(s.input); out = fg;
+                const fg = c.createGain(), tt = x => Math.max(b2t(cl.start + x), c.currentTime); fg.connect(cvn); out = fg;
                 fg.gain.setValueAtTime(fadeAt(cl, x0), tt(x0));
                 for (const x of [fi, cl.len - fo].filter(x => x > x0 && x < x1).sort((a, b) => a - b)) fg.gain.linearRampToValueAtTime(fadeAt(cl, x), tt(x));
                 fg.gain.linearRampToValueAtTime(fadeAt(cl, x1), tt(x1));
@@ -508,7 +519,7 @@
   function clipEl(t, c) {
     const d = el('div', 'clip' + (UI.sel.has(c.id) ? ' sel' : '')); d.dataset.c = c.id;
     d.style.left = c.start * beatW() + 'px'; d.style.width = Math.max(4, c.len * beatW()) + 'px'; d.style.setProperty('--c', t.color);
-    d.innerHTML = `<span class="cn">${esc(c.name || t.name)}</span><canvas></canvas><span class="fade i"></span><span class="fade o"></span><span class="eh l" data-h="l"></span><span class="eh r" data-h="r"></span><span class="fh i" data-f="fi" title="Drag to fade in · double-click to remove"></span><span class="fh o" data-f="fo" title="Drag to fade out · double-click to remove"></span>`;
+    d.innerHTML = `<span class="cn">${cnHtml(t, c)}</span><canvas></canvas><span class="fade i"></span><span class="fade o"></span><span class="eh l" data-h="l"></span><span class="eh r" data-h="r"></span><span class="fh i" data-f="fi" title="Drag to fade in · double-click to remove"></span><span class="fh o" data-f="fo" title="Drag to fade out · double-click to remove"></span>`;
     fadeCss(d, c);
     requestAnimationFrame(() => drawClip(d, t, c));
     return d;
@@ -523,7 +534,7 @@
       const pk = peaks.get(c.audio); if (!pk) return; const per = 200 * spb(); // peaks per beat
       const mid = h / 2;
       g.beginPath();
-      for (let x = 0; x < w; x++) { const b = (c.off || 0) + x / sx; const i = Math.floor(b * per) * 2; if (i >= pk.length) break; const lo = pk[i], hi = pk[i + 1]; g.rect(x, mid - hi * mid * 0.95, 1, Math.max(1, (hi - lo) * mid * 0.95)); }
+      for (let x = 0; x < w; x++) { const b = (c.off || 0) + x / sx; const i = Math.floor(b * per) * 2; if (i >= pk.length) break; const cg = Math.min(c.gain ?? 1, 2), lo = Math.max(-1, pk[i] * cg), hi = Math.min(1, pk[i + 1] * cg); g.rect(x, mid - hi * mid * 0.95, 1, Math.max(1, (hi - lo) * mid * 0.95)); }
       g.fill(); return;
     }
     const notes = c.notes; const clen = c.clen || c.len;
@@ -544,8 +555,10 @@
     }
     if (clen < c.len) { g.fillStyle = 'rgba(0,0,0,.28)'; for (let b = clen - (c.off || 0) % clen; b < c.len; b += clen) if (b > 0.01) g.fillRect(b * sx, 0, 1, h); }
   }
+  const dbTxt = g => { if (g <= 0.001) return 'muted'; const db = 20 * Math.log10(g); return Math.abs(db) < 0.05 ? '0 dB' : (db > 0 ? '+' : '−') + Math.abs(db).toFixed(1) + ' dB'; };
+  function cnHtml(t, c) { const g = c.gain ?? 1; return esc(c.name || t.name) + (Math.abs(g - 1) > 0.004 ? `<em>${dbTxt(g)}</em>` : ''); }
   function fadeCss(d, c) { const [fi, fo] = fadeLens(c), W = beatW(); d.style.setProperty('--fi', fi * W + 'px'); d.style.setProperty('--fo', fo * W + 'px'); d.classList.toggle('faded', fi > 0 || fo > 0); }
-  function redrawClip(id) { const [t, c] = clipOf(id); const d = document.querySelector(`.clip[data-c="${id}"]`); if (t && d) { d.querySelector('.cn').textContent = c.name || t.name; drawClip(d, t, c); } }
+  function redrawClip(id) { const [t, c] = clipOf(id); const d = document.querySelector(`.clip[data-c="${id}"]`); if (t && d) { d.querySelector('.cn').innerHTML = cnHtml(t, c); drawClip(d, t, c); } }
   function drawRuler() {
     const cv = $('#ruler'), w = P.bars * barW(), dpr = Math.min(2, devicePixelRatio || 1), h = 34;
     const vis = Math.min(w, 16000);
@@ -867,7 +880,12 @@
   function clipMenu(e) {
     const one = UI.sel.size === 1 ? clipOf([...UI.sel][0]) : [null, null];
     const [t, c] = one;
+    const sel = [...UI.sel].map(id => clipOf(id)).filter(([x]) => x), v0 = sel.length ? (sel[0][1].gain ?? 1) : 1;
+    const volFmt = v => Math.round(v * 100) + '% · ' + dbTxt(v);
+    const volIn = v => { for (const [x, cl] of sel) { setClipGain(cl, v); const d = document.querySelector(`.clip[data-c="${cl.id}"]`); if (d) { d.querySelector('.cn').innerHTML = cnHtml(x, cl); if (cl.audio) drawClip(d, x, cl); } } };
     showMenu(e.clientX, e.clientY, [
+      ['slider', sel.length > 1 ? 'volume · ' + sel.length + ' regions' : 'region volume', v0, volIn, () => commit(), volFmt],
+      ['hr'],
       ['Edit notes', () => openEditor(), !c || !!c.audio, '', 'Dbl-click'],
       ['Split at playhead', () => splitAt(T.playing ? curBeat() : T.pos), false, '', 'S'],
       ['Duplicate', dupSel, false, '', 'Ctrl+D'],
@@ -1358,6 +1376,9 @@
       if (it[0] === 'hr') { m.appendChild(el('hr')); continue; }
       if (it[0] === 'mh') { m.appendChild(el('div', 'mh', esc(it[1]))); continue; }
       if (it[0] === 'colors') { const t = it[1]; const row = el('div', '', ''); row.style.cssText = 'display:flex;gap:6px;padding:4px 10px 8px'; for (const c of COLORS) { const b = el('button'); b.style.cssText = `width:18px;height:18px;padding:0;border-radius:3px;background:${c};box-shadow:${t.color === c ? '0 0 0 2px #fff' : 'none'}`; b.onclick = () => { t.color = c; commit(); renderArrange(); syncDock(); hideMenu(); }; row.appendChild(b); } m.appendChild(row); continue; }
+      if (it[0] === 'slider') { const [, label, val, onIn, onDone, fmt] = it; const row = el('div', 'msl', `<label>${esc(label)}</label><input type="range" min="0" max="2" step="0.01" value="${val}" aria-label="${esc(label)}"><output>${fmt(val)}</output>`); const r = row.querySelector('input'), o = row.querySelector('output');
+        r.oninput = () => { o.textContent = fmt(+r.value); onIn(+r.value); }; r.onchange = () => onDone(+r.value);
+        r.ondblclick = () => { r.value = 1; o.textContent = fmt(1); onIn(1); onDone(1); }; m.appendChild(row); continue; }
       const [label, fn, dis, cls, sc] = it; const b = el('button', cls || '', esc(label) + (sc ? `<small>${esc(sc)}</small>` : '')); if (dis) { b.disabled = true; b.style.opacity = .4; }
       b.onclick = () => { hideMenu(); fn(); }; m.appendChild(b);
     }
@@ -1569,6 +1590,7 @@
   const typing = new Set();
   function onKey(e) {
     const tg = e.target; if (tg.closest && tg.closest('input, select, textarea, [contenteditable]') && tg.type !== 'range') return;
+    if (tg.closest && tg.closest('#menu') && e.key !== 'Escape') return; // the region volume slider owns its arrow keys
     if (!$('#modal').hidden) { if (e.key === 'Escape') closeModal(); return; }
     const k = e.key.toLowerCase(), mod = e.ctrlKey || e.metaKey;
     if (mod && k === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
