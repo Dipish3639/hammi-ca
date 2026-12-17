@@ -127,7 +127,6 @@
     [0, 1].forEach(i => L.push({ id: g.id + '-m' + i, name: g.ln[i], genre: g.id, type: 'Melody', inst: g.lead[i], beats: 16, notes: melody(P[i], g.scale, (g.bpm * 31 + i * 977) | 0, 67, i ? 0.75 : 1) }));
     if (g.arp) L.push({ id: g.id + '-a', name: g.name + ' arp', genre: g.id, type: 'Arp', inst: g.arp, beats: 16, notes: arp(P[0], g.bpm > 140 ? 0.25 : g.id === 'ambient' ? 0.5 : 0.25, g.id === 'chiptune' ? 72 : 60, g.id === 'ambient' ? 'updown' : 'up') });
   }
-  ST.GEN = { drums, chords, bass, melody, arp, Q, CR, BR };
   ST.LOOPS = L;
   ST.GENRES = G.map(g => ({ id: g.id, name: g.name, bpm: g.bpm, mode: g.mode }));
   ST.LOOP_TYPES = ['Drums', 'Bass', 'Chords', 'Melody', 'Arp'];

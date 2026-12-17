@@ -19,7 +19,7 @@
     if (localStorage.getItem('hammi-accent') === 'blue') document.documentElement.classList.add('accent-blue');
   } catch (e) {}
 </script>
-<link rel="stylesheet" href="st.css?v=6">
+<link rel="stylesheet" href="st.css?v=7">
 </head>
 <body>
 <div class="studio" id="studio">
@@ -89,8 +89,6 @@
     <nav class="tabs" id="tabs">
       <div class="trackcard" id="tcard"><i id="tc-col"></i><span id="tc-name">No track</span><small id="tc-inst"></small></div>
       <div class="tabk"><span class="led"></span><button class="k grey" data-tab="notes">notes</button></div>
-      <div class="tabk"><span class="led"></span><button class="k grey" data-tab="sprout" title="Loopsprout: moods, chords, sparks and hum-to-notes">sprout</button></div>
-      <div class="tabk"><span class="led"></span><button class="k grey" data-tab="ideas" title="What would sound good with your song">ideas</button></div>
       <div class="tabk"><span class="led"></span><button class="k grey" data-tab="sound">sound</button></div>
       <div class="tabk"><span class="led"></span><button class="k grey" data-tab="fx">effects</button></div>
       <div class="tabk"><span class="led"></span><button class="k grey" data-tab="keys">keys</button></div>
@@ -109,26 +107,6 @@
         <span class="hint" id="nhint">Click to add a note · drag to move · drag the end to make it longer · right-click to delete · shift-drag to select</span>
       </div>
       <div class="display roll" id="roll"><canvas id="rollc"></canvas><div class="empty" id="rollempty"><p>Pick a region on the timeline, or double-click an empty spot on a track to make one.</p></div></div>
-    </div>
-    <div class="pane" id="p-sprout">
-      <div class="ptools sprt">
-        <div class="chips" id="moods"></div>
-        <button class="k orange sm" id="sp-mel" title="Write a melody that fits the chords into this region">✦ spark melody</button>
-        <button class="k grey sm" id="sp-beat" title="Write a beat into this drum region">spark beat</button>
-        <button class="k grey sm" id="sp-chords" title="Pick a new 4-chord progression">new chords</button>
-        <button class="k grey sm" id="sp-hum" title="Hum along and turn it into notes">hum a tune</button>
-        <button class="k grey sm" id="sp-pad" title="New track playing the chords">+ chords</button>
-        <button class="k grey sm" id="sp-bass" title="New track with a bass line on the chords">+ bass</button>
-        <button class="k grey sm" id="sp-clr" title="Empty this region">clear</button>
-        <span class="hint" id="sp-hint">Glowing cells fit the chord. Drag across a row for a long note. Click a chord to change it.</span>
-      </div>
-      <div class="display sgrid" id="sgrid"><canvas id="sgc"></canvas>
-        <div class="empty" id="sgempty"><div><p><b>Loopsprout lives here now.</b> Pick a mood, then start a sprout: a 4-bar idea with a melody, a bass line and a beat that all fit together. Or pick an instrument or drum region and spark ideas into it.</p><button class="k orange" id="sp-start">✦ start a sprout</button></div></div>
-      </div>
-    </div>
-    <div class="pane" id="p-ideas">
-      <div class="ptools"><button class="k orange sm" id="id-listen">listen again</button><span class="hint" id="id-hint">ST-1 listens to the notes in your song, works out the key and chords, and suggests what fits.</span></div>
-      <div class="ideas" id="ideas"></div>
     </div>
     <div class="pane" id="p-sound"><div class="sound" id="soundlist"></div></div>
     <div class="pane" id="p-fx">
@@ -149,7 +127,7 @@
 
 <script src="js/synth.js?v=1"></script>
 <script src="js/fx.js?v=1"></script>
-<script src="js/loops.js?v=2"></script>
-<script src="js/app.js?v=7"></script>
+<script src="js/loops.js?v=3"></script>
+<script src="js/app.js?v=8"></script>
 </body>
 </html>
