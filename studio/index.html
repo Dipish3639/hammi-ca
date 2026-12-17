@@ -19,7 +19,7 @@
     if (localStorage.getItem('hammi-accent') === 'blue') document.documentElement.classList.add('accent-blue');
   } catch (e) {}
 </script>
-<link rel="stylesheet" href="st.css?v=2">
+<link rel="stylesheet" href="st.css?v=3">
 </head>
 <body>
 <div class="studio" id="studio">
@@ -90,6 +90,7 @@
       <div class="trackcard" id="tcard"><i id="tc-col"></i><span id="tc-name">No track</span><small id="tc-inst"></small></div>
       <div class="tabk"><span class="led"></span><button class="k grey" data-tab="notes">notes</button></div>
       <div class="tabk"><span class="led"></span><button class="k grey" data-tab="sprout" title="Loopsprout: moods, chords, sparks and hum-to-notes">sprout</button></div>
+      <div class="tabk"><span class="led"></span><button class="k grey" data-tab="ideas" title="What would sound good with your song">ideas</button></div>
       <div class="tabk"><span class="led"></span><button class="k grey" data-tab="sound">sound</button></div>
       <div class="tabk"><span class="led"></span><button class="k grey" data-tab="fx">effects</button></div>
       <div class="tabk"><span class="led"></span><button class="k grey" data-tab="keys">keys</button></div>
@@ -103,6 +104,7 @@
         <button class="k grey sm" id="n-oct-d" title="Down an octave">−12</button><button class="k grey sm" id="n-oct-u" title="Up an octave">+12</button>
         <button class="k grey sm" id="n-dup" title="Repeat the loop part (double it)">double</button>
         <button class="k grey sm" id="n-del" title="Delete selected (Del)">delete</button>
+        <button class="k grey sm" id="n-fits" title="Light up the notes that fit the rest of your song">fits</button>
         <label class="gl">loop part</label><select id="nclen"></select>
         <span class="hint" id="nhint">Click to add a note · drag to move · drag the end to make it longer · right-click to delete · shift-drag to select</span>
       </div>
@@ -124,6 +126,10 @@
         <div class="empty" id="sgempty"><div><p><b>Loopsprout lives here now.</b> Pick a mood, then start a sprout: a 4-bar idea with a melody, a bass line and a beat that all fit together. Or pick an instrument or drum region and spark ideas into it.</p><button class="k orange" id="sp-start">✦ start a sprout</button></div></div>
       </div>
     </div>
+    <div class="pane" id="p-ideas">
+      <div class="ptools"><button class="k orange sm" id="id-listen">listen again</button><span class="hint" id="id-hint">ST-1 listens to the notes in your song, works out the key and chords, and suggests what fits.</span></div>
+      <div class="ideas" id="ideas"></div>
+    </div>
     <div class="pane" id="p-sound"><div class="sound" id="soundlist"></div></div>
     <div class="pane" id="p-fx">
       <div class="ptools"><button class="k orange sm" id="fx-add">+ add effect</button><label class="gl">presets</label><select id="fx-pre"></select><span class="hint">Effects run left to right. The light turns one off for a moment.</span></div>
@@ -143,7 +149,7 @@
 
 <script src="js/synth.js?v=1"></script>
 <script src="js/fx.js?v=1"></script>
-<script src="js/loops.js?v=1"></script>
-<script src="js/app.js?v=2"></script>
+<script src="js/loops.js?v=2"></script>
+<script src="js/app.js?v=3"></script>
 </body>
 </html>

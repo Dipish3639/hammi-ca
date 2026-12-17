@@ -26,16 +26,16 @@
   const spb = () => 60 / P.bpm;
 
   // ---------------------------------------------------------------- history + autosave
-  const H = { list: [], i: -1 };
+  const H = { list: [], i: -1, v: 0 };
   function commit(noSave) {
     const s = JSON.stringify(P);
     if (H.list[H.i] === s) return;
-    H.list = H.list.slice(0, H.i + 1); H.list.push(s); if (H.list.length > 100) H.list.shift(); H.i = H.list.length - 1;
+    H.list = H.list.slice(0, H.i + 1); H.list.push(s); if (H.list.length > 100) H.list.shift(); H.i = H.list.length - 1; H.v++;
     if (!noSave) save();
   }
   function undo() { if (H.i <= 0) return toast('Nothing to undo'); H.i--; restore(); }
   function redo() { if (H.i >= H.list.length - 1) return; H.i++; restore(); }
-  function restore() { const sel = UI.clip; P = JSON.parse(H.list[H.i]); UI.sel.clear(); if (!clipOf(sel)[1]) UI.clip = null; if (!track(UI.track)) UI.track = P.tracks[0]?.id || null; syncAll(); save(); }
+  function restore() { const sel = UI.clip; P = JSON.parse(H.list[H.i]); H.v++; UI.sel.clear(); if (!clipOf(sel)[1]) UI.clip = null; if (!track(UI.track)) UI.track = P.tracks[0]?.id || null; syncAll(); save(); }
 
   // IndexedDB
   let dbp = null;
@@ -109,7 +109,7 @@
   function syncStrips() {
     if (!ctx) return;
     env.bpm = P.bpm;
-    for (const [id, s] of strips) if (!track(id)) { try { s.vol.disconnect(); } catch (e) {} strips.delete(id); }
+    for (const [id, s] of strips) if (!id.startsWith('__') && !track(id)) { try { s.vol.disconnect(); } catch (e) {} strips.delete(id); }
     for (const t of P.tracks) {
       let s = strips.get(t.id);
       if (!s) { s = buildStrip(ctx, t, master.input, env); strips.set(t.id, s); }
@@ -128,7 +128,7 @@
   // schedule everything between beats b0 and b1. b2t maps beat -> context time.
   function scheduleRange(c, S, b0, b1, b2t, opt) {
     const sp = 60 / P.bpm;
-    for (const t of P.tracks) {
+    for (const t of (opt.aud ? P.tracks.concat([opt.aud]) : P.tracks)) {
       const s = S.get(t.id); if (!s) continue;
       for (const cl of t.clips) {
         const ce = cl.start + cl.len; if (ce <= b0 || cl.start >= b1) continue;
@@ -198,15 +198,15 @@
       if (endB <= T.sched) break;
       const metro = P.metro || (T.counting && T.sched < T.countEnd);
       if (looping && T.sched < L.e && endB >= L.e) {
-        scheduleRange(ctx, strips, T.sched, L.e, b2t, { fresh: T.fresh, until: L.e, metro, metroDest: ctx.destination });
+        scheduleRange(ctx, strips, T.sched, L.e, b2t, { fresh: T.fresh, until: L.e, metro, metroDest: ctx.destination, aud: T.aud });
         T.prevA = T.a; T.a = { t: b2t(L.e), b: L.s }; T.sched = L.s; T.fresh = true; continue;
       }
       const to = endB;
       if (T.counting && T.sched < T.countEnd && to > T.countEnd && !P.metro) {
-        scheduleRange(ctx, strips, T.sched, T.countEnd, b2t, { fresh: T.fresh, metro: true, metroDest: ctx.destination });
+        scheduleRange(ctx, strips, T.sched, T.countEnd, b2t, { fresh: T.fresh, metro: true, metroDest: ctx.destination, aud: T.aud });
         T.sched = T.countEnd; T.fresh = true; continue;
       }
-      scheduleRange(ctx, strips, T.sched, to, b2t, { fresh: T.fresh, until: looping ? L.e : undefined, metro, metroDest: ctx.destination });
+      scheduleRange(ctx, strips, T.sched, to, b2t, { fresh: T.fresh, until: looping ? L.e : undefined, metro, metroDest: ctx.destination, aud: T.aud });
       T.sched = to; T.fresh = false;
     }
     // drop finished voices
@@ -224,6 +224,7 @@
     for (const s of strips.values()) { for (const x of s.voices) x.v.kill ? x.v.kill(now) : x.v.stop(now); s.voices = []; for (const src of s.src) try { src.stop(now); } catch (e) {} s.src = []; }
     if (T.rec) finishRec();
     if (T.hum) humFinish(true);
+    if (T.aud) { T.aud = null; audUi(); }
     T.pos = Math.max(0, b);
     document.body.classList.remove('playing');
     drawPlayhead(); updLcd();
@@ -707,17 +708,27 @@
     g.fillStyle = '#0b0b0c'; g.fillRect(0, 0, w, h);
     // rows
     const r0 = Math.max(0, Math.floor(PR.sy / G.rh)), r1 = Math.min(G.nrows, Math.ceil((PR.sy + gridH) / G.rh) + 1);
+    const AN = (!G.drum && UI.fits) ? analysis(t.id) : null;
     g.save(); g.beginPath(); g.rect(G.KW, TOP, w - G.KW, gridH); g.clip();
     for (let r = r0; r < r1; r++) {
       const p = pOfRow(G, r), y = Y(r);
       const black = !G.drum && [1, 3, 6, 8, 10].includes(p % 12);
-      const inScale = !G.drum && ST.SCALES[P.mode === 'major' ? 'major' : 'minor'].includes(((p - P.key) % 12 + 12) % 12);
+      const inScale = !G.drum && ST.SCALES[(AN ? AN.mode : P.mode) === 'major' ? 'major' : 'minor'].includes(((p - (AN ? AN.key : P.key)) % 12 + 12) % 12);
       g.fillStyle = black ? '#0e0e0f' : (r % 2 && G.drum) ? '#141415' : '#121213'; g.fillRect(G.KW, y, w, G.rh);
       if (inScale && !black) { g.fillStyle = 'rgba(255,255,255,.012)'; g.fillRect(G.KW, y, w, G.rh); }
       g.fillStyle = (!G.drum && p % 12 === 0) ? '#2a2a2c' : '#18181a'; g.fillRect(G.KW, y + G.rh - 1, w, 1);
     }
     // beats + grid
     const b0 = Math.max(0, Math.floor(PR.sx)), b1 = PR.sx + (w - G.KW) / PR.ppb;
+    if (AN && AN.bars.length) { // notes that fit the rest of the song glow
+      const absStart = c.start - (c.off || 0);
+      for (let bb = Math.floor(PR.sx / sig) * sig; bb < Math.min(b1, showLen); bb += sig) {
+        const ch = AN.bars[Math.floor((absStart + bb) / sig)]; if (!ch) continue;
+        const x0 = X(bb), x1 = X(Math.min(bb + sig, showLen));
+        for (let r = r0; r < r1; r++) { const pc = ((pOfRow(G, r) % 12) + 12) % 12; if (!ch.pcs.includes(pc)) continue; g.fillStyle = pc === ch.root ? 'rgba(255,90,31,.16)' : 'rgba(255,90,31,.09)'; g.fillRect(x0 + 1, Y(r) + 1, x1 - x0 - 2, G.rh - 2); }
+        g.fillStyle = 'rgba(255,106,51,.75)'; g.font = '400 9px "IBM Plex Mono", monospace'; g.textBaseline = 'top'; g.fillText(ch.label, x0 + 4, TOP + 3);
+      }
+    }
     if (grid * PR.ppb >= 6) for (let b = Math.floor(PR.sx / grid) * grid; b < b1; b += grid) { g.fillStyle = '#19191b'; g.fillRect(Math.round(X(b)), TOP, 1, gridH); }
     for (let b = b0; b < b1; b++) { g.fillStyle = b % sig === 0 ? '#3a3a3c' : '#242426'; g.fillRect(Math.round(X(b)), TOP, 1, gridH); }
     // past the loop part
@@ -844,6 +855,8 @@
     $('#n-dup').onclick = () => { const [t, c] = curClip(); if (!c) return; const L = c.clen || c.len; c.notes.push(...c.notes.map(n => Object.assign({}, n, { t: n.t + L }))); c.clen = L * 2; if (c.len < c.clen) c.len = c.clen; extendBars(); commit(); renderArrange(); syncRollTools(); reqRoll(); };
     $('#nclen').onchange = e => { const [t, c] = curClip(); if (!c) return; const v = +e.target.value; c.clen = v; c.notes = c.notes.filter(n => n.t < v); for (const n of c.notes) n.d = Math.min(n.d, v - n.t); if (c.len < v) c.len = v; extendBars(); commit(); renderArrange(); reqRoll(); };
     $('#ngrid').onchange = () => reqRoll();
+    UI.fits = localStorage.getItem('st1-fits') !== '0'; $('#n-fits').classList.toggle('on', UI.fits);
+    $('#n-fits').onclick = () => { UI.fits = !UI.fits; $('#n-fits').classList.toggle('on', UI.fits); try { localStorage.setItem('st1-fits', UI.fits ? '1' : '0'); } catch (e) {} reqRoll(); };
   }
   function syncRollTools() {
     const [t, c] = curClip(); const sel = $('#nclen');
@@ -865,7 +878,7 @@
     const t = track(UI.track);
     $('#tc-name').textContent = t ? t.name : 'No track yet'; $('#tc-inst').textContent = t ? (t.kind === 'audio' ? 'audio' : instName(t.inst)) : '';
     $('#tcard').style.setProperty('--c', t ? t.color : 'var(--rule)');
-    if (UI.tab === 'sound') renderSound(); else if (UI.tab === 'fx') renderRack(); else if (UI.tab === 'keys') renderKb(); else if (UI.tab === 'notes') { drawRoll(true); syncRollTools(); } else if (UI.tab === 'sprout') drawSprout();
+    if (UI.tab === 'sound') renderSound(); else if (UI.tab === 'fx') renderRack(); else if (UI.tab === 'keys') renderKb(); else if (UI.tab === 'notes') { drawRoll(true); syncRollTools(); } else if (UI.tab === 'sprout') drawSprout(); else if (UI.tab === 'ideas') renderIdeas();
   }
   function renderSound() {
     const box = $('#soundlist'), t = track(UI.track); box.innerHTML = '';
@@ -1242,6 +1255,203 @@
     new ResizeObserver(() => { if (UI.tab === 'sprout') reqSprout(); }).observe($('#sgrid'));
   }
 
+  // ---------------------------------------------------------------- ideas: listen to the song, suggest what fits
+  // Reads the notes already in the song, works out the key and the chord in each bar and which parts are there,
+  // then offers parts and loops that fit, each one playable on top of the song before you add it.
+  const KK_MAJ = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88], KK_MIN = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+  const CH_T = [['maj', [0, 4, 7], ''], ['min', [0, 3, 7], 'm'], ['7', [0, 4, 7, 10], '7'], ['m7', [0, 3, 7, 10], 'm7'], ['maj7', [0, 4, 7, 11], 'maj7'], ['sus4', [0, 5, 7], 'sus4'], ['sus2', [0, 2, 7], 'sus2'], ['dim', [0, 3, 6], '°']];
+  const QMAP = { maj: 'M', min: 'm', '7': '7', m7: 'm7', maj7: 'M7', sus4: 'sus4', sus2: 'sus2', dim: 'dim' };
+  const anCache = new Map(); UI.seeds = {};
+  function songNotes(exclude) {
+    const out = [];
+    for (const t of P.tracks) {
+      if (t.kind !== 'inst' || t.id === exclude || !audible(t)) continue;
+      for (const c of t.clips) { if (c.audio) continue; const clen = c.clen || c.len, off = c.off || 0, ce = c.start + c.len;
+        for (const n of c.notes) { const base = c.start + n.t - off; for (let k = Math.ceil((c.start - base) / clen - 1e-9); ; k++) { const pos = base + k * clen; if (pos >= ce) break; out.push({ p: n.p, s: pos, e: Math.min(pos + n.d, ce), v: n.v }); } } }
+    }
+    return out;
+  }
+  function corr(a, b) { const ma = a.reduce((x, y) => x + y, 0) / a.length, mb = b.reduce((x, y) => x + y, 0) / b.length; let x = 0, ya = 0, yb = 0; for (let i = 0; i < a.length; i++) { x += (a[i] - ma) * (b[i] - mb); ya += (a[i] - ma) ** 2; yb += (b[i] - mb) ** 2; } return ya && yb ? x / Math.sqrt(ya * yb) : 0; }
+  function songRoles() {
+    const r = { drums: false, bass: false, chords: false, melody: false, audio: false };
+    for (const t of P.tracks) {
+      if (!audible(t) || !t.clips.some(c => c.audio || (c.notes && c.notes.length))) continue;
+      if (t.kind === 'drums') { r.drums = true; continue; } if (t.kind === 'audio') { r.audio = true; continue; }
+      const ns = []; const starts = new Set(); for (const c of t.clips) for (const n of c.notes) { ns.push(n.p); starts.add(c.id + ':' + Math.round(n.t * 8)); }
+      ns.sort((a, b) => a - b); const med = ns[ns.length >> 1], poly = ns.length / starts.size;
+      if (med < 50) r.bass = true; else if (poly >= 2.2) r.chords = true; else r.melody = true;
+    }
+    return r;
+  }
+  function analyze(notes) {
+    const sig = P.sig, res = { empty: !notes.length, key: P.key, mode: P.mode, conf: 0, bars: [], roles: songRoles() };
+    if (!notes.length) return res;
+    const hist = new Array(12).fill(0); let end = 0;
+    for (const n of notes) { hist[((n.p % 12) + 12) % 12] += (n.e - n.s) * (0.5 + n.v); end = Math.max(end, n.e); }
+    let best = { r: -2, k: 0, mode: 'major' }, mine = -2;
+    for (let k = 0; k < 12; k++) for (const [mode, prof] of [['major', KK_MAJ], ['minor', KK_MIN]]) { const rot = hist.map((_, i) => prof[((i - k) % 12 + 12) % 12]); const r = corr(hist, rot); if (r > best.r) best = { r, k, mode }; if (k === P.key && mode === P.mode) mine = r; }
+    if (best.r - mine < 0.06) best = { r: mine, k: P.key, mode: P.mode }; // a near tie (e.g. only a few notes): trust the key the song is set to
+    res.key = best.k; res.mode = best.mode; res.conf = best.r;
+    const scale = ST.SCALES[best.mode].map(x => (x + best.k) % 12), nb = Math.min(256, Math.ceil(end / sig - 1e-6));
+    const bh = Array.from({ length: nb }, () => new Array(12).fill(0)), low = Array.from({ length: nb }, () => ({ p: 999, w: 0 }));
+    for (const n of notes) {
+      const pc = ((n.p % 12) + 12) % 12, b0 = Math.floor(n.s / sig), b1 = Math.min(nb - 1, Math.floor((n.e - 1e-6) / sig));
+      for (let b = b0; b <= b1; b++) { const ov = Math.min(n.e, (b + 1) * sig) - Math.max(n.s, b * sig); if (ov <= 0) continue; const w = ov * (0.5 + n.v); bh[b][pc] += w; if (n.p < low[b].p) low[b] = { p: n.p, w }; }
+    }
+    for (let b = 0; b < nb; b++) {
+      const h = bh[b].slice(); if (low[b].p < 999) h[((low[b].p % 12) + 12) % 12] += low[b].w * 0.8; // the lowest note counts extra
+      const tot = h.reduce((a, x) => a + x, 0); if (tot < 0.05) { res.bars.push(null); continue; }
+      let bc = null;
+      for (let root = 0; root < 12; root++) for (const [q, iv, suf] of CH_T) {
+        const pcs = iv.map(i => (root + i) % 12); let sc = 0;
+        for (let pc = 0; pc < 12; pc++) sc += pcs.includes(pc) ? h[pc] : -0.6 * h[pc];
+        sc -= 0.3 * tot * pcs.filter(pc => h[pc] < 0.08 * tot).length;
+        sc += 0.35 * h[root];
+        if (pcs.every(pc => scale.includes(pc))) sc += 0.12 * tot;
+        if (q !== 'maj' && q !== 'min') sc -= 0.04 * tot;
+        if (!bc || sc > bc.sc) bc = { sc, root, q, pcs, label: KEYS[root] + suf };
+      }
+      res.bars.push(bc);
+    }
+    for (let b = 0; b < nb; b++) if (!res.bars[b]) res.bars[b] = res.bars[b - 1] || res.bars.find(x => x) || null;
+    return res;
+  }
+  function analysis(exclude) {
+    const k = H.v + '|' + (exclude || '');
+    if (anCache.has(k)) return anCache.get(k);
+    let notes = songNotes(exclude), self = false;
+    if (!notes.length && exclude) { notes = songNotes(null); self = true; }
+    const res = analyze(notes); res.self = self;
+    if (anCache.size > 24) anCache.clear(); anCache.set(k, res); return res;
+  }
+  const keyName = (k, m) => KEYS[k] + ' ' + m;
+  function progFor(an, nb) {
+    if (!an.bars.length) { const d = an.mode === 'major' ? [[0, 'M'], [7, 'M'], [9, 'm'], [5, 'M']] : [[0, 'm'], [8, 'M'], [3, 'M'], [10, 'M']]; return Array.from({ length: nb }, (_, b) => [(d[b % 4][0] + an.key) % 12, d[b % 4][1]]); }
+    return Array.from({ length: nb }, (_, b) => { const x = an.bars[b] || an.bars[b % an.bars.length]; return [x.root, QMAP[x.q]]; });
+  }
+  const shiftNotes = (ns, k) => ns.map(n => Object.assign({}, n, { p: n.p + k }));
+  function shiftFor(l, key, mode) {
+    if (l.type === 'Drums') return 0;
+    const G = ST.GENRES.find(g => g.id === l.genre);
+    let k = key + (mode === 'major' && G.mode === 'minor' ? 9 : mode === 'minor' && G.mode === 'major' ? 3 : 0);
+    k = ((k % 12) + 12) % 12; if (k > 6) k -= 12; return k;
+  }
+  function buildIdeas(an) {
+    const R = an.roles, sig = P.sig, bpm = P.bpm, GEN = ST.GEN;
+    const nb = Math.max(4, Math.min(64, an.bars.length || Math.ceil(songEnd() / sig) || 4)), prog = progFor(an, nb);
+    const kk = an.key > 6 ? an.key - 12 : an.key, rel = prog.map(([r, q]) => [((r - an.key) % 12 + 12) % 12, q]);
+    const pick = (id, arr) => arr[((UI.seeds[id] || 0) % arr.length + arr.length) % arr.length];
+    const seed = id => 1009 + (UI.seeds[id] || 0) * 7919 + an.key * 31;
+    const names = [...new Set(prog.slice(0, 8).map(([r, q]) => KEYS[r] + ({ M: '', m: 'm', M7: 'maj7', dim: '°' }[q] ?? q)))].slice(0, 4).join(' – ');
+    const list = [], mk = (o) => list.push(Object.assign({ kind: 'inst', at: 0, len: nb * sig, clen: nb * sig }, o));
+    const slow = bpm < 86, fast = bpm >= 118;
+    if (!R.bass) {
+      const rh = pick('bass', slow ? ['boom', 'half', 'walk'] : fast ? (bpm > 150 ? ['dnb', 'roots', 'octave'] : ['offbeat', 'octave', 'eighths']) : ['eighths', 'boom', 'funk']);
+      mk({ id: 'bass', name: 'Bass line', inst: pick('bass', fast ? ['synthbass', 'acid', 'reesebass'] : ['fingerbass', 'synthbass', 'fmbass']), notes: GEN.bass(prog, rh, 36), why: 'Your song has no bass yet. This one follows the root of each chord.', miss: 1, reroll: 1 });
+      if (!fast || bpm > 125) mk({ id: '808', name: '808 bass', inst: '808', notes: GEN.bass(prog, pick('808', ['trap', 'roots', 'dembow']), 36), why: 'Long, low 808 notes on your chord roots.', miss: 1, reroll: 1 });
+    }
+    if (!R.chords) {
+      mk({ id: 'pad', name: 'Chord pad', inst: pick('pad', ['warmpad', 'glasspad', 'airpad', 'strings']), notes: GEN.chords(prog, 'whole', 55), why: 'Soft held chords under everything: ' + names + '.', miss: 1, reroll: 1 });
+      mk({ id: 'keys', name: 'Keys', inst: pick('keys', ['grand', 'epiano', 'upright', 'organ']), notes: GEN.chords(prog, pick('keysr', slow ? ['lazy', 'half', 'push'] : ['push', 'stab', 'quarters', 'pump']), 55), why: 'Your chords played on keys, with a little rhythm.', miss: 1, reroll: 1 });
+    }
+    const scale = an.mode === 'major' ? 'majpent' : 'minpent';
+    if (!R.melody) mk({ id: 'mel', name: 'Melody', inst: pick('mel', ['vibes', 'pluck', 'flute', 'kalimba', 'bell', 'saw']), notes: shiftNotes(GEN.melody(rel, scale, seed('mel'), 67, 1), kk), why: 'A tune that lands on your chord notes on the strong beats.', miss: 1, reroll: 1 });
+    else mk({ id: 'answer', name: 'Answer melody', inst: pick('answer', ['bell', 'flute', 'celesta', 'square']), notes: shiftNotes(GEN.melody(rel, an.mode === 'major' ? 'major' : 'minor', seed('answer'), 74, 0.7), kk), why: 'A higher, lighter line in ' + keyName(an.key, an.mode) + ' to answer your melody.', reroll: 1 });
+    if (!R.drums) {
+      const dl = ST.LOOPS.filter(l => l.type === 'Drums').map(l => ({ l, d: Math.abs(ST.GENRES.find(g => g.id === l.genre).bpm - bpm) })).sort((a, b) => a.d - b.d);
+      const L = dl[(UI.seeds.beat || 0) % Math.min(6, dl.length)].l, G = ST.GENRES.find(g => g.id === L.genre);
+      mk({ id: 'beat', name: 'Beat', kind: 'drums', inst: L.inst, notes: L.notes.map(n => Object.assign({}, n)), clen: L.beats, why: 'No drums yet. A ' + G.name.toLowerCase() + ' beat (“' + L.name + '”) that suits ' + bpm + ' bpm.', miss: 1, reroll: 1 });
+    }
+    mk({ id: 'arp', name: 'Arpeggio', inst: pick('arp', ['arp', 'pluck', 'harp', 'chip']), notes: GEN.arp(prog, bpm > 140 ? 0.5 : 0.25, 60, pick('arps', ['up', 'updown'])), why: 'Your chords broken into a moving pattern, for energy.', reroll: 1 });
+    if (R.chords) mk({ id: 'strings', name: 'Strings', inst: 'strings', notes: GEN.chords(prog, 'whole', 64), why: 'Long string chords up high, to make it sound bigger.' });
+    if (R.bass && R.chords && R.melody) mk({ id: 'counterbass', name: 'Sub layer', inst: 'subbass', notes: GEN.bass(prog, 'roots', 28), why: 'A deep sub under your bass for more weight.' });
+    list.sort((a, b) => (b.miss || 0) - (a.miss || 0));
+    for (const x of list) { x.key = 'part:' + x.id + ':' + (UI.seeds[x.id] || 0); x.chords = names; }
+    return list.slice(0, 6);
+  }
+  function loopFits(an) {
+    const sc = ST.SCALES[an.mode].map(x => (x + an.key) % 12), out = [];
+    const span = Math.min((an.bars.length || 4) * P.sig, 32);
+    const have = new Set(); P.tracks.forEach(t => t.clips.forEach(c => c.name && have.add(c.name)));
+    for (const l of ST.LOOPS) {
+      if (have.has(l.name)) continue;
+      const G = ST.GENRES.find(g => g.id === l.genre), role = { Drums: 'drums', Bass: 'bass', Chords: 'chords', Melody: 'melody', Arp: 'melody' }[l.type];
+      const sh = shiftFor(l, an.key, an.mode); let fit;
+      if (l.type === 'Drums') fit = 0.72;
+      else if (!an.bars.length) fit = 0.6;
+      else { let good = 0, tot = 0;
+        for (let rep = 0; rep * l.beats < span; rep++) for (const n of l.notes) { const t = n.t + rep * l.beats; if (t >= span) continue; const ch = an.bars[Math.floor(t / P.sig)]; const pc = ((n.p + sh) % 12 + 12) % 12; tot += n.d; good += n.d * (ch && ch.pcs.includes(pc) ? 1 : sc.includes(pc) ? 0.45 : -0.6); }
+        fit = tot ? Math.max(0, good / tot) : 0; }
+      fit += an.roles[role] ? -0.12 : 0.15;
+      fit -= Math.min(0.25, Math.abs(G.bpm - P.bpm) / 160);
+      out.push({ l, fit, sh, G });
+    }
+    return out.sort((a, b) => b.fit - a.fit);
+  }
+  let IDEAS = [];
+  function renderIdeas() {
+    const box = $('#ideas'), an = analysis(null);
+    if (an.empty && !an.roles.drums && !an.roles.audio) { box.innerHTML = '<p class="emptyi">Nothing to listen to yet. Add some notes, a loop or a sprout, then come back here: I’ll show you what would sound good with it.</p>'; IDEAS = []; $('#id-hint').textContent = 'Listens to your song and suggests parts that fit.'; return; }
+    const differs = !an.empty && (an.key !== P.key || an.mode !== P.mode);
+    const sure = Math.round(clamp((an.conf - 0.3) / 0.55, 0.05, 0.95) * 100);
+    const bars = an.bars.slice(0, 16).map((b, i) => `<span class="${b ? '' : 'none'}"><i>${i + 1}</i>${b ? esc(b.label) : '–'}</span>`).join('') + (an.bars.length > 16 ? `<span class="none"><i>…</i>+${an.bars.length - 16}</span>` : '');
+    const R = an.roles, dot = on => `<span class="led ${on ? 'on' : ''}"></span>`;
+    const ideas = buildIdeas(an), loops = loopFits(an).slice(0, 8);
+    IDEAS = ideas.concat(loops.map(({ l, sh, fit, G }) => {
+      const span = Math.max(l.beats, Math.ceil(Math.min((an.bars.length || 4) * P.sig, 64 * P.sig) / l.beats) * l.beats);
+      return { key: 'loop:' + l.id, loop: 1, name: l.name, kind: l.type === 'Drums' ? 'drums' : 'inst', inst: l.inst, notes: l.notes.map(n => Object.assign({}, n, { p: n.p + sh })), at: 0, len: span, clen: l.beats, fit, why: G.name + ' · ' + l.type.toLowerCase() + ' · ' + instName(l.inst) };
+    }));
+    const card = (x, i) => `<div class="idea"><b>${esc(x.name)}${x.fit != null ? `<em>fits ${clamp(Math.round(x.fit * 100), 1, 99)}%</em>` : x.miss ? '<em>missing</em>' : ''}</b><small>${esc(x.why)}</small><div class="row"><button class="k grey sm" data-try="${i}">▶ with my song</button><button class="k orange sm" data-add="${i}">+ add</button>${x.reroll ? `<button class="k grey sm" data-re="${i}" title="Another idea">↻</button>` : ''}</div></div>`;
+    box.innerHTML = `<div class="display an">
+        <div><label>your song sounds like</label><div class="big">${an.empty ? 'no notes yet' : esc(keyName(an.key, an.mode))}${an.empty ? '' : `<small>${sure}% sure</small>`}</div></div>
+        ${differs ? `<p class="note">The song is set to ${esc(keyName(P.key, P.mode))}. <button data-usekey>Use ${esc(keyName(an.key, an.mode))}</button> so loops and the sprout grid match.</p>` : ''}
+        ${an.bars.length ? `<div><label>chords, bar by bar</label><div class="bars">${bars}</div></div>` : `<p class="note">No chords to hear yet, so these ideas use a starting progression in ${esc(keyName(an.key, an.mode))}.</p>`}
+        <div><label>parts you have</label><div class="parts"><span>${dot(R.drums)}drums</span><span>${dot(R.bass)}bass</span><span>${dot(R.chords)}chords</span><span>${dot(R.melody)}melody</span>${R.audio ? `<span>${dot(1)}audio</span>` : ''}</div></div>
+        ${an.bars.length ? '<button class="k grey sm" data-sprout title="Set the sprout tab to your key and first four chords">use these chords in sprout</button>' : ''}
+      </div>
+      <div class="sug">
+        <h3 class="legend"><span>parts that would fit</span><span class="ln"></span><span class="dim">made from your chords</span></h3>
+        <div class="cards">${ideas.map((x, i) => card(x, i)).join('')}</div>
+        <h3 class="legend"><span>loops that fit</span><span class="ln"></span><span class="dim">moved to your key</span></h3>
+        <div class="cards">${loops.map((x, i) => card(IDEAS[ideas.length + i], ideas.length + i)).join('')}</div>
+      </div>`;
+    $('#id-hint').textContent = an.empty ? 'Only drums or audio so far. Ideas use the song key setting.' : an.self ? 'Only one part so far, so ideas follow that part.' : 'Press ▶ to hear an idea on top of your song, then + to keep it.';
+    audUi();
+  }
+  function audUi() { document.querySelectorAll('[data-try]').forEach(b => { const x = IDEAS[+b.dataset.try]; const on = !!(T.aud && x && T.aud.__key === x.key); b.classList.toggle('playing', on); b.textContent = on ? '■ stop' : '▶ with my song'; }); }
+  function audition(x) {
+    const same = T.aud && T.aud.__key === x.key; stop(); if (same) return;
+    ensureCtx(); syncStrips();
+    let s = strips.get('__aud'); if (!s) { s = buildStrip(ctx, { fx: [{ id: 'aud-rv', type: 'reverb', on: true, p: Object.assign(ST.fxDefaults('reverb'), { size: 'Room', mix: 0.15 }) }] }, master.input, env); strips.set('__aud', s); }
+    s.vol.gain.cancelScheduledValues(ctx.currentTime); s.vol.gain.setValueAtTime(0.8, ctx.currentTime);
+    ST.warm(ctx, x.inst, new Set(x.notes.map(n => n.p)));
+    T.aud = { id: '__aud', kind: x.kind, inst: x.inst, clips: [{ id: '__audc', start: x.at, len: x.len, clen: x.clen, off: 0, notes: x.notes }], __key: x.key };
+    T.pos = x.at; play(); audUi();
+  }
+  function addIdea(x) {
+    stop();
+    const t = addTrack(x.kind, x.inst, x.name); const c = { id: uid(), start: x.at, len: x.len, clen: x.clen, off: 0, name: x.name, notes: x.notes.map(n => Object.assign({}, n)) };
+    t.clips.push(c); fixOverlaps(t, c); UI.sel = new Set([c.id]); UI.clip = c.id; UI.track = t.id;
+    if (!x.loop) { const id = x.key.split(':')[1]; UI.seeds[id] = (UI.seeds[id] || 0) + 1; }
+    extendBars(); commit(); renderArrange(); syncDock(); toast('Added “' + x.name + '” as a new track');
+  }
+  function bindIdeas() {
+    $('#id-listen').onclick = () => { anCache.clear(); renderIdeas(); toast('Listened again'); };
+    $('#ideas').addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return; const an = analysis(null);
+      if (b.dataset.try != null) return audition(IDEAS[+b.dataset.try]);
+      if (b.dataset.add != null) return addIdea(IDEAS[+b.dataset.add]);
+      if (b.dataset.re != null) { const x = IDEAS[+b.dataset.re]; const id = x.key.split(':')[1]; UI.seeds[id] = (UI.seeds[id] || 0) + 1; if (id === 'bass' || id === 'keys' || id === 'arp') { UI.seeds[id + 'r'] = UI.seeds[id]; UI.seeds[id + 's'] = UI.seeds[id]; } stop(); renderIdeas(); return; }
+      if (b.hasAttribute('data-usekey')) { P.key = an.key; P.mode = an.mode; commit(); syncTop(); renderIdeas(); toast('Song key set to ' + keyName(an.key, an.mode)); return; }
+      if (b.hasAttribute('data-sprout')) {
+        P.key = an.key; P.mode = an.mode;
+        const want = an.mode === 'major' ? ['dreamy', 'retro'] : ['sad', 'hype']; if (!want.includes(P.sprout.mood)) P.sprout.mood = want[0];
+        const m = mood(); P.sprout.chords = P.sprout.chords.map((old, i) => { const b4 = an.bars[i % an.bars.length]; if (!b4) return old; const d = m.mode.indexOf(((b4.root - an.key) % 12 + 12) % 12); if (d < 0) return old; const f = /7/.test(b4.q) ? 1 : b4.q === 'sus2' ? 2 : b4.q === 'sus4' ? 3 : 0; return d + 7 * f; });
+        commit(); syncTop(); toast('Sprout now uses ' + keyName(an.key, an.mode) + ' and your first four chords'); setTab('sprout'); return;
+      }
+    });
+  }
+
   // ---------------------------------------------------------------- loops browser
   const LB = { g: 'all', ty: 'all', q: '', prev: null };
   function loopShift(l) {
@@ -1588,7 +1798,7 @@
   async function init() {
     try { UI.ppb = +localStorage.getItem('st1-zoom') || 28; UI.dockH = +localStorage.getItem('st1-dock') || 300; } catch (e) {}
     $('#studio').style.setProperty('--dock', UI.dockH + 'px');
-    bindTop(); bindArrange(); bindRoll(); bindFx(); bindKb(); bindLoops(); bindSprout();
+    bindTop(); bindArrange(); bindRoll(); bindFx(); bindKb(); bindLoops(); bindSprout(); bindIdeas();
     let s = null;
     try { const last = localStorage.getItem('st1-last'); if (last) s = await idb('songs', 'readonly', st => st.get(last)); if (!s) { const all = await listSongs(); s = all[0]; } } catch (e) {}
     if (s) { migrate(s); await loadAudio(s.tracks.flatMap(t => t.clips.filter(c => c.audio).map(c => c.audio))).catch(() => {}); loadSong(s, true); }
@@ -1596,7 +1806,7 @@
     toggleLoops(localStorage.getItem('st1-loops') !== '0' && innerWidth > 1180);
     setTab(UI.clip ? 'notes' : 'keys');
     if (navigator.permissions && navigator.permissions.query) navigator.permissions.query({ name: 'midi' }).then(r => { if (r.state === 'granted') midiInit(false); }).catch(() => {});
-    window.__st1 = { get P() { return P; }, T, UI, PR, play, stop, renderMix, insertLoop, addTrack, curBeat, commit, syncAll, wav };
+    window.__st1 = { get P() { return P; }, get ideas() { return IDEAS; }, analysis: () => analysis(null), T, UI, PR, play, stop, renderMix, insertLoop, addTrack, curBeat, commit, syncAll, wav };
   }
   init();
 })();
