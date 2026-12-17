@@ -110,6 +110,7 @@
     if (!ctx) return;
     env.bpm = P.bpm;
     for (const [id, s] of strips) if (!id.startsWith('__') && !track(id)) { try { s.vol.disconnect(); } catch (e) {} strips.delete(id); }
+    if (MIC.mon && !track(MIC.mon)) setMonitor(null);
     for (const t of P.tracks) {
       let s = strips.get(t.id);
       if (!s) { s = buildStrip(ctx, t, master.input, env); strips.set(t.id, s); }
@@ -277,6 +278,108 @@
       R.notes.push({ p: x.p, t: b, d: Math.max(0.06, e - b), v: x.vel });
     }
   }
+  // ---------------- mic: one shared input for recording and live monitoring
+  // Monitoring sends the mic through the track's own strip, so you hear its effects live.
+  // Recording always taps the dry mic, so the effects stay editable afterwards.
+  const MIC = { stream: null, src: null, mono: null, meter: null, mon: null, monNode: null, dev: localStorage.getItem('st1-mic') || '', hot: 0, opening: null };
+  const HP = '<svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2.5 11V8a5.5 5.5 0 0 1 11 0v3"/><rect x="2" y="9.5" width="3" height="4.5" rx="1"/><rect x="11" y="9.5" width="3" height="4.5" rx="1"/></svg>';
+  async function micOpen() {
+    if (MIC.stream && MIC.stream.active) return true;
+    if (MIC.opening) return MIC.opening;
+    if (!navigator.mediaDevices?.getUserMedia) { toast('This browser can’t use the microphone here'); return false; }
+    ensureCtx();
+    MIC.opening = (async () => {
+      const want = dev => ({ audio: Object.assign({ echoCancellation: false, noiseSuppression: false, autoGainControl: false, latency: { ideal: 0 }, channelCount: { ideal: 1 } }, dev ? { deviceId: { exact: dev } } : {}) });
+      try { MIC.stream = await navigator.mediaDevices.getUserMedia(want(MIC.dev)); }
+      catch (e) {
+        if (MIC.dev) { try { MIC.stream = await navigator.mediaDevices.getUserMedia(want('')); MIC.dev = ''; } catch (e2) { MIC.stream = null; } }
+        if (!MIC.stream) { toast('No microphone. Allow the mic in your browser to record.'); return false; }
+      }
+      MIC.src = ctx.createMediaStreamSource(MIC.stream);
+      MIC.mono = ctx.createGain(); MIC.mono.channelCount = 1; MIC.mono.channelCountMode = 'explicit'; MIC.mono.channelInterpretation = 'speakers';
+      MIC.meter = ctx.createAnalyser(); MIC.meter.fftSize = 1024;
+      MIC.src.connect(MIC.mono); MIC.mono.connect(MIC.meter);
+      MIC.stream.getAudioTracks()[0]?.addEventListener('ended', () => { setMonitor(null); toast('The microphone was disconnected'); });
+      micLoop(); return true;
+    })();
+    const ok = await MIC.opening; MIC.opening = null; return ok;
+  }
+  function micClose(force) {
+    if (!force && (MIC.mon || (T.rec && R.kind === 'audio'))) return;
+    try { MIC.src && MIC.src.disconnect(); MIC.mono && MIC.mono.disconnect(); } catch (e) {}
+    MIC.stream && MIC.stream.getTracks().forEach(x => x.stop());
+    MIC.stream = MIC.src = MIC.mono = MIC.meter = null; cancelAnimationFrame(micRaf); if (!T.playing) requestAnimationFrame(() => meters(true));
+    if (UI.tab === 'sound') renderSound();
+  }
+  function micLatency() {
+    if (!ctx) return 0;
+    const st = MIC.stream?.getAudioTracks()[0]?.getSettings?.() || {};
+    return ((ctx.baseLatency || 0) + (ctx.outputLatency || 0) + (st.latency || 0)) * 1000;
+  }
+  async function setMonitor(id) {
+    if (MIC.monNode) { const n = MIC.monNode; MIC.monNode = null; try { n.gain.setTargetAtTime(0, ctx.currentTime, 0.01); setTimeout(() => { try { n.disconnect(); } catch (e) {} }, 80); } catch (e) {} }
+    const was = MIC.mon; MIC.mon = null;
+    if (id && track(id)) {
+      if (!(await micOpen())) { monUi(); return; }
+      syncStrips(); const s = strips.get(id); if (!s) { monUi(); return; }
+      const g = ctx.createGain(); g.gain.setValueAtTime(0, ctx.currentTime); g.gain.setTargetAtTime(1, ctx.currentTime, 0.02);
+      MIC.mono.connect(g); g.connect(s.input); MIC.monNode = g; MIC.mon = id; MIC.hot = 0;
+      toast('You’ll hear yourself with this track’s effects. Use headphones, speakers will squeal.');
+    } else { micClose(); if (was && !id) toast('Monitor off'); }
+    monUi();
+  }
+  function monUi() {
+    document.querySelectorAll('.head').forEach(h => { const b = h.querySelector('.hbtn.i'); if (b) b.classList.toggle('on', MIC.mon === h.dataset.t); });
+    if (UI.tab === 'sound') renderSound();
+  }
+  const MIC_PRE = ['', 'Clean vocal', 'Radio voice', 'Telephone', 'Space echo', 'Big hall', 'Dreamy', 'Underwater', 'Lo-fi tape', 'Crunch amp'];
+  const preOn = (t, n) => n === '' ? !t.fx.length : !!FX_PRE[n] && t.fx.length === FX_PRE[n].length && FX_PRE[n].every(([k], i) => t.fx[i].type === k);
+  let micRaf = 0;
+  function micLoop() {
+    cancelAnimationFrame(micRaf);
+    const step = () => {
+      if (!MIC.meter) return;
+      const lv = level(MIC.meter);
+      // feedback guard: a sustained, near-full-scale input while monitoring is almost always speakers feeding back
+      if (MIC.mon) { MIC.hot = lv > 0.92 ? MIC.hot + 1 : Math.max(0, MIC.hot - 2); if (MIC.hot > 45) { setMonitor(null); toast('That sounded like feedback, so I turned the monitor off. Put headphones on and try again.'); } }
+      const m = document.getElementById('micm'); if (m) { m.style.setProperty('--m', Math.min(1, lv * 1.1).toFixed(3)); m.classList.toggle('clip', lv > 0.98); }
+      if (!T.playing) meters();
+      micRaf = requestAnimationFrame(step);
+    };
+    micRaf = requestAnimationFrame(step);
+  }
+  async function micDevices() {
+    try { return (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput'); } catch (e) { return []; }
+  }
+  async function renderMicPanel(box, t) {
+    const on = MIC.mon === t.id, open = !!(MIC.stream && MIC.stream.active);
+    const fx = t.fx.filter(f => f.on).map(f => ST.FX[f.type]?.name || f.type);
+    box.innerHTML = `<div class="micp">
+      <div class="display micd">
+        <div class="mrow"><div class="tabk"><span class="led ${on ? 'on' : ''}"></span><button class="k ${on ? 'orange' : 'grey'}" id="mic-mon">${HP} ${on ? 'monitor on' : 'hear myself'}</button></div>
+          <div class="mlv"><label>mic level</label><span id="micm" class="mmeter"><i></i></span></div></div>
+        <div class="mrow"><label for="mic-dev">input</label><select id="mic-dev"><option value="">default mic</option></select></div>
+        <div><label>try a sound, live</label><div class="mpre">${MIC_PRE.map(n => `<button class="chip ${preOn(t, n) ? 'on' : ''}" data-pre="${esc(n)}">${esc(n === '' ? 'Dry' : n)}</button>`).join('')}</div></div>
+        <p class="mnote">${on ? `Live through ${fx.length ? esc(fx.join(' → ')) : 'no effects yet'}${open ? ` · delay about ${Math.round(micLatency())} ms` : ''}` : open ? 'Mic is on. Press hear myself to listen through this track’s effects.' : 'Press hear myself to listen to your mic live, with this track’s effects.'}</p>
+      </div>
+      <div class="minfo">
+        <p><b>Use headphones.</b> With speakers the mic hears itself and squeals. If that happens the monitor switches itself off.</p>
+        <p><b>Wired is best.</b> Bluetooth headphones add a delay you can hear (often 150 ms or more).</p>
+        <p><b>Recordings stay clean.</b> You hear the effects while you sing, but the take is saved dry, so you can still change the effects afterwards.</p>
+        <p><button class="k grey sm" id="mic-fx">edit effects</button></p>
+      </div></div>`;
+    const sel = box.querySelector('#mic-dev');
+    for (const d of await micDevices()) if (d.deviceId && d.deviceId !== 'default') { const o = document.createElement('option'); o.value = d.deviceId; o.textContent = d.label || 'Microphone ' + (sel.options.length); sel.appendChild(o); }
+    sel.value = [...sel.options].some(o => o.value === MIC.dev) ? MIC.dev : '';
+    sel.onchange = async () => { MIC.dev = sel.value; localStorage.setItem('st1-mic', MIC.dev); const m = MIC.mon; if (MIC.stream) { await setMonitor(null); micClose(true); } if (m) setMonitor(m); else renderSound(); };
+    box.querySelector('#mic-mon').onclick = () => setMonitor(on ? null : t.id);
+    box.querySelector('#mic-fx').onclick = () => setTab('fx');
+    box.querySelector('.mpre').onclick = e => {
+      const b = e.target.closest('[data-pre]'); if (!b) return; const n = b.dataset.pre;
+      t.fx = []; if (n) for (const [k, p] of FX_PRE[n]) addFx(t, k, p);
+      syncStrips(); commit(); renderSound(); if (!on) toast((n || 'Dry') + ' on ' + t.name + '. Press hear myself to try it live.');
+    };
+  }
   async function record() {
     if (T.rec) { stop(); return; }
     if (T.playing) stop();
@@ -285,12 +388,10 @@
     ensureCtx();
     R.tid = t.id; R.kind = t.kind === 'audio' ? 'audio' : 'midi'; R.notes = []; R.chunks = [];
     if (R.kind === 'audio') {
-      try {
-        R.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
-      } catch (e) { toast('No microphone. Allow the mic in your browser to record.'); return; }
-      const src = ctx.createMediaStreamSource(R.stream), proc = ctx.createScriptProcessor(4096, 2, 2), z = ctx.createGain(); z.gain.value = 0;
-      proc.onaudioprocess = e => { if (!T.rec) return; const ib = e.inputBuffer; R.chunks.push({ t: e.playbackTime - ib.length / ctx.sampleRate, l: ib.getChannelData(0).slice(), r: ib.numberOfChannels > 1 ? ib.getChannelData(1).slice() : null }); };
-      src.connect(proc); proc.connect(z); z.connect(ctx.destination); R.proc = proc; R.src = src;
+      if (!(await micOpen())) return;
+      const proc = ctx.createScriptProcessor(4096, 1, 1), z = ctx.createGain(); z.gain.value = 0;
+      proc.onaudioprocess = e => { if (!T.rec) return; const ib = e.inputBuffer; R.chunks.push({ t: e.playbackTime - ib.length / ctx.sampleRate, l: ib.getChannelData(0).slice(), r: null }); };
+      MIC.mono.connect(proc); proc.connect(z); z.connect(ctx.destination); R.proc = proc; R.src = MIC.mono; // dry mic, before any effects
     }
     T.rec = true; document.body.classList.add('recording');
     play('rec');
@@ -307,8 +408,8 @@
       commit(); renderArrange(); openEditor(); toast(R.notes.length + ' notes recorded');
     }
     if (R.kind === 'audio') {
-      try { R.src.disconnect(); R.proc.disconnect(); } catch (e) {}
-      R.stream && R.stream.getTracks().forEach(x => x.stop());
+      try { R.src && R.src.disconnect(R.proc); R.proc.disconnect(); } catch (e) {}
+      micClose(); // keeps the mic open while monitoring
       const ch = R.chunks; R.chunks = [];
       if (t && ch.length) {
         const sr = ctx.sampleRate, total = ch.reduce((a, c) => a + c.l.length, 0);
@@ -364,7 +465,7 @@
       h.innerHTML = `<div class="col"></div><div class="hb">
         <div class="hr1"><span class="tn" title="Double-click to rename">${esc(t.name)}</span><button class="more" data-a="more" title="Track menu">⋯</button></div>
         <button class="ti" data-a="inst" title="Change sound">${esc(kindI)}</button>
-        <div class="hr3"><button class="hbtn m ${t.mute ? 'on' : ''}" data-a="mute" title="Mute">M</button><button class="hbtn s ${t.solo ? 'on' : ''}" data-a="solo" title="Solo">S</button><button class="hbtn r ${t.arm ? 'on' : ''}" data-a="arm" title="Arm for recording">●</button>
+        <div class="hr3"><button class="hbtn m ${t.mute ? 'on' : ''}" data-a="mute" title="Mute">M</button><button class="hbtn s ${t.solo ? 'on' : ''}" data-a="solo" title="Solo">S</button><button class="hbtn r ${t.arm ? 'on' : ''}" data-a="arm" title="Arm for recording">●</button>${t.kind === 'audio' ? `<button class="hbtn i ${MIC.mon === t.id ? 'on' : ''}" data-a="mon" title="Hear yourself live with this track’s effects (use headphones)">${HP}</button>` : ''}
           <input type="range" min="0" max="1.2" step="0.01" value="${t.vol}" data-a="vol" title="Volume" aria-label="Volume"><span class="pan" data-a="pan" title="Pan (drag up or down, double-click centre)" style="--a:${t.pan * 135}deg"></span><span class="tmeter" data-t="${t.id}"><i></i></span></div></div>`;
       const lane = el('div', 'lane' + (UI.track === t.id ? ' sel' : '')); lane.dataset.t = t.id;
       for (const c of t.clips) lane.appendChild(clipEl(t, c));
@@ -585,7 +686,8 @@
       syncStrips(); commit(); document.querySelectorAll('.head').forEach(h => { const x = track(h.dataset.t); h.querySelector('.hbtn.m').classList.toggle('on', x.mute); h.querySelector('.hbtn.s').classList.toggle('on', x.solo); h.querySelector('.hbtn.r').classList.toggle('on', x.arm); });
       e.preventDefault(); return;
     }
-    if (a === 'inst') { setTab(t.kind === 'audio' ? 'fx' : 'sound'); return; }
+    if (a === 'mon') { setMonitor(MIC.mon === t.id ? null : t.id); e.preventDefault(); return; }
+    if (a === 'inst') { setTab('sound'); return; }
     if (a === 'more') { trackMenu(e, t); return; }
     if (a === 'pan') {
       const kn = e.target, y0 = e.clientY, p0 = t.pan; kn.setPointerCapture(e.pointerId);
@@ -883,7 +985,7 @@
   function renderSound() {
     const box = $('#soundlist'), t = track(UI.track); box.innerHTML = '';
     if (!t) { box.innerHTML = '<p class="info">Add a track to pick its sound.</p>'; return; }
-    if (t.kind === 'audio') { box.innerHTML = '<p class="info">This is an audio track: it plays your recordings and imported files. Shape it in the effects tab.</p>'; return; }
+    if (t.kind === 'audio') { renderMicPanel(box, t); return; }
     const groups = t.kind === 'drums' ? [['Drum kits', Object.entries(ST.KITS).map(([k, n]) => ['kit:' + k, n])]] : ST.INST_GROUPS.map(g => [g, Object.values(ST.INST).filter(i => i.group === g).map(i => [i.id, i.name])]);
     if (t.kind === 'drums') box.insertAdjacentHTML('beforeend', '<p class="info">Each kit is built from scratch by the studio. Pick one and the pads in the notes tab play it.</p>');
     for (const [g, list] of groups) {
@@ -928,7 +1030,7 @@
   const FX_PRE = {
     'Clean vocal': [['eq', { low: -3, high: 3 }], ['compressor', { thr: -22, ratio: 3, gain: 5 }], ['reverb', { size: 'Studio', mix: 0.2 }]],
     'Radio voice': [['filter', { type: 'bandpass', freq: 1600, q: 1.2 }], ['distortion', { drive: 4, mix: 0.5, out: -3 }]],
-    'Telephone': [['filter', { type: 'bandpass', freq: 1800, q: 3 }], ['bitcrusher', { bits: 7, mix: 0.5 }]],
+    'Telephone': [['filter', { type: 'bandpass', freq: 1800, q: 3 }], ['eq', { mid: 8, mf: 1800 }], ['bitcrusher', { bits: 7, mix: 0.5 }]],
     'Lo-fi tape': [['tape', { wow: 0.5, sat: 2.5 }], ['bitcrusher', { bits: 9, mix: 0.35 }], ['filter', { freq: 4500 }]],
     'Space echo': [['delay', { time: '1/4d', fb: 0.5, mix: 0.3 }], ['reverb', { size: 'Hall', mix: 0.3 }]],
     'Big hall': [['reverb', { size: 'Church', mix: 0.45 }]],
@@ -1566,7 +1668,7 @@
         if (k === 'audio') { P.tracks.forEach(x => x.arm = false); t.arm = true; }
         if (k !== 'audio') { const c = { id: uid(), start: Math.floor(T.pos / P.sig) * P.sig, len: P.sig * 2, clen: P.sig * 2, off: 0, name: '', notes: [] }; t.clips.push(c); UI.sel = new Set([c.id]); UI.clip = c.id; }
         extendBars(); commit(); syncStrips(); renderArrange();
-        setTab(k === 'audio' ? 'fx' : k === 'inst' ? 'sound' : 'notes');
+        setTab(k === 'audio' || k === 'inst' ? 'sound' : 'notes');
         if (k === 'audio') toast('Armed for recording. Press the red button to record.');
         $('#arr').scrollTop = 1e6;
       });
@@ -1618,6 +1720,7 @@
   }
   async function openSong(id) { const s = await idb('songs', 'readonly', st => st.get(id)).catch(() => null); if (!s) return toast('Could not open that song'); await loadAudio(s.tracks.flatMap(t => t.clips.filter(c => c.audio).map(c => c.audio))); loadSong(s, true); }
   function loadSong(s, existing) {
+    if (MIC.mon) setMonitor(null);
     P = s; migrate(P); UI.sel.clear(); UI.clip = null; UI.track = P.tracks[0]?.id || null; T.pos = 0; PR.forClip = null;
     for (const [id, st] of strips) { try { st.vol.disconnect(); } catch (e) {} } strips.clear();
     H.list = []; H.i = -1; commit(existing); if (!existing) save(); else localStorage.setItem('st1-last', P.id);
@@ -1806,7 +1909,7 @@
     toggleLoops(localStorage.getItem('st1-loops') !== '0' && innerWidth > 1180);
     setTab(UI.clip ? 'notes' : 'keys');
     if (navigator.permissions && navigator.permissions.query) navigator.permissions.query({ name: 'midi' }).then(r => { if (r.state === 'granted') midiInit(false); }).catch(() => {});
-    window.__st1 = { get P() { return P; }, get ideas() { return IDEAS; }, analysis: () => analysis(null), T, UI, PR, play, stop, renderMix, insertLoop, addTrack, curBeat, commit, syncAll, wav };
+    window.__st1 = { get P() { return P; }, MIC, get ideas() { return IDEAS; }, analysis: () => analysis(null), T, UI, PR, play, stop, renderMix, insertLoop, addTrack, curBeat, commit, syncAll, wav };
   }
   init();
 })();

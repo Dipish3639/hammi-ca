@@ -266,6 +266,30 @@ input[type=range]::-moz-range-thumb { width: 10px; height: 16px; border: 0; bord
 .sopt.on .led { background: var(--led-on); box-shadow: 0 0 4px var(--led-on); }
 .sound .info { grid-column: 1 / -1; font: 400 12px var(--mono); color: var(--print-dim); }
 
+/* mic: hear yourself live */
+.hbtn.i { display: inline-grid; place-items: center; }
+.hbtn.on.i { background: #2b2b2d; color: var(--orange); box-shadow: inset 0 0 0 1px var(--orange); }
+.sound .micp { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(320px, 560px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.micd { padding: 14px 16px; display: grid; gap: 12px; }
+.micd label { display: block; font: 400 9px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--g-dim); margin-bottom: 5px; }
+.micd .mrow { display: flex; align-items: center; gap: 14px; }
+.micd .mrow > label { margin: 0; }
+.micd .tabk { display: flex; align-items: center; gap: 8px; }
+.micd #mic-mon { display: inline-flex; align-items: center; gap: 7px; }
+.micd .mlv { flex: 1; }
+.mmeter { display: block; height: 6px; background: #0a0a0a; border-radius: 1px; overflow: hidden; position: relative; }
+.mmeter i { position: absolute; inset: 0; transform-origin: left; transform: scaleX(var(--m, 0)); background: linear-gradient(90deg, #8d8d8a 60%, var(--orange) 85%, #f22); }
+.mmeter.clip { box-shadow: 0 0 0 1px #f22; }
+.micd select { flex: 1; min-width: 0; height: 24px; background: #18181a; color: var(--g-ink); border: 0; border-radius: 3px; font: 400 11px var(--mono); padding: 0 6px; }
+.mpre { display: flex; flex-wrap: wrap; gap: 4px; }
+.micd .chip { color: #9a9a97; box-shadow: inset 0 0 0 1px #3a3a3c; }
+.micd .chip:hover { color: #eee; }
+.micd .chip.on { background: var(--orange); color: #fff; box-shadow: none; }
+.micd .mnote { margin: 0; font: 400 10.5px/1.45 var(--mono); color: var(--g-mute); }
+.minfo { display: grid; gap: 8px; font: 400 11px/1.5 var(--mono); color: var(--print-dim); }
+.minfo p { margin: 0; } .minfo b { font-weight: 500; color: var(--print); }
+@media (max-width: 900px) { .sound .micp { grid-template-columns: 1fr; } }
+
 /* fx rack */
 .rack { display: flex; gap: 12px; overflow-x: auto; overflow-y: auto; min-height: 0; padding: 2px 2px 8px; align-items: flex-start; }
 .unit { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; border-radius: 4px; box-shadow: var(--sheet-shadow); background: color-mix(in srgb, var(--surface) 88%, #fff); min-width: 150px; }
