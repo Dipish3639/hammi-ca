@@ -1445,7 +1445,7 @@
       ['Save a copy', () => { const c = JSON.parse(JSON.stringify(P)); c.id = uid(); c.name = P.name + ' copy'; c.created = Date.now(); loadSong(c); toast('Saved as “' + c.name + '”'); }],
       ['hr'],
       ['Import audio file…', pickFile],
-      ['Export WAV', exportWav, false, '', 'mix down'],
+      ['Export audio…', exportModal, false, '', 'MP3 · WAV · FLAC · OGG'],
       ['Download song file', downloadSong, false, '', '.st1'],
       ['Open song file…', () => { const i = el('input'); i.type = 'file'; i.accept = '.st1,.json'; i.onchange = () => i.files[0] && openSongFile(i.files[0]); i.click(); }],
       ['hr'],
@@ -1492,32 +1492,86 @@
   }
   const safeName = () => (P.name || 'song').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'song';
   function dl(blob, name) { const a = el('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000); }
-  async function renderMix() {
-    const end = songEnd(); if (!end) return null;
-    ensureCtx(true); const sr = ctx.sampleRate, sp = spb(), len = end * sp + 3;
+  // o: { from, to (beats), sr, exact (cut notes at `to`), tail (s) }. The result starts with 0.05 s of lead-in.
+  async function renderMix(o = {}) {
+    const from = o.from ?? 0, end = o.to ?? songEnd(); if (!(end > from)) return null;
+    ensureCtx(true); const sr = o.sr || ctx.sampleRate, sp = spb(), len = (end - from) * sp + (o.tail ?? 3) + 0.05;
     const oc = new OfflineAudioContext(2, Math.ceil(len * sr), sr);
     const M = buildMaster(oc, oc.destination); M.vol.gain.value = P.mvol;
     const S = new Map(), envx = { bpm: P.bpm };
     for (const t of P.tracks) { const s = buildStrip(oc, t, M.input, envx); s.pan.pan.value = t.pan; s.vol.gain.value = audible(t) ? t.vol : 0; for (const n of s.fx) if (n && n.tempo) n.tempo(); S.set(t.id, s); }
-    scheduleRange(oc, S, 0, end + 0.001, b => 0.05 + b * sp, { fresh: true });
+    scheduleRange(oc, S, from, end + 0.001, b => 0.05 + (b - from) * sp, { fresh: true, until: o.exact ? end : undefined });
+    if (o.onProgress && typeof oc.suspend === 'function') for (let t = 1; t < len - 0.5; t += 1) oc.suspend(t).then(() => { o.onProgress(t / len); oc.resume(); }).catch(() => {});
     return oc.startRendering();
   }
-  async function exportWav() {
+  // ---------------- export: MP3, WAV, FLAC, OGG (encoders run in js/enc.js, a worker)
+  const EXPORT = {
+    mp3: { name: 'MP3', ext: 'mp3', blurb: 'small, plays everywhere', q: [['128', '128 kbps'], ['192', '192 kbps'], ['320', '320 kbps']], def: '192' },
+    wav: { name: 'WAV', ext: 'wav', blurb: 'full quality, big file', q: [['16', '16-bit'], ['24', '24-bit']], def: '16' },
+    flac: { name: 'FLAC', ext: 'flac', blurb: 'full quality, about half the size of WAV', q: [['16', '16-bit']], def: '16' },
+    ogg: { name: 'OGG', ext: 'ogg', blurb: 'Opus: small and great sounding', q: [['96', '96 kbps'], ['160', '160 kbps'], ['256', '256 kbps']], def: '160' },
+  };
+  const canOgg = () => typeof AudioEncoder !== 'undefined' && typeof AudioData !== 'undefined';
+  function exportModal() {
     stop(); if (!songEnd()) return toast('Nothing to export yet');
+    let st = {}; try { st = JSON.parse(localStorage.getItem('st1-export') || '{}'); } catch (e) {}
+    const L = P.loop, hasLoop = L.e > L.s;
+    let fmt = EXPORT[st.fmt] && (st.fmt !== 'ogg' || canOgg()) ? st.fmt : 'mp3', q = st.q || {}, what = st.what === 'loop' && hasLoop ? 'loop' : 'song';
+    modal(`<h2>Export audio</h2><p>Mix your song down to a file you can play, share or upload.</p>
+      <div class="exp">
+        <div class="exrow"><label>format</label><div class="exfmt">${Object.entries(EXPORT).map(([k, f]) => `<button class="exf" data-f="${k}" ${k === 'ogg' && !canOgg() ? 'disabled title="This browser can’t make OGG files"' : ''}><b>${f.name}</b><small>${k === 'ogg' && !canOgg() ? 'not in this browser' : f.blurb}</small></button>`).join('')}</div></div>
+        <div class="exrow"><label>quality</label><div class="chips" id="ex-q"></div></div>
+        <div class="exrow"><label>what</label><div class="chips" id="ex-what"><button class="chip" data-w="song">whole song</button>${hasLoop ? `<button class="chip" data-w="loop">loop range · bars ${Math.floor(L.s / P.sig) + 1}–${Math.ceil(L.e / P.sig)}</button>` : ''}</div></div>
+        <div class="exrow"><label for="ex-name">file name</label><div class="exname"><input id="ex-name" value="${esc(safeName())}" spellcheck="false"><span id="ex-ext"></span></div></div>
+        <div class="exgo"><span class="hint" id="ex-note"></span><button class="k orange" id="ex-go">export</button></div>
+      </div>`, sh => {
+      const sync = () => {
+        const f = EXPORT[fmt]; if (!f.q.some(([k]) => k === q[fmt])) q[fmt] = f.def;
+        sh.querySelectorAll('.exf').forEach(b => b.classList.toggle('on', b.dataset.f === fmt));
+        sh.querySelector('#ex-q').innerHTML = f.q.map(([k, n]) => `<button class="chip ${q[fmt] === k ? 'on' : ''}" data-q="${k}">${n}</button>`).join('');
+        sh.querySelectorAll('#ex-what .chip').forEach(b => b.classList.toggle('on', b.dataset.w === what));
+        sh.querySelector('#ex-ext').textContent = '.' + f.ext;
+        sh.querySelector('#ex-note').textContent = what === 'loop' ? 'Cut to the exact loop length, with the echo tail wrapped to the start so it loops cleanly.' + (fmt === 'mp3' || fmt === 'ogg' ? ' For a perfectly seamless loop pick WAV or FLAC: ' + f.name + ' adds a few ms of silence.' : '') : 'Includes the reverb tail after the last note.';
+      };
+      sh.querySelector('.exfmt').onclick = e => { const b = e.target.closest('.exf'); if (b && !b.disabled) { fmt = b.dataset.f; sync(); } };
+      sh.querySelector('#ex-q').onclick = e => { const b = e.target.closest('[data-q]'); if (b) { q[fmt] = b.dataset.q; sync(); } };
+      sh.querySelector('#ex-what').onclick = e => { const b = e.target.closest('[data-w]'); if (b) { what = b.dataset.w; sync(); } };
+      sh.querySelector('#ex-go').onclick = () => {
+        const name = (sh.querySelector('#ex-name').value.trim() || safeName()).replace(/[\\/:*?"<>|]+/g, '-').slice(0, 80);
+        localStorage.setItem('st1-export', JSON.stringify({ fmt, q, what })); closeModal();
+        exportAudio(fmt, q[fmt], what, name);
+      };
+      sync();
+    });
+  }
+  async function exportAudio(fmt, qual, what, name) {
+    const f = EXPORT[fmt], L = P.loop, loop = what === 'loop' && L.e > L.s;
     busy(true, 'Mixing down “' + P.name + '”…');
-    try { const buf = await renderMix(); dl(wav(buf), safeName() + '.wav'); toast('WAV saved'); }
-    catch (e) { console.error(e); toast('Export failed: ' + e.message); }
+    try {
+      ensureCtx(true);
+      let sr = ctx.sampleRate; if (fmt === 'ogg') sr = 48000; else if (fmt === 'mp3' && ![32000, 44100, 48000].includes(sr)) sr = 44100;
+      const onProgress = p => busy(true, 'Mixing down “' + P.name + '”… ' + Math.round(p * 100) + '%');
+      const buf = await renderMix(loop ? { from: L.s, to: L.e, exact: true, sr, onProgress } : { sr, onProgress });
+      const lead = Math.round(0.05 * buf.sampleRate), src = [buf.getChannelData(0), buf.getChannelData(buf.numberOfChannels > 1 ? 1 : 0)];
+      let ch;
+      if (loop) { // exact length, with whatever rings past the end folded back onto the start
+        const n = Math.round((L.e - L.s) * spb() * buf.sampleRate); ch = src.map(d => { const o = d.slice(lead, lead + n); for (let i = lead + n, j = 0; i < d.length; i++, j++) o[j % n] += d[i]; return o; });
+      } else { // drop the silent tail, keep 0.1 s after the last sound
+        let end = src[0].length; while (end > lead + buf.sampleRate && Math.abs(src[0][end - 1]) < 1e-4 && Math.abs(src[1][end - 1]) < 1e-4) end--;
+        end = Math.min(src[0].length, end + Math.floor(buf.sampleRate * 0.1)); ch = src.map(d => d.slice(lead, end));
+      }
+      const blob = await encode(fmt, ch, buf.sampleRate, { bits: +qual, kbps: +qual, title: P.name }, p => busy(true, 'Making ' + f.name + '… ' + Math.round(p * 100) + '%'));
+      dl(blob, name + '.' + f.ext); toast(f.name + ' saved · ' + (blob.size / 1048576).toFixed(1) + ' MB');
+    } catch (e) { console.error(e); toast('Export failed: ' + e.message); }
     busy(false);
   }
-  function wav(b) {
-    const n = b.length, ch = 2, out = new DataView(new ArrayBuffer(44 + n * ch * 2)); const L = b.getChannelData(0), Rr = b.numberOfChannels > 1 ? b.getChannelData(1) : L;
-    // trim the silent tail
-    let end = n; while (end > b.sampleRate && Math.abs(L[end - 1]) < 1e-4 && Math.abs(Rr[end - 1]) < 1e-4) end--;
-    const len = Math.min(n, end + Math.floor(b.sampleRate * 0.1));
-    const ws = (o, s) => { for (let i = 0; i < s.length; i++) out.setUint8(o + i, s.charCodeAt(i)); };
-    ws(0, 'RIFF'); out.setUint32(4, 36 + len * 4, true); ws(8, 'WAVEfmt '); out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, ch, true); out.setUint32(24, b.sampleRate, true); out.setUint32(28, b.sampleRate * 4, true); out.setUint16(32, 4, true); out.setUint16(34, 16, true); ws(36, 'data'); out.setUint32(40, len * 4, true);
-    for (let i = 0, o = 44; i < len; i++, o += 4) { out.setInt16(o, clamp(L[i], -1, 1) * 32767, true); out.setInt16(o + 2, clamp(Rr[i], -1, 1) * 32767, true); }
-    return new Blob([new DataView(out.buffer, 0, 44 + len * 4)], { type: 'audio/wav' });
+  function encode(fmt, ch, sr, opt, onProgress) {
+    return new Promise((res, rej) => {
+      const w = new Worker('js/enc.js?v=1');
+      w.onmessage = e => { const m = e.data; if (m.progress != null) onProgress && onProgress(m.progress); else { w.terminate(); m.error ? rej(new Error(m.error)) : res(m.done); } };
+      w.onerror = e => { w.terminate(); rej(new Error(e.message || 'encoder failed')); };
+      w.postMessage({ fmt, ch, sr, opt }, ch.map(c => c.buffer));
+    });
   }
   function keysModal() {
     modal(`<h2>Keyboard shortcuts</h2><p>Musical typing (A W S E D…) works while the keys tab is open.</p><ul class="keyhelp">
@@ -1658,7 +1712,7 @@
     toggleLoops(localStorage.getItem('st1-loops') !== '0' && innerWidth > 1180);
     setTab(UI.clip ? 'notes' : 'keys');
     if (navigator.permissions && navigator.permissions.query) navigator.permissions.query({ name: 'midi' }).then(r => { if (r.state === 'granted') midiInit(false); }).catch(() => {});
-    window.__st1 = { get P() { return P; }, MIC, audio, strips, renderArrange, analysis: () => analysis(null), T, UI, PR, play, stop, renderMix, insertLoop, addTrack, curBeat, commit, syncAll, wav };
+    window.__st1 = { exportAudio, encode, get P() { return P; }, MIC, audio, strips, renderArrange, analysis: () => analysis(null), T, UI, PR, play, stop, renderMix, insertLoop, addTrack, curBeat, commit, syncAll };
   }
   init();
 })();

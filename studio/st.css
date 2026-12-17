@@ -342,6 +342,26 @@ input[type=range]::-moz-range-thumb { width: 10px; height: 16px; border: 0; bord
 .keyhelp { columns: 2; font: 400 11.5px var(--mono); color: var(--print-dim); margin: 0; padding: 0; list-style: none; }
 .keyhelp li { padding: 3px 0; break-inside: avoid; } .keyhelp b { color: var(--print); font-weight: 400; display: inline-block; min-width: 100px; }
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60; background: #161617; color: #eee; padding: 9px 14px; border-radius: 4px; font: 400 12px var(--mono); box-shadow: 0 10px 24px rgba(0,0,0,.4); }
+/* export window */
+.exp { display: grid; gap: 14px; min-width: 0; }
+.exrow { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; gap: 12px; }
+.exrow > label { font: 400 9px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--print-dim); }
+.exfmt { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.exf { display: grid; gap: 3px; align-content: start; text-align: left; padding: 10px 12px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--rule); color: var(--print); }
+.exf b { font: 400 15px var(--sans); letter-spacing: -.01em; }
+.exf small { font: 400 10px/1.4 var(--mono); color: var(--print-dim); }
+.exf:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--print-dim); }
+.exf.on { background: linear-gradient(180deg, var(--k-black-1), var(--k-black-2)); color: #fff; box-shadow: none; }
+.exf.on small { color: #b9b9b5; }
+.exf:disabled { opacity: .45; cursor: not-allowed; }
+.exname { display: flex; align-items: center; gap: 6px; }
+.exname input { flex: 1; min-width: 0; height: 30px; padding: 0 10px; border-radius: 3px; border: 0; box-shadow: inset 0 0 0 1px var(--rule); background: transparent; color: var(--print); font: 400 12px var(--mono); }
+.exname span { font: 400 12px var(--mono); color: var(--print-dim); }
+.exgo { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 4px; }
+.exgo .hint { white-space: normal; line-height: 1.5; max-width: 520px; }
+.exgo .k { flex: none; }
+.exgo .k { height: 34px; padding: 0 22px; }
+@media (max-width: 700px) { .exfmt { grid-template-columns: repeat(2, minmax(0, 1fr)); } .exrow { grid-template-columns: 1fr; gap: 6px; } }
 .busy { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; background: rgba(0,0,0,.45); color: #fff; font: 400 13px var(--mono); }
 
 @media (max-width: 1440px) {
