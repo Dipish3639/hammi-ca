@@ -825,11 +825,16 @@
     if (AN && AN.bars.length) { // notes that fit the rest of the song glow
       const absStart = c.start - (c.off || 0);
       for (let bb = Math.floor(PR.sx / sig) * sig; bb < Math.min(b1, showLen); bb += sig) {
-        const ch = AN.bars[Math.floor((absStart + bb) / sig)]; if (!ch) continue;
+        // past the end of the other parts, the chords carry on as a loop (most songs repeat their progression)
+        const i = Math.floor((absStart + bb) / sig), n = AN.bars.length; let ch = AN.bars[i]; const rep = !ch; if (rep) ch = AN.bars[((i % n) + n) % n]; if (!ch) continue;
         const x0 = X(bb), x1 = X(Math.min(bb + sig, showLen));
-        for (let r = r0; r < r1; r++) { const pc = ((pOfRow(G, r) % 12) + 12) % 12; if (!ch.pcs.includes(pc)) continue; g.fillStyle = pc === ch.root ? 'rgba(255,90,31,.16)' : 'rgba(255,90,31,.09)'; g.fillRect(x0 + 1, Y(r) + 1, x1 - x0 - 2, G.rh - 2); }
-        g.fillStyle = 'rgba(255,106,51,.75)'; g.font = '400 9px "IBM Plex Mono", monospace'; g.textBaseline = 'top'; g.fillText(ch.label, x0 + 4, TOP + 3);
+        for (let r = r0; r < r1; r++) { const pc = ((pOfRow(G, r) % 12) + 12) % 12; if (!ch.pcs.includes(pc)) continue; g.fillStyle = pc === ch.root ? 'rgba(255,90,31,.30)' : 'rgba(255,90,31,.19)'; g.fillRect(x0 + 1, Y(r) + 1, x1 - x0 - 2, G.rh - 2); }
+        g.fillStyle = rep ? 'rgba(255,106,51,.45)' : 'rgba(255,106,51,.75)'; g.font = '400 9px "IBM Plex Mono", monospace'; g.textBaseline = 'top'; g.fillText(ch.label, x0 + 4, TOP + 3);
       }
+    } else if (AN) { // nothing with notes to listen to yet: light up the notes of the song's key instead
+      const sc = ST.SCALES[AN.mode === 'major' ? 'major' : 'minor'].map(x => (x + AN.key) % 12), x0 = X(Math.max(0, PR.sx)), x1 = X(Math.min(b1, showLen));
+      if (x1 > x0) for (let r = r0; r < r1; r++) { const pc = ((pOfRow(G, r) % 12) + 12) % 12; if (!sc.includes(pc)) continue; g.fillStyle = pc === AN.key ? 'rgba(255,90,31,.24)' : 'rgba(255,90,31,.12)'; g.fillRect(x0, Y(r) + 1, x1 - x0, G.rh - 2); }
+      g.fillStyle = 'rgba(255,106,51,.75)'; g.font = '400 9px "IBM Plex Mono", monospace'; g.textBaseline = 'top'; g.fillText(keyName(AN.key, AN.mode) + ' · notes in the key', X(Math.max(0, Math.floor(PR.sx))) + 4, TOP + 3);
     }
     if (grid * PR.ppb >= 6) for (let b = Math.floor(PR.sx / grid) * grid; b < b1; b += grid) { g.fillStyle = '#19191b'; g.fillRect(Math.round(X(b)), TOP, 1, gridH); }
     for (let b = b0; b < b1; b++) { g.fillStyle = b % sig === 0 ? '#3a3a3c' : '#242426'; g.fillRect(Math.round(X(b)), TOP, 1, gridH); }
