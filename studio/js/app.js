@@ -94,9 +94,9 @@
     return { input, vol, aL, aR };
   }
   function buildStrip(c, t, dest, envx) {
-    const input = c.createGain(), pan = c.createStereoPanner(), vol = c.createGain(), an = c.createAnalyser(); an.fftSize = 256;
-    pan.connect(vol); vol.connect(dest); vol.connect(an);
-    const s = { input, pan, vol, an, fx: [], sig: '', voices: [], src: [] };
+    const input = c.createGain(), pan = c.createStereoPanner(), auto = c.createGain(), vol = c.createGain(), an = c.createAnalyser(); an.fftSize = 256;
+    pan.connect(auto); auto.connect(vol); vol.connect(dest); vol.connect(an); // auto = the track's volume line
+    const s = { input, pan, auto, vol, an, fx: [], sig: '', voices: [], src: [] };
     wireFx(c, s, t, envx);
     return s;
   }
@@ -129,9 +129,25 @@
   // metronome
   function click(c, dest, t, accent) { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = accent ? 1760 : 1175; g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(accent ? 0.35 : 0.22, t + 0.001); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05); o.connect(g); g.connect(dest); o.start(t); o.stop(t + 0.06); }
 
+  // region fades: fi / fo are beats at the start / end of a region; gain is linear from 0
+  function fadeLens(c) { const fi = clamp(c.fi || 0, 0, c.len), fo = clamp(c.fo || 0, 0, c.len - fi); return [fi, fo]; }
+  function fadeAt(c, x) { const [fi, fo] = fadeLens(c); let g = 1; if (fi > 0 && x < fi) g *= Math.max(0, x / fi); if (fo > 0 && x > c.len - fo) g *= Math.max(0, (c.len - x) / fo); return g; }
+  // the volume line: points {b, v} (v 0..1 of the fader), straight lines between them
+  function envAt(A, b) {
+    if (!A || !A.length) return 1; if (b <= A[0].b) return A[0].v; const L = A[A.length - 1]; if (b >= L.b) return L.v;
+    for (let i = 1; i < A.length; i++) if (b <= A[i].b) { const a = A[i - 1], z = A[i]; return z.b - a.b < 1e-9 ? z.v : a.v + (z.v - a.v) * (b - a.b) / (z.b - a.b); }
+    return L.v;
+  }
   // schedule everything between beats b0 and b1. b2t maps beat -> context time.
   function scheduleRange(c, S, b0, b1, b2t, opt) {
     const sp = 60 / P.bpm;
+    for (const t of P.tracks) { // volume lines, as ramps that join up window to window
+      const s = S.get(t.id); if (!s || !s.auto) continue; const A = t.auto, g = s.auto.gain;
+      if (!A || !A.length) { if (opt.fresh) g.setValueAtTime(1, Math.max(b2t(b0), c.currentTime)); continue; }
+      if (opt.fresh) g.setValueAtTime(envAt(A, b0), Math.max(b2t(b0), c.currentTime));
+      for (const p of A) if (p.b > b0 && p.b < b1) g.linearRampToValueAtTime(p.v, b2t(p.b));
+      g.linearRampToValueAtTime(envAt(A, b1), b2t(b1));
+    }
     for (const t of (opt.aud ? P.tracks.concat([opt.aud]) : P.tracks)) {
       const s = S.get(t.id); if (!s) continue;
       for (const cl of t.clips) {
@@ -143,8 +159,12 @@
           if (from == null) continue;
           const off = (cl.off || 0) * sp + (from - cl.start) * sp; if (off >= buf.duration) continue;
           const end = Math.min(ce, opt.until ?? ce);
-          const src = c.createBufferSource(); src.buffer = buf; const g = c.createGain(); g.gain.value = cl.gain ?? 1; src.connect(g); g.connect(s.input);
+          const src = c.createBufferSource(); src.buffer = buf; const g = c.createGain(), base = cl.gain ?? 1; src.connect(g); g.connect(s.input);
           const when = b2t(from), dur = Math.max(0.01, (end - from) * sp);
+          { const [fi, fo] = fadeLens(cl), x0 = from - cl.start, x1 = end - cl.start, tt = x => Math.max(b2t(cl.start + x), c.currentTime);
+            g.gain.setValueAtTime(base * fadeAt(cl, x0), tt(x0));
+            for (const x of [fi, cl.len - fo].filter(x => x > x0 && x < x1).sort((a, b) => a - b)) g.gain.linearRampToValueAtTime(base * fadeAt(cl, x), tt(x));
+            if (fi > 0 || fo > 0) g.gain.linearRampToValueAtTime(base * fadeAt(cl, x1), tt(x1)); }
           src.start(Math.max(when, c.currentTime), off, Math.min(dur, buf.duration - off)); s.src.push(src);
           continue;
         }
@@ -160,7 +180,17 @@
             if (d <= 0) continue;
             const when = b2t(pos);
             if (when < c.currentTime - 0.01) continue;
-            const v = ST.play(c, s.input, t.inst, n.p, n.v, Math.max(when, c.currentTime));
+            let out = s.input;
+            if (cl.fi || cl.fo) { // a note inside a fade gets its own gain that follows the fade while it rings
+              const [fi, fo] = fadeLens(cl), x0 = pos - cl.start, x1 = x0 + d;
+              if (x0 < fi || x1 > cl.len - fo) {
+                const fg = c.createGain(), tt = x => Math.max(b2t(cl.start + x), c.currentTime); fg.connect(s.input); out = fg;
+                fg.gain.setValueAtTime(fadeAt(cl, x0), tt(x0));
+                for (const x of [fi, cl.len - fo].filter(x => x > x0 && x < x1).sort((a, b) => a - b)) fg.gain.linearRampToValueAtTime(fadeAt(cl, x), tt(x));
+                fg.gain.linearRampToValueAtTime(fadeAt(cl, x1), tt(x1));
+              }
+            }
+            const v = ST.play(c, out, t.inst, n.p, n.v, Math.max(when, c.currentTime));
             const off2 = when + d * sp; v.stop(off2);
             s.voices.push({ v, end: off2 + 2 });
           }
@@ -187,6 +217,7 @@
     T.countEnd = start;
     T.counting = mode === 'hum' || (mode === 'rec' && P.count);
     if (T.counting) start -= P.sig;
+    for (const s of strips.values()) if (s.auto) { s.auto.gain.cancelScheduledValues(0); s.auto.gain.setValueAtTime(1, ctx.currentTime); }
     T.a = { t: ctx.currentTime + lead, b: start }; T.prevA = null; T.sched = start; T.fresh = true; T.playing = true;
     document.body.classList.add('playing');
     tick(); T.timer = setInterval(tick, 25);
@@ -225,7 +256,7 @@
     const b = curBeat();
     T.playing = false; clearInterval(T.timer);
     const now = ctx.currentTime;
-    for (const s of strips.values()) { for (const x of s.voices) x.v.kill ? x.v.kill(now) : x.v.stop(now); s.voices = []; for (const src of s.src) try { src.stop(now); } catch (e) {} s.src = []; }
+    for (const s of strips.values()) { for (const x of s.voices) x.v.kill ? x.v.kill(now) : x.v.stop(now); s.voices = []; for (const src of s.src) try { src.stop(now); } catch (e) {} s.src = []; if (s.auto) { s.auto.gain.cancelScheduledValues(0); s.auto.gain.setTargetAtTime(1, now, 0.02); } }
     if (T.rec) finishRec();
     if (T.hum) humFinish(true);
     if (T.aud) { T.aud = null; audUi(); }
@@ -472,6 +503,7 @@
           <input type="range" min="0" max="1.2" step="0.01" value="${t.vol}" data-a="vol" title="Volume" aria-label="Volume"><span class="pan" data-a="pan" title="Pan (drag up or down, double-click centre)" style="--a:${t.pan * 135}deg"></span><span class="tmeter" data-t="${t.id}"><i></i></span></div></div>`;
       const lane = el('div', 'lane' + (UI.track === t.id ? ' sel' : '')); lane.dataset.t = t.id;
       for (const c of t.clips) lane.appendChild(clipEl(t, c));
+      if (t.showAuto || (t.auto && t.auto.length)) lane.appendChild(autoEl(t));
       row.append(h, lane); rows.appendChild(row);
     });
     $('#dropzone').querySelector('span').innerHTML = P.tracks.length ? 'Drop a loop here for a new track, or <button id="b-add2">add a track</button>' : '<b style="color:var(--g-ink);font-weight:400">An empty song.</b>&nbsp; Add a track, or drag a loop in from the right.&nbsp; <button id="b-add2">add a track</button>';
@@ -480,7 +512,8 @@
   function clipEl(t, c) {
     const d = el('div', 'clip' + (UI.sel.has(c.id) ? ' sel' : '')); d.dataset.c = c.id;
     d.style.left = c.start * beatW() + 'px'; d.style.width = Math.max(4, c.len * beatW()) + 'px'; d.style.setProperty('--c', t.color);
-    d.innerHTML = `<span class="cn">${esc(c.name || t.name)}</span><canvas></canvas><span class="eh l" data-h="l"></span><span class="eh r" data-h="r"></span>`;
+    d.innerHTML = `<span class="cn">${esc(c.name || t.name)}</span><canvas></canvas><span class="fade i"></span><span class="fade o"></span><span class="eh l" data-h="l"></span><span class="eh r" data-h="r"></span><span class="fh i" data-f="fi" title="Drag to fade in · double-click to remove"></span><span class="fh o" data-f="fo" title="Drag to fade out · double-click to remove"></span>`;
+    fadeCss(d, c);
     requestAnimationFrame(() => drawClip(d, t, c));
     return d;
   }
@@ -515,6 +548,7 @@
     }
     if (clen < c.len) { g.fillStyle = 'rgba(0,0,0,.28)'; for (let b = clen - (c.off || 0) % clen; b < c.len; b += clen) if (b > 0.01) g.fillRect(b * sx, 0, 1, h); }
   }
+  function fadeCss(d, c) { const [fi, fo] = fadeLens(c), W = beatW(); d.style.setProperty('--fi', fi * W + 'px'); d.style.setProperty('--fo', fo * W + 'px'); d.classList.toggle('faded', fi > 0 || fo > 0); }
   function redrawClip(id) { const [t, c] = clipOf(id); const d = document.querySelector(`.clip[data-c="${id}"]`); if (t && d) { d.querySelector('.cn').textContent = c.name || t.name; drawClip(d, t, c); } }
   function drawRuler() {
     const cv = $('#ruler'), w = P.bars * barW(), dpr = Math.min(2, devicePixelRatio || 1), h = 34;
@@ -576,6 +610,8 @@
       if (head) return headDown(e, head);
       const lane = e.target.closest('.lane'); if (!lane) return;
       hideMenu();
+      if (e.target.closest('.autol') && e.button === 0) return autoDown(e, track(lane.dataset.t), lane);
+      if (e.target.dataset?.f && e.button === 0) return fadeDrag(e, e.target.closest('.clip'), e.target.dataset.f);
       const cd = e.target.closest('.clip');
       if (e.button === 2) { if (cd) { if (!UI.sel.has(cd.dataset.c)) selectClip(cd.dataset.c); clipMenu(e); } return; }
       if (!cd) { selectTrack(lane.dataset.t); selectClip(null); seek(snap(beatAtX(e.clientX))); return; }
@@ -583,6 +619,9 @@
     });
     rows.addEventListener('dblclick', e => {
       const lane = e.target.closest('.lane'); if (!lane) return;
+      if (e.target.dataset?.f) { const [, c] = clipOf(e.target.closest('.clip').dataset.c); c[e.target.dataset.f] = 0; commit(); fadeCss(e.target.closest('.clip'), c); return; }
+      if (e.target.closest('.autol')) { const ai = e.target.closest('[data-ai]'); if (ai) { const t = track(lane.dataset.t); t.auto.splice(+ai.dataset.ai, 1); commit(); renderAuto(t); } return; }
+      if (Date.now() - (UI.autoT || 0) < 700) return;
       const cd = e.target.closest('.clip');
       if (cd) { selectClip(cd.dataset.c); openEditor(); return; }
       const t = track(lane.dataset.t); if (!t || t.kind === 'audio') return;
@@ -590,7 +629,7 @@
       const c = { id: uid(), start: b, len: P.sig, clen: P.sig, off: 0, name: '', notes: [] };
       t.clips.push(c); fixOverlaps(t, c); extendBars(); commit(); renderArrange(); selectClip(c.id); openEditor();
     });
-    rows.addEventListener('contextmenu', e => { if (e.target.closest('.lane')) e.preventDefault(); });
+    rows.addEventListener('contextmenu', e => { if (e.target.closest('.lane')) e.preventDefault(); const ai = e.target.closest('.autol [data-ai]'); if (ai) { const t = track(e.target.closest('.lane').dataset.t); t.auto.splice(+ai.dataset.ai, 1); commit(); renderAuto(t); } });
     rows.addEventListener('input', e => { if (e.target.dataset.a === 'vol') { const t = track(e.target.closest('.head').dataset.t); t.vol = +e.target.value; syncStrips(); } });
     rows.addEventListener('change', e => { if (e.target.dataset.a === 'vol') commit(); });
     rows.addEventListener('dblclick', e => {
@@ -729,7 +768,7 @@
     for (const [t, c] of targets) {
       if (!c || b <= c.start + 0.01 || b >= c.start + c.len - 0.01) continue;
       const r = JSON.parse(JSON.stringify(c)); r.id = uid(); r.start = b; r.len = c.start + c.len - b; r.off = (c.off || 0) + (b - c.start);
-      c.len = b - c.start; t.clips.push(r); ns.add(r.id); did++;
+      c.len = b - c.start; r.fi = 0; c.fo = 0; t.clips.push(r); ns.add(r.id); did++;
     }
     if (did) { UI.sel = ns; commit(); renderArrange(); toast('Split ' + did + (did > 1 ? ' regions' : ' region')); } else toast('Put the playhead over a region to split it');
   }
@@ -753,6 +792,64 @@
     if (kind === 'audio') t.fx = [{ id: uid(), type: 'compressor', on: true, p: ST.fxDefaults('compressor') }, { id: uid(), type: 'reverb', on: true, p: Object.assign(ST.fxDefaults('reverb'), { size: 'Studio', mix: 0.18 }) }];
     P.tracks.push(t); UI.track = t.id; return t;
   }
+  // ---------------- fades on regions
+  function fadeDrag(e, cd, which) {
+    const [t, c] = clipOf(cd.dataset.c); if (!c) return; e.preventDefault(); e.stopPropagation();
+    if (!UI.sel.has(c.id)) selectClip(c.id);
+    cd = document.querySelector(`.clip[data-c="${c.id}"]`) || cd; const h = cd.querySelector(`[data-f="${which}"]`) || e.target;
+    h.setPointerCapture(e.pointerId); const r0 = cd.getBoundingClientRect(), W = beatW(); cd.classList.add('fading');
+    const mv = ev => {
+      const x = which === 'fi' ? (ev.clientX - r0.left) / W : (r0.right - ev.clientX) / W;
+      const other = which === 'fi' ? (c.fo || 0) : (c.fi || 0);
+      c[which] = clamp(ev.altKey ? x : Math.round(x * 4) / 4, 0, Math.max(0, c.len - other));
+      fadeCss(cd, c); showGhost(ev, c[which] ? (which === 'fi' ? 'fade in ' : 'fade out ') + fmtBeats(c[which]) : 'no fade');
+    };
+    const up = () => { h.removeEventListener('pointermove', mv); h.removeEventListener('pointerup', up); cd.classList.remove('fading'); hideGhost(); commit(); };
+    h.addEventListener('pointermove', mv); h.addEventListener('pointerup', up);
+  }
+  function quickFade(which) {
+    for (const id of UI.sel) { const [, c] = clipOf(id); if (!c) continue; if (!which) { c.fi = 0; c.fo = 0; continue; } const other = which === 'fi' ? (c.fo || 0) : (c.fi || 0); c[which] = Math.max(0, Math.min(P.sig, c.len / 2, c.len - other)); }
+    commit(); renderArrange(); toast(which ? 'Faded. Drag the little square on the top corner to make it longer or shorter.' : 'Fades removed');
+  }
+  const fmtBeats = b => { const bars = Math.floor(b / P.sig + 1e-6), beats = +(b - bars * P.sig).toFixed(2); return (bars ? bars + (bars > 1 ? ' bars' : ' bar') : '') + (beats ? (bars ? ' ' : '') + beats + (beats === 1 ? ' beat' : ' beats') : '') || '0'; };
+  function showGhost(ev, text) { const g = $('#ghost'); g.textContent = text; g.hidden = false; g.classList.add('tip'); g.style.left = ev.clientX + 14 + 'px'; g.style.top = ev.clientY - 26 + 'px'; }
+  function hideGhost() { const g = $('#ghost'); g.hidden = true; g.classList.remove('tip'); }
+
+  // ---------------- volume line per track
+  const AUTO_PAD = 7;
+  function autoEl(t) { const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'autol' + (t.showAuto ? ' edit' : '')); svg.dataset.t = t.id; drawAuto(svg, t); return svg; }
+  function renderAuto(t) { const lane = document.querySelector(`.lane[data-t="${t.id}"]`); if (!lane) return; let svg = lane.querySelector('.autol'); if (!svg) { svg = autoEl(t); lane.appendChild(svg); } else drawAuto(svg, t); }
+  function drawAuto(svg, t) {
+    const W = beatW(), H = RH - 1, w = Math.max(P.bars * P.sig, songEnd() + 64) * W, Y = v => AUTO_PAD + (1 - v) * (H - 2 * AUTO_PAD);
+    const A = t.auto && t.auto.length ? t.auto : [{ b: 0, v: 1 }];
+    const pts = [[0, Y(A[0].v)], ...A.map(p => [p.b * W, Y(p.v)]), [w, Y(A[A.length - 1].v)]].map(([x, y]) => x.toFixed(1) + ',' + y.toFixed(1)).join(' ');
+    svg.setAttribute('width', w); svg.setAttribute('height', H);
+    svg.innerHTML = `<polygon class="af" points="0,${H} ${pts} ${w},${H}"/><polyline class="al" points="${pts}"/>` + (t.showAuto ? `<polyline class="ah" points="${pts}"/>` + (t.auto || []).map((p, i) => `<circle class="ap" data-ai="${i}" cx="${(p.b * W).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="4.5"><title>${Math.round(p.v * 100)}%</title></circle>`).join('') : '');
+  }
+  function autoDown(e, t, lane) {
+    if (!t.showAuto) return; e.preventDefault(); e.stopPropagation(); selectTrack(t.id);
+    t.auto ||= []; const W = beatW(), H = RH - 1, r = lane.getBoundingClientRect();
+    const toV = cy => clamp(1 - (cy - r.top - AUTO_PAD) / (H - 2 * AUTO_PAD), 0, 1);
+    const toB = cx => Math.max(0, (cx - r.left) / W);
+    let i; const ai = e.target.closest('[data-ai]');
+    if (ai) i = +ai.dataset.ai;
+    else { const b = snap(toB(e.clientX), (UI.snap || 1) / 4); const p = { b, v: +envAt(t.auto, b).toFixed(3) }; t.auto.push(p); t.auto.sort((a, z) => a.b - z.b); i = t.auto.indexOf(p); drawAuto(lane.querySelector('.autol'), t); }
+    const p = t.auto[i], b0 = p.b, x0 = e.clientX, y0 = e.clientY; let moved = false; UI.autoT = Date.now();
+    const mv = ev => {
+      if (!moved && Math.abs(ev.clientX - x0) + Math.abs(ev.clientY - y0) < 3) return; moved = true;
+      const lo = i > 0 ? t.auto[i - 1].b : 0, hi = i < t.auto.length - 1 ? t.auto[i + 1].b : 1e9;
+      p.b = clamp(ev.shiftKey ? b0 : snap(toB(ev.clientX), (UI.snap || 1) / 4), lo, hi); p.v = +toV(ev.clientY).toFixed(3);
+      drawAuto(lane.querySelector('.autol'), t); showGhost(ev, Math.round(p.v * 100) + '%' + (p.v > 0 ? ' · ' + (20 * Math.log10(p.v)).toFixed(1) + ' dB' : ' · silent'));
+    };
+    const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); hideGhost(); UI.autoT = Date.now(); commit(); };
+    addEventListener('pointermove', mv); addEventListener('pointerup', up);
+  }
+  function fadeOutEnd(t) {
+    const end = Math.max(...t.clips.map(c => c.start + c.len)), len = Math.min(2 * P.sig, end), s0 = end - len;
+    t.auto = (t.auto || []).filter(p => p.b < s0 - 1e-6);
+    t.auto.push({ b: s0, v: +envAt(t.auto, s0).toFixed(3) }, { b: end, v: 0 }); t.auto.sort((a, z) => a.b - z.b);
+    t.showAuto = true; commit(); renderArrange(); toast('Fades out over the last 2 bars. Drag the points to change it.');
+  }
   function trackMenu(e, t) {
     const i = P.tracks.indexOf(t);
     showMenu(e.clientX, e.clientY, [
@@ -760,6 +857,11 @@
       ['Duplicate track', () => { const n = JSON.parse(JSON.stringify(t)); n.id = uid(); n.name = t.name + ' copy'; n.arm = false; n.clips.forEach(c => c.id = uid()); n.fx.forEach(f => f.id = uid()); P.tracks.splice(i + 1, 0, n); commit(); syncAll(); }],
       ['Move up', () => { if (i > 0) { P.tracks.splice(i - 1, 0, P.tracks.splice(i, 1)[0]); commit(); renderArrange(); } }, i === 0],
       ['Move down', () => { if (i < P.tracks.length - 1) { P.tracks.splice(i + 1, 0, P.tracks.splice(i, 1)[0]); commit(); renderArrange(); } }, i === P.tracks.length - 1],
+      ['hr'],
+      ['mh', 'volume line'],
+      [t.showAuto ? 'Hide volume line' : 'Show volume line', () => { t.showAuto = !t.showAuto; commit(); renderArrange(); if (t.showAuto) toast('Click the line to add a point, drag points up or down. Double-click a point to remove it.'); }],
+      ['Fade out the end', () => fadeOutEnd(t), !t.clips.length],
+      ['Clear volume line', () => { t.auto = []; commit(); renderArrange(); toast('Volume line cleared'); }, !(t.auto && t.auto.length)],
       ['hr'],
       ['mh', 'colour'],
       ['colors', t],
@@ -777,6 +879,10 @@
       ['Copy', copySel, false, '', 'Ctrl+C'],
       ['Make repeats editable', () => { unloop(t, c); commit(); renderArrange(); drawRoll(true); syncRollTools(); }, !c || !!c.audio || (c.clen || c.len) >= c.len],
       ['Rename region', () => { const n = prompt('Region name', c.name || ''); if (n != null) { c.name = n.slice(0, 40); commit(); redrawClip(c.id); } }, !c],
+      ['hr'],
+      ['Fade in', () => quickFade('fi'), false, '', 'drag ◤'],
+      ['Fade out', () => quickFade('fo'), false, '', 'drag ◥'],
+      ['Remove fades', () => quickFade(null), ![...UI.sel].some(id => { const [, x] = clipOf(id); return x && (x.fi || x.fo); })],
       ['hr'],
       ['Delete', delSel, false, 'danger', 'Del']
     ]);
@@ -1734,7 +1840,7 @@
     H.list = []; H.i = -1; commit(existing); if (!existing) save(); else localStorage.setItem('st1-last', P.id);
     syncAll(); $('#arr').scrollLeft = 0;
   }
-  function migrate(s) { s.loop ||= { on: false, s: 0, e: 16 }; s.sig ||= 4; s.bars ||= 64; s.mode ||= 'minor'; s.key ??= 0; s.mvol ??= 0.9; s.count ??= true; s.sprout ||= { mood: s.mode === 'major' ? 'dreamy' : 'sad', chords: [0, 5, 3, 4] }; for (const t of s.tracks) { t.fx ||= []; t.clips ||= []; for (const c of t.clips) { c.off ||= 0; if (!c.audio) { c.notes ||= []; c.clen ||= c.len; } } } }
+  function migrate(s) { s.loop ||= { on: false, s: 0, e: 16 }; s.sig ||= 4; s.bars ||= 64; s.mode ||= 'minor'; s.key ??= 0; s.mvol ??= 0.9; s.count ??= true; s.sprout ||= { mood: s.mode === 'major' ? 'dreamy' : 'sad', chords: [0, 5, 3, 4] }; for (const t of s.tracks) { t.fx ||= []; t.clips ||= []; t.auto ||= []; for (const c of t.clips) { c.off ||= 0; if (!c.audio) { c.notes ||= []; c.clen ||= c.len; } } } }
   function b64(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
   function unb64(s) { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
   function downloadSong() {
@@ -1918,7 +2024,7 @@
     toggleLoops(localStorage.getItem('st1-loops') !== '0' && innerWidth > 1180);
     setTab(UI.clip ? 'notes' : 'keys');
     if (navigator.permissions && navigator.permissions.query) navigator.permissions.query({ name: 'midi' }).then(r => { if (r.state === 'granted') midiInit(false); }).catch(() => {});
-    window.__st1 = { get P() { return P; }, MIC, audio, get ideas() { return IDEAS; }, analysis: () => analysis(null), T, UI, PR, play, stop, renderMix, insertLoop, addTrack, curBeat, commit, syncAll, wav };
+    window.__st1 = { get P() { return P; }, MIC, audio, strips, renderArrange, get ideas() { return IDEAS; }, analysis: () => analysis(null), T, UI, PR, play, stop, renderMix, insertLoop, addTrack, curBeat, commit, syncAll, wav };
   }
   init();
 })();
