@@ -35,6 +35,7 @@
     daily: { n: 13, target: 24, label: 'daily' },
     mini: { n: 7, target: 9, label: 'mini' },
     big: { n: 13, target: 24, label: 'free' },
+    custom: { n: 15, target: 30, label: 'custom' },
   };
 
   let mode = 'daily', day = today(), seed = 0;
@@ -50,10 +51,12 @@
   const CUTOFF = '2026-12-18'; // dailies before this have one grid only (made before levels)
   const oldDaily = () => mode === 'daily' && dayKey(day) < CUTOFF;
   function pid() {
+    if (mode === 'custom') return 'c-' + cuP.id;
     if (mode === 'daily') return 'd-' + dayKey(day) + (oldDaily() ? '' : '-' + LEVELS[level]);
     return (mode === 'mini' ? 'm-' : 'b-') + seed + '-' + LEVELS[level];
   }
   function poolFor() {
+    if (mode === 'custom') return cuP.words;
     const W = window.CW_WORDS, V = window.CW_V1;
     if (oldDaily()) return W.slice(0, V);
     if (level === 'easy') return W.slice(0, V + 1500);
@@ -63,7 +66,7 @@
   // easy: about one square in six starts filled in (grey, never counts as help)
   function fresh() {
     const st = { fill: P.sol.map(() => ''), marks: P.sol.map(() => ''), time: 0, done: false, help: 0 };
-    if (level === 'easy' && !oldDaily()) {
+    if (level === 'easy' && !oldDaily() && mode !== 'custom') {
       let h = 0; for (const ch of pid()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
       P.entries.forEach(e => {
         h = (h * 1103515245 + 12345) >>> 0;
@@ -170,8 +173,10 @@
     if (!opts.noSave) save();
     mode = newMode;
     if (mode === 'daily') day = opts.day || day;
-    else seed = opts.seed != null ? opts.seed : (store.get('cw1-last-' + mode, null) ?? newSeed());
-    if (mode !== 'daily') { store.set('cw1-last-' + mode, seed); cloud.putLast(); }
+    else if (mode !== 'custom') {
+      seed = opts.seed != null ? opts.seed : (store.get('cw1-last-' + mode, null) ?? newSeed());
+      store.set('cw1-last-' + mode, seed); cloud.putLast();
+    }
     const m = MODES[mode];
     // dailies before the big word list keep their first grid, so saved progress still fits
     P = window.CW_build(pid(), m.n, m.target, poolFor());
@@ -241,18 +246,20 @@
     document.querySelectorAll('[data-level]').forEach(b => {
       const on = b.dataset.level === level;
       b.classList.toggle('sel', on); b.previousElementSibling.classList.toggle('on', on);
-      b.disabled = oldDaily();
+      b.disabled = oldDaily() || mode === 'custom';
     });
     $('#lv-note').textContent = oldDaily() ? 'one grid before 18 dec' : level === 'easy' ? 'common words, some letters given' : level === 'hard' ? 'rarer words' : 'everyday words';
     const isDaily = mode === 'daily';
     $('#k-prev').hidden = !isDaily; $('#k-next').hidden = !isDaily;
-    $('#k-new').hidden = isDaily;
+    $('#k-new').hidden = isDaily || mode === 'custom';
+    cuShow();
     $('#k-prev').disabled = dayKey(day) <= dayKey(FIRST_DAY);
     $('#k-next').disabled = dayKey(day) >= dayKey(today());
     let label;
     if (isDaily) label = (dayKey(day) === dayKey(today()) ? 'daily · today · ' : 'daily · ') + DAYS[day.getDay()] + ' ' + day.getDate() + ' ' + MONTHS[day.getMonth()];
+    else if (mode === 'custom') label = 'custom · ' + cuP.title;
     else label = MODES[mode].label + ' · no. ' + String(seed % 100000).padStart(5, '0');
-    if (!oldDaily()) label += ' · ' + level;
+    if (!oldDaily() && mode !== 'custom') label += ' · ' + level;
     $('#p-name').textContent = label;
     $('#p-size').textContent = P.w + ' × ' + P.h + ' · ' + P.entries.length + ' words';
   }
@@ -497,7 +504,7 @@
   });
   document.addEventListener('keydown', e => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.target.closest && e.target.closest('input, textarea')) return;
+    if (e.target.closest && e.target.closest('input, textarea, select')) return;
     const k = e.key;
     if (!P) return;
     if (/^[a-zA-Z]$/.test(k)) { if (paused) { paused = false; } type(k.toUpperCase()); e.preventDefault(); return; }
@@ -575,13 +582,60 @@
     (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => flash('copied'), () => flash(txt));
   });
   $('#k-again').addEventListener('click', () => {
-    if (mode === 'daily') load('mini', { seed: newSeed() }); else load(mode, { seed: newSeed() });
+    if (mode === 'daily' || mode === 'custom') load('mini', { seed: newSeed() }); else load(mode, { seed: newSeed() });
   });
 
-  setScope('word');
+  /* ---------- custom puzzles: Jakob asks Claude (on his PC, ai.hammi.ca); public ones are for everyone ---------- */
   const params = new URLSearchParams(location.search);
+  const AI = (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && params.get('ai')) || 'https://ai.hammi.ca';
+  let cuP = null, cuAll = [], cuOwner = false;
+  async function cuApi(path, body) {
+    let r;
+    try { r = await fetch(AI + path, { method: body ? 'POST' : 'GET', credentials: 'include', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body) }); }
+    catch (e) { throw new Error('offline'); }
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'error');
+    return d;
+  }
+  const CU_ERR = { offline: 'your PC is off or asleep', busy: 'already making one', too_few: 'not enough usable words, try again', claude_error: 'Claude could not make it, try again', claude_missing: 'Claude Code is not found on your PC', too_slow: 'Claude took too long, try again', signed_out: 'sign in again', owner_only: 'owner only' };
+  function cuShow() {
+    $('#cu').hidden = !cuOwner && !cuAll.length;
+    $('#cu-form').hidden = !cuOwner;
+    const sel = $('#cu-list');
+    sel.hidden = !cuAll.length;
+    sel.replaceChildren(new Option(cuAll.length + (cuAll.length === 1 ? ' puzzle' : ' puzzles') + ' · pick one', ''),
+      ...cuAll.map(x => new Option(x.title + (cuOwner && !x.public ? ' · private' : ''), x.id)));
+    sel.value = mode === 'custom' && cuP ? cuP.id : '';
+    $('#cu-own').hidden = !(cuOwner && mode === 'custom');
+    if (cuP) $('#cu-vis').textContent = cuP.public ? 'make private' : 'make public';
+  }
+  function cuOpen(x) { cuP = x; load('custom'); }
+  $('#cu-list').addEventListener('change', e => { const x = cuAll.find(q => q.id === e.target.value); if (x) cuOpen(x); });
+  $('#cu-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const go = $('#cu-go'), msg = $('#cu-msg');
+    go.disabled = true; $('#cu-led').classList.add('on'); msg.textContent = 'Claude is writing it…';
+    try {
+      const d = await cuApi('/api/puzzles', { prompt: $('#cu-ask').value, public: $('#cu-pub').checked });
+      cuAll.unshift(d.puzzle); $('#cu-ask').value = ''; msg.textContent = '';
+      cuOpen(d.puzzle);
+    } catch (err) { msg.textContent = CU_ERR[err.message] || 'that did not work'; }
+    go.disabled = false; $('#cu-led').classList.remove('on');
+  });
+  $('#cu-vis').addEventListener('click', async () => {
+    try { await cuApi('/api/puzzles/' + cuP.id, { public: !cuP.public }); cuP.public = !cuP.public; cuShow(); }
+    catch (err) { $('#cu-msg').textContent = CU_ERR[err.message] || 'that did not work'; }
+  });
+  $('#cu-del').addEventListener('click', async () => {
+    if (!confirm('Delete "' + cuP.title + '" for everyone?')) return;
+    try { await cuApi('/api/puzzles/' + cuP.id, { delete: true }); cuAll = cuAll.filter(q => q !== cuP); load('daily', { day: today() }); }
+    catch (err) { $('#cu-msg').textContent = CU_ERR[err.message] || 'that did not work'; }
+  });
+  cuApi('/api/puzzles').then(d => { cuOwner = d.owner; cuAll = d.puzzles; cuShow(); }, () => {});
+
+  setScope('word');
   const m0 = params.get('m');
-  load(MODES[m0] ? m0 : 'daily', { day: today() });
+  load(MODES[m0] && m0 !== 'custom' ? m0 : 'daily', { day: today() });
   cloud.start();
   focusGrid();
 })();

@@ -44,7 +44,8 @@
   function attempt(words, n, target, rand) {
     const g = new Array(n * n).fill(null);
     const pool = words.filter(w => w.a.length <= n);
-    const longs = pool.filter(w => w.a.length >= Math.min(n, Math.ceil(n * 0.6)));
+    let longs = pool.filter(w => w.a.length >= Math.min(n, Math.ceil(n * 0.6)));
+    if (!longs.length) longs = pool; // short custom lists
     const first = longs[Math.floor(rand() * longs.length)];
     const placed = [];
     const used = new Set([first.a]);
@@ -55,8 +56,9 @@
     let misses = 0;
     while (placed.length < target && misses < 6) {
       let best = null;
-      for (let k = 0; k < (words.length > 2000 ? 220 : 90); k++) {
-        const w = pool[Math.floor(rand() * pool.length)];
+      const all = pool.length < 200; // a short custom list: try every word, not a random sample
+      for (let k = 0; k < (all ? pool.length : words.length > 2000 ? 220 : 90); k++) {
+        const w = all ? pool[k] : pool[Math.floor(rand() * pool.length)];
         if (used.has(w.a)) continue;
         for (const p of placed) {
           const pdir = p.dir === 'a' ? 'd' : 'a';
@@ -87,7 +89,7 @@
     const rand = rng(hash(seedStr));
     const words = pool || window.CW_WORDS;
     let best = null;
-    for (let t = 0; t < 14; t++) {
+    for (let t = 0, tries = words.length < 200 ? 400 : 14; t < tries; t++) {
       const a = attempt(words, n, target, rand);
       const score = a.placed.length * 10 + a.filled;
       if (!best || score > best.score) best = { ...a, score };

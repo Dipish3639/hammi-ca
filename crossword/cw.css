@@ -315,3 +315,13 @@ button, .c { -webkit-tap-highlight-color: transparent; }
 .group .row3.lv { margin-bottom: 0; }
 .c.giv b { color: #6c6c69; }
 .c.cur.giv b { color: rgba(255,255,255,.8); }
+/* custom puzzles (owner makes them with Claude) */
+.custom form { display: grid; grid-template-columns: minmax(0, 1fr) auto 84px; gap: 10px 12px; align-items: end; margin-top: 10px; }
+.custom textarea, .custom select { grid-column: 1 / -1; width: 100%; min-width: 0; padding: 8px 12px; border: 1px solid var(--rule); border-radius: 4px; background: var(--glass); color: var(--g-ink); font: 300 15px var(--sans); resize: vertical; }
+.custom select { height: 40px; padding: 0 12px; }
+.custom textarea::placeholder { color: var(--g-mute); }
+.custom form .kk { grid-column: 3; }
+.cu-pub { grid-column: 1; font: 400 11px var(--mono); letter-spacing: .06em; color: var(--print); display: flex; gap: 6px; align-items: center; height: 40px; }
+.cu-msg { grid-column: 1 / -1; font: 400 10.5px/1.4 var(--mono); letter-spacing: .06em; color: var(--print); min-height: 1.4em; }
+.cu-own { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
+.cu-own .k { height: 38px; }
