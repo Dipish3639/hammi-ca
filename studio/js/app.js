@@ -167,21 +167,22 @@
   }
 
   // ---------------------------------------------------------------- transport
-  const T = { playing: false, rec: false, pos: 0, a: null, prevA: null, sched: 0, timer: 0, fresh: false, countEnd: 0 };
+  const T = { playing: false, rec: false, hum: null, counting: false, pos: 0, a: null, prevA: null, sched: 0, timer: 0, fresh: false, countEnd: 0 };
   const b2t = b => T.a.t + (b - T.a.b) * spb();
   function curBeat() {
     if (!T.playing) return T.pos;
     const now = ctx.currentTime; const A = (T.prevA && now < T.a.t) ? T.prevA : T.a;
     return A.b + (now - A.t) / spb();
   }
-  function play(fromRec) {
+  function play(mode) {
     ensureCtx(); syncStrips();
     if (T.playing) return;
     warmAll();
     let start = T.pos;
     const lead = 0.08;
     T.countEnd = start;
-    if (fromRec && P.count) start -= P.sig;
+    T.counting = mode === 'hum' || (mode === 'rec' && P.count);
+    if (T.counting) start -= P.sig;
     T.a = { t: ctx.currentTime + lead, b: start }; T.prevA = null; T.sched = start; T.fresh = true; T.playing = true;
     document.body.classList.add('playing');
     tick(); T.timer = setInterval(tick, 25);
@@ -190,18 +191,18 @@
   function tick() {
     if (!T.playing) return;
     const horizon = ctx.currentTime + 0.14;
-    const L = P.loop; const looping = L.on && L.e > L.s && !T.rec;
+    const L = P.loop; const looping = L.on && L.e > L.s && !T.rec && !T.hum;
     let guard = 0;
     while (guard++ < 4) {
       const endB = T.a.b + (horizon - T.a.t) / spb();
       if (endB <= T.sched) break;
-      const metro = P.metro || (T.rec && T.sched < T.countEnd);
+      const metro = P.metro || (T.counting && T.sched < T.countEnd);
       if (looping && T.sched < L.e && endB >= L.e) {
         scheduleRange(ctx, strips, T.sched, L.e, b2t, { fresh: T.fresh, until: L.e, metro, metroDest: ctx.destination });
         T.prevA = T.a; T.a = { t: b2t(L.e), b: L.s }; T.sched = L.s; T.fresh = true; continue;
       }
       const to = endB;
-      if (T.rec && T.sched < T.countEnd && to > T.countEnd && !P.metro) {
+      if (T.counting && T.sched < T.countEnd && to > T.countEnd && !P.metro) {
         scheduleRange(ctx, strips, T.sched, T.countEnd, b2t, { fresh: T.fresh, metro: true, metroDest: ctx.destination });
         T.sched = T.countEnd; T.fresh = true; continue;
       }
@@ -212,6 +213,7 @@
     const now = ctx.currentTime;
     for (const s of strips.values()) { if (s.voices.length > 64) s.voices = s.voices.filter(x => x.end > now); }
     // song end
+    if (T.hum) { if (curBeat() >= T.hum.end) humFinish(); return; }
     if (!looping && !T.rec && curBeat() > songEnd() + 1 && songEnd() > 0) { stop(); T.pos = 0; drawPlayhead(); }
   }
   function stop() {
@@ -221,6 +223,7 @@
     const now = ctx.currentTime;
     for (const s of strips.values()) { for (const x of s.voices) x.v.kill ? x.v.kill(now) : x.v.stop(now); s.voices = []; for (const src of s.src) try { src.stop(now); } catch (e) {} s.src = []; }
     if (T.rec) finishRec();
+    if (T.hum) humFinish(true);
     T.pos = Math.max(0, b);
     document.body.classList.remove('playing');
     drawPlayhead(); updLcd();
@@ -231,6 +234,7 @@
   function frame() {
     drawPlayhead(); updLcd(); meters();
     if (UI.tab === 'notes' && UI.clip) drawRoll();
+    if (UI.tab === 'sprout' && UI.clip) drawSprout();
     if (T.playing) requestAnimationFrame(frame); else meters(true);
   }
   function updLcd() {
@@ -288,7 +292,7 @@
       src.connect(proc); proc.connect(z); z.connect(ctx.destination); R.proc = proc; R.src = src;
     }
     T.rec = true; document.body.classList.add('recording');
-    play(true);
+    play('rec');
     R.t0 = b2t(T.countEnd);
   }
   function finishRec() {
@@ -452,6 +456,7 @@
     document.querySelectorAll('.clip').forEach(e => e.classList.toggle('sel', UI.sel.has(e.dataset.c)));
     if (id) { const [t] = clipOf(id); if (t) selectTrack(t.id); }
     if (UI.tab === 'notes') drawRoll(true);
+    if (UI.tab === 'sprout') drawSprout();
     syncRollTools();
   }
 
@@ -860,7 +865,7 @@
     const t = track(UI.track);
     $('#tc-name').textContent = t ? t.name : 'No track yet'; $('#tc-inst').textContent = t ? (t.kind === 'audio' ? 'audio' : instName(t.inst)) : '';
     $('#tcard').style.setProperty('--c', t ? t.color : 'var(--rule)');
-    if (UI.tab === 'sound') renderSound(); else if (UI.tab === 'fx') renderRack(); else if (UI.tab === 'keys') renderKb(); else if (UI.tab === 'notes') { drawRoll(true); syncRollTools(); }
+    if (UI.tab === 'sound') renderSound(); else if (UI.tab === 'fx') renderRack(); else if (UI.tab === 'keys') renderKb(); else if (UI.tab === 'notes') { drawRoll(true); syncRollTools(); } else if (UI.tab === 'sprout') drawSprout();
   }
   function renderSound() {
     const box = $('#soundlist'), t = track(UI.track); box.innerHTML = '';
@@ -981,6 +986,260 @@
       const hook = () => { let n = 0; m.inputs.forEach(i => { n++; i.onmidimessage = ev => { const [st, d1, d2] = ev.data; const cmd = st & 0xf0; if (cmd === 0x90 && d2 > 0) noteOn(d1, d2 / 127, 'midi' + d1); else if (cmd === 0x80 || (cmd === 0x90 && d2 === 0)) noteOff('midi' + d1); }; }); if (ask) toast(n ? n + ' MIDI input' + (n > 1 ? 's' : '') + ' connected' : 'No MIDI keyboard found. Plug one in and try again.'); };
       hook(); m.onstatechange = () => hook();
     }).catch(() => { if (ask) toast('MIDI was blocked by the browser'); });
+  }
+
+  // ---------------------------------------------------------------- sprout (Loopsprout, built in)
+  // Loopsprout's way of making music: a mood, four chords, a scale grid where cells that fit the chord glow,
+  // spark buttons, and humming a tune into notes. It edits the selected region, so everything stays in the song.
+  const MAJ = [0, 2, 4, 5, 7, 9, 11], MIN = [0, 2, 3, 5, 7, 8, 10], DOR = [0, 2, 3, 5, 7, 9, 10], ALL7 = [0, 1, 2, 3, 4, 5, 6];
+  const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII'];
+  const MOODS = {
+    dreamy: { name: 'Dreamy', mode: MAJ, mel: [0, 1, 2, 4, 5], bpm: 92, inst: 'bright', pad: 'glasspad', bass: 'subbass', kit: 'kit:lofi', beat: 'soft', bassPat: [0, 4] },
+    chill: { name: 'Lo-fi chill', mode: DOR, mel: [0, 2, 3, 4, 6], bpm: 80, inst: 'epiano', pad: 'warmpad', bass: 'fingerbass', kit: 'kit:lofi', beat: 'lofi', bassPat: [0, 3, 6] },
+    hype: { name: 'Hype', mode: MIN, mel: [0, 2, 3, 4, 6], bpm: 140, inst: 'pluck', pad: 'strings', bass: '808', kit: 'kit:trap', beat: 'trap', bassPat: [0, 2, 3, 6] },
+    sad: { name: 'Rainy', mode: MIN, mel: ALL7, bpm: 72, inst: 'upright', pad: 'airpad', bass: 'subbass', kit: 'kit:acoustic', beat: 'soft', bassPat: [0] },
+    retro: { name: '8-bit', mode: MAJ, mel: ALL7, bpm: 120, inst: 'chip', pad: 'square', bass: 'chip', kit: 'kit:electro', beat: 'disco', bassPat: [0, 2, 4, 6] }
+  };
+  const SBEATS = { soft: ['x.....x.', '....x...', '........', 'x.x.x.x.'], lofi: ['x....x..', '..x...x.', '........', 'xxxxxxxx'], trap: ['x..x....', '........', '....x...', 'xxxxxxxx'], disco: ['x.x.x.x.', '..x...x.', '..x...x.', '.x.x.x.x'] };
+  const PROGS = [[0, 5, 3, 4], [0, 4, 5, 3], [5, 3, 0, 4], [0, 3, 4, 3], [0, 5, 2, 6], [0, 2, 3, 4], [0, 6, 5, 4], [3, 4, 0, 5], [0, 3, 0, 4], [5, 6, 0, 0], [0, 4, 3, 4], [0, 3, 5, 4], [5, 4, 3, 4], [0, 2, 5, 3]];
+  const BASS_PATS = [[0, 4], [0, 3, 6], [0, 2, 4, 6], [0, 3, 4, 7], [0, 6], [0, 1, 4, 5]];
+  const FLAV = [[0, 2, 4], [0, 2, 4, 6], [0, 1, 4], [0, 3, 4], [0, 2, 4, 8]];
+  const SDRUMS = [36, 38, 39, 42, 46, 37, 45, 49];
+  const SP = { busy: false };
+  const mood = () => MOODS[P.sprout.mood] || MOODS.dreamy;
+  const degSemi = (m, i) => m.mode[((i % 7) + 7) % 7] + 12 * Math.floor(i / 7);
+  const chordSemis = (m, c) => FLAV[(c / 7) | 0].map(k => degSemi(m, c % 7 + k));
+  const chordTones = c => FLAV[(c / 7) | 0].map(k => (c % 7 + k) % 7);
+  function quality(m, d) { const x = chordSemis(m, d % 7); return x[2] - x[0] === 6 ? 'dim' : x[1] - x[0] === 3 ? 'min' : 'maj'; }
+  function chordLabel(m, c) { const d = c % 7, f = (c / 7) | 0, q = quality(m, d), x = chordSemis(m, c); let suf = ['', '7', 'sus2', 'sus4', 'add9'][f];
+    if (f === 0) suf = q === 'min' ? 'm' : q === 'dim' ? '°' : ''; else if (f === 1) suf = x[3] - x[0] === 11 ? 'maj7' : q === 'min' ? 'm7' : q === 'dim' ? 'm7♭5' : '7'; else if (f === 4 && q === 'min') suf = 'madd9';
+    return KEYS[(P.key + m.mode[d]) % 12] + suf + ' · ' + (q === 'maj' ? ROMAN[d] : ROMAN[d].toLowerCase()); }
+  const chordAt = beatAbs => P.sprout.chords[((Math.floor(beatAbs / P.sig) % 4) + 4) % 4];
+  const isBassTrack = t => t.kind === 'inst' && (ST.INST[t.inst] || {}).group === 'Bass';
+  function sRows(t) {
+    if (t.kind === 'drums') return SDRUMS.map(p => ({ p, name: ST.DRUMS.find(d => d.p === p).n }));
+    const m = mood(), bass = isBassTrack(t), scale = bass ? ALL7 : m.mel;
+    let base = (bass ? 36 : 60) + P.key; if (P.key > 7) base -= 12;
+    const out = []; for (let o = 0; out.length < 15; o++) for (const d of scale) if (out.length < 15) out.push({ deg: d, p: base + 12 * o + m.mode[d] });
+    return out;
+  }
+  const sStep = t => t.kind === 'drums' ? 0.25 : 0.5;
+  // which grid cells are on, from the region's notes (notes that don't sit on the grid are left alone)
+  function sCells(t, c, rows, step, steps) {
+    const cells = rows.map(() => new Array(steps).fill(false)), byP = new Map(rows.map((r, i) => [r.p, i])); let off = 0;
+    for (const n of c.notes) {
+      const r = byP.get(n.p), a = n.t / step, l = n.d / step;
+      const aligned = r != null && Math.abs(a - Math.round(a)) < 0.02;
+      if (!aligned) { off++; continue; }
+      const s0 = Math.round(a), len = t.kind === 'drums' ? 1 : Math.max(1, Math.round(l));
+      for (let k = 0; k < len && s0 + k < steps; k++) cells[r][s0 + k] = true;
+    }
+    return { cells, off };
+  }
+  function sWriteRow(t, c, rows, step, r, row) {
+    const p = rows[r].p;
+    c.notes = c.notes.filter(n => { if (n.p !== p) return true; const a = n.t / step; return !(Math.abs(a - Math.round(a)) < 0.02); });
+    for (let s = 0; s < row.length; s++) {
+      if (!row[s]) continue;
+      if (t.kind === 'drums') { c.notes.push({ p, t: +(s * step).toFixed(4), d: step, v: (s * step) % 1 === 0 ? 0.9 : 0.7 }); continue; }
+      let e = s; while (e + 1 < row.length && row[e + 1]) e++;
+      c.notes.push({ p, t: +(s * step).toFixed(4), d: +((e - s + 1) * step).toFixed(4), v: s % 2 === 0 ? 0.82 : 0.7 }); s = e;
+    }
+  }
+  function sGeom() {
+    const [t, c] = curClip(); if (!c) return null;
+    const box = $('#sgrid'), w = box.clientWidth, h = box.clientHeight; if (!w || !h) return null;
+    const rows = sRows(t), step = sStep(t), clen = c.clen || c.len, steps = Math.max(1, Math.min(Math.round(clen / step), Math.round(8 * P.sig / step)));
+    const LW = t.kind === 'drums' ? 92 : 54, TOPS = 26, cw = (w - LW - 8) / steps, rh = (h - TOPS - 6) / rows.length;
+    return { t, c, rows, step, steps, LW, TOPS, cw, rh, w, h };
+  }
+  function drawSprout() {
+    const G = sGeom(); const [, c] = curClip();
+    $('#sgempty').hidden = !!c; renderMoods();
+    $('#sp-mel').disabled = !c || G?.t.kind === 'drums'; $('#sp-beat').disabled = !c || G?.t.kind !== 'drums'; $('#sp-hum').disabled = (!c || G?.t.kind === 'drums') && !T.hum; $('#sp-clr').disabled = !c;
+    if (!G) return;
+    const { t, rows, step, steps, LW, TOPS, cw, rh, w, h } = G;
+    const cv = $('#sgc'), dpr = Math.min(2, devicePixelRatio || 1);
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#0b0b0c'; g.fillRect(0, 0, w, h);
+    const { cells, off } = sCells(t, G.c, rows, step, steps); G.cells = cells; SP.geom = G;
+    const m = mood(), perBar = P.sig / step, absStart = G.c.start - (G.c.off || 0);
+    const rel = curBeat() - G.c.start, clen = G.c.clen || G.c.len;
+    const nowS = (T.playing && rel >= 0 && rel < G.c.len) ? Math.floor((((rel + (G.c.off || 0)) % clen) + clen) % clen / step) : -1;
+    // chord strip
+    g.font = '400 10.5px "IBM Plex Mono", monospace'; g.textBaseline = 'middle';
+    for (let b = 0; b * perBar < steps; b++) {
+      const x = LW + b * perBar * cw, bw = Math.min(perBar, steps - b * perBar) * cw - 3, ch = chordAt(absStart + b * P.sig);
+      g.fillStyle = SP.hoverBar === b ? '#262628' : '#18181a'; g.fillRect(x, 4, bw, TOPS - 9);
+      g.fillStyle = t.kind === 'drums' ? '#5a5a58' : '#ff6a33'; g.fillText(chordLabel(m, ch), x + 7, 4 + (TOPS - 9) / 2, bw - 10);
+    }
+    g.fillStyle = '#6d6d6a'; g.fillText(t.kind === 'drums' ? 'beat' : 'chord', 8, 4 + (TOPS - 9) / 2);
+    // rows (high notes on top)
+    for (let i = 0; i < rows.length; i++) {
+      const r = t.kind === 'drums' ? i : rows.length - 1 - i, y = TOPS + i * rh;
+      g.fillStyle = '#8d8d8a'; g.fillText(t.kind === 'drums' ? rows[r].name : NOTE(rows[r].p), 8, y + rh / 2);
+      for (let s = 0; s < steps; s++) {
+        const x = LW + s * cw, beatAbs = absStart + s * step;
+        const fits = t.kind !== 'drums' && chordTones(chordAt(beatAbs)).includes(rows[r].deg);
+        const on = cells[r][s], cont = on && s > 0 && cells[r][s - 1] && t.kind !== 'drums';
+        const gx = cont ? x - 2 : x + 1, gw = cont ? cw + 1 : cw - 2;
+        if (on) { g.fillStyle = t.color; g.fillRect(gx, y + 1.5, gw, rh - 3); }
+        else { g.fillStyle = s === nowS ? '#2a2a2c' : fits ? 'rgba(255,90,31,.16)' : (s % perBar === 0 ? '#1a1a1c' : '#141415'); g.fillRect(x + 1, y + 1.5, cw - 2, rh - 3); }
+        if (on && s === nowS) { g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(gx, y + 1.5, gw, rh - 3); }
+      }
+    }
+    for (let b = 1; b * perBar < steps; b++) { g.fillStyle = '#3a3a3c'; g.fillRect(LW + b * perBar * cw - 1, TOPS, 1, h - TOPS); }
+    $('#sp-hint').textContent = SP.msg || (off ? off + ' note' + (off > 1 ? 's' : '') + ' in this region sit off the sprout grid. They stay as they are; edit them in the notes tab.' : t.kind === 'drums' ? 'Click a cell for a hit. Drag to paint. Spark a beat for a pattern that fits the mood.' : 'Glowing cells fit the chord. Drag across a row for a long note. Click a chord to change it, shift-click for 7ths and sus.');
+  }
+  let sRaf = 0; const reqSprout = () => { if (!sRaf) sRaf = requestAnimationFrame(() => { sRaf = 0; drawSprout(); }); };
+  function renderMoods() {
+    const box = $('#moods'); if (box.children.length !== 5) box.innerHTML = Object.entries(MOODS).map(([k, m]) => `<button class="chip" data-m="${k}" title="${m.bpm} bpm feel">${m.name}</button>`).join('');
+    box.querySelectorAll('.chip').forEach(b => b.classList.toggle('on', b.dataset.m === P.sprout.mood));
+  }
+  function sparkMelodyInto(t, c) {
+    const m = mood(), rows = sRows(t), step = 0.5, clen = c.clen || c.len, steps = Math.round(clen / step), absStart = c.start - (c.off || 0);
+    const cells = rows.map(() => new Array(steps).fill(false));
+    if (isBassTrack(t)) {
+      const pat = Math.random() < 0.5 ? m.bassPat : BASS_PATS[Math.floor(Math.random() * BASS_PATS.length)], per = P.sig * 2;
+      for (let b = 0; b * per < steps; b++) { const d = chordAt(absStart + b * P.sig) % 7; pat.forEach((o, i) => { const next = pat[i + 1] ?? per, len = Math.max(1, Math.min(next - o, 3)), r = d + (Math.random() < 0.3 && i > 0 ? 7 : 0); for (let k = 0; k < len && b * per + o + k < steps; k++) cells[r][b * per + o + k] = true; }); }
+    } else {
+      let prev = 6 + Math.floor(Math.random() * 3), s = 0; const per = P.sig * 2;
+      while (s < steps) {
+        const tones = chordTones(chordAt(absStart + s * step)), pr = s % per === 0 ? 0.95 : s % 2 === 0 ? 0.6 : 0.22;
+        if (Math.random() < pr) {
+          const fit = Math.random() < 0.8, ok = r => !fit || tones.includes(rows[r].deg);
+          let cands = []; for (let r = 0; r < rows.length; r++) if (Math.abs(r - prev) <= 3 && ok(r)) cands.push(r);
+          if (!cands.length) { for (let r = 0; r < rows.length; r++) if (ok(r)) cands.push(r); cands.sort((a, b) => Math.abs(a - prev) - Math.abs(b - prev)); cands = cands.slice(0, 1); }
+          const r = cands.length ? cands[Math.floor(Math.random() * cands.length)] : prev; let len = Math.random() < 0.35 ? 2 : 1; if (s % per === per - 2 && Math.random() < 0.5) len = 2;
+          for (let i = 0; i < len && s < steps; i++, s++) cells[r][s] = true; prev = r; if (Math.random() < 0.3) s++;
+        } else s++;
+      }
+    }
+    c.notes = []; cells.forEach((row, r) => sWriteRow(t, c, rows, step, r, row));
+  }
+  function sparkBeatInto(t, c) {
+    const m = mood(), styles = Object.keys(SBEATS), pick = Math.random() < 0.6 ? m.beat : styles[Math.floor(Math.random() * styles.length)], pat = SBEATS[pick];
+    const step = 0.25, steps = Math.round((c.clen || c.len) / step), lanes = [36, 38, 39, 42]; c.notes = [];
+    for (let s = 0; s < steps; s += 2) { const i8 = (s / 2) % 8; pat.forEach((p, li) => { if (p[i8] === 'x') c.notes.push({ p: lanes[li], t: s * step, d: step, v: li === 3 && i8 % 2 ? 0.6 : 0.9 }); }); }
+    const bars = steps / (P.sig * 4);
+    for (let s = 0; s < steps; s++) {
+      const t0 = s * step;
+      if (s % 8 === 7 && Math.random() < 0.3) c.notes.push({ p: 36, t: t0, d: step, v: 0.7 });
+      if (pick === 'trap' && s % 2 === 1 && Math.random() < 0.25) c.notes.push({ p: 42, t: t0, d: step, v: 0.55 });
+      if (s % 16 === 14 && Math.random() < 0.25) c.notes.push({ p: 46, t: t0, d: step, v: 0.6 });
+    }
+    if (Math.random() < 0.6) for (let s = steps - 4; s < steps; s++) if (Math.random() < 0.7) c.notes.push({ p: 38, t: s * step, d: step, v: 0.5 + 0.1 * (s - steps + 4) });
+    if (bars >= 1 && Math.random() < 0.4) c.notes.push({ p: 49, t: 0, d: step, v: 0.7 });
+    // drop exact duplicates
+    const seen = new Set(); c.notes = c.notes.filter(n => { const k = n.p + ':' + n.t; if (seen.has(k)) return false; seen.add(k); return true; });
+  }
+  function chordNotes(beats, start) {
+    const m = mood(), notes = [];
+    for (let b = 0; b * P.sig < beats; b++) { const ch = chordAt(start + b * P.sig); const vs = chordSemis(m, ch).map(x => { let p = 55 + ((P.key + x) % 12 + 12) % 12; if (p >= 67) p -= 12; return p; }).sort((a, z) => a - z);
+      for (const p of [...new Set(vs)]) notes.push({ p, t: b * P.sig, d: P.sig - 0.05, v: 0.62 }); }
+    return notes;
+  }
+  function sTarget() { const [t, c] = curClip(); if (c) return { at: c.start, len: c.len, clen: c.clen || c.len }; const at = Math.floor(T.pos / P.sig) * P.sig; return { at, len: P.sig * 4, clen: P.sig * 4 }; }
+  function sNewTrack(kind, inst, name, notes, X) { const t = addTrack(kind, inst, name); const c = { id: uid(), start: X.at, len: X.len, clen: X.clen, off: 0, name, notes }; t.clips.push(c); return [t, c]; }
+  function startSprout() {
+    const m = mood(), empty = !songEnd(), X = sTarget();
+    if (empty && P.bpm !== m.bpm) { P.bpm = m.bpm; env.bpm = m.bpm; }
+    P.mode = m.mode === MAJ ? 'major' : 'minor';
+    const [lt, lc] = sNewTrack('inst', m.inst, 'Sprout melody', [], X); sparkMelodyInto(lt, lc);
+    const [bt, bc] = sNewTrack('inst', m.bass, 'Sprout bass', [], X); sparkMelodyInto(bt, bc);
+    const [dt, dc] = sNewTrack('drums', m.kit, 'Sprout beat', [], X); sparkBeatInto(dt, dc);
+    lt.fx.push({ id: uid(), type: 'delay', on: true, p: Object.assign(ST.fxDefaults('delay'), { mix: 0.18 }) });
+    UI.track = lt.id; UI.clip = lc.id; UI.sel = new Set([lc.id]);
+    extendBars(); commit(); syncAll(); setTab('sprout'); toast('A ' + m.name.toLowerCase() + ' sprout: melody, bass and beat. Press play.');
+  }
+  // hum a tune: count in a bar, record the region while the song plays, turn the pitch into notes on the grid
+  function yin(y, p, W, minLag, maxLag, sr) {
+    const d = new Float32Array(maxLag + 2); let run = 0;
+    for (let tau = 1; tau <= maxLag + 1; tau++) { let s = 0; for (let i = 0; i < W; i++) { const v = y[p + i] - y[p + i + tau]; s += v * v; } run += s; d[tau] = run ? s * tau / run : 1; }
+    for (let tau = minLag; tau <= maxLag; tau++) if (d[tau] < 0.15) { while (tau < maxLag && d[tau + 1] < d[tau]) tau++; const a = d[tau - 1], b = d[tau], cc = d[tau + 1], den = a - 2 * b + cc, sh = den ? (a - cc) / (2 * den) : 0; return sr / (tau + (Math.abs(sh) < 1 ? sh : 0)); }
+    return null;
+  }
+  function pitchSteps(x, srIn, sd, steps) {
+    const q = srIn > 32000 ? 2 : 1, sr = srIn / q, y = new Float32Array(Math.floor(x.length / q));
+    for (let i = 0; i < y.length; i++) y[i] = q === 2 ? (x[2 * i] + x[2 * i + 1]) / 2 : x[i];
+    const W = Math.round(sr * 0.025), minLag = Math.round(sr / 1000), maxLag = Math.round(sr / 65), hop = Math.round(sr * 0.01);
+    const frames = []; let maxR = 0;
+    for (let p = 0; p + W + maxLag + 2 < y.length; p += hop) { let s = 0; for (let i = 0; i < W; i++) s += y[p + i] * y[p + i]; const r = Math.sqrt(s / W); frames.push({ p, r }); maxR = Math.max(maxR, r); }
+    const thr = Math.max(0.008, maxR * 0.18), per = Array.from({ length: steps }, () => ({ v: [], n: 0 }));
+    for (const f of frames) { const st = Math.floor((f.p + W / 2) / sr / sd); if (st >= steps) break; per[st].n++; if (f.r > thr) { const hz = yin(y, f.p, W, minLag, maxLag, sr); if (hz && hz > 65 && hz < 1000) per[st].v.push(69 + 12 * Math.log2(hz / 440)); } }
+    return per.map(o => o.n && o.v.length >= o.n * 0.4 ? o.v.sort((a, b) => a - b)[o.v.length >> 1] : null);
+  }
+  async function humStart() {
+    if (T.hum) { stop(); return; }
+    const [t, c] = curClip(); if (!c || t.kind === 'drums') return toast('Pick an instrument region to hum into');
+    if (!navigator.mediaDevices?.getUserMedia) return toast('This browser can’t use the microphone here');
+    ensureCtx();
+    let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: true } }); }
+    catch (e) { return toast('The microphone is blocked. Allow it in the address bar and try again.'); }
+    if (T.playing) stop();
+    const src = ctx.createMediaStreamSource(stream), proc = ctx.createScriptProcessor(4096, 1, 1), z = ctx.createGain(); z.gain.value = 0;
+    const chunks = []; proc.onaudioprocess = e => { if (T.hum) chunks.push({ t: e.playbackTime - e.inputBuffer.length / ctx.sampleRate, d: e.inputBuffer.getChannelData(0).slice() }); };
+    src.connect(proc); proc.connect(z); z.connect(ctx.destination);
+    const clen = c.clen || c.len; T.pos = c.start;
+    const s = strips.get(t.id); if (s) { s.vol.gain.cancelScheduledValues(ctx.currentTime); s.vol.gain.setValueAtTime(0, ctx.currentTime); } // don't play the old notes while humming
+    T.hum = { tid: t.id, cid: c.id, stream, src, proc, z, chunks, end: c.start + clen, clen };
+    $('#sp-hum').classList.add('live'); $('#sp-hum').textContent = '■ stop';
+    SP.msg = 'One bar of clicks, then hum along. Clear “doo doo” notes work best.'; drawSprout();
+    play('hum'); T.hum.t0 = b2t(c.start);
+  }
+  function humFinish() {
+    const h = T.hum; if (!h) return; T.hum = null;
+    try { h.src.disconnect(); h.proc.disconnect(); h.z.disconnect(); } catch (e) {}
+    h.stream.getTracks().forEach(x => x.stop());
+    $('#sp-hum').classList.remove('live'); $('#sp-hum').textContent = 'hum a tune';
+    if (T.playing) stop();
+    syncStrips();
+    const [t, c] = clipOf(h.cid); SP.msg = '';
+    if (!c) return drawSprout();
+    const sr = ctx.sampleRate, len = Math.round(h.clen * spb() * sr), out = new Float32Array(len);
+    for (const ch of h.chunks) { const o = Math.round((ch.t - h.t0) * sr); for (let i = 0; i < ch.d.length; i++) { const j = o + i; if (j >= 0 && j < len) out[j] = ch.d[i]; } }
+    let pk = 0; for (let i = 0; i < len; i += 32) pk = Math.max(pk, Math.abs(out[i]));
+    if (pk < 0.01) { toast('I couldn’t hear anything. Check your mic and try again.'); return drawSprout(); }
+    const step = 0.5, steps = Math.round(h.clen / step), notes = pitchSteps(out, sr, step * spb(), steps), voiced = notes.filter(n => n !== null);
+    if (voiced.length < 2) { toast('I couldn’t pick out a tune. Hum louder and closer to the mic.'); return drawSprout(); }
+    const rows = sRows(t), med = [...voiced].sort((a, b) => a - b)[voiced.length >> 1], shift = Math.round((rows[7].p - med) / 12) * 12;
+    const idx = notes.map(n => { if (n === null) return -1; const v = n + shift; let best = 0; rows.forEach((r, i) => { if (Math.abs(r.p - v) < Math.abs(rows[best].p - v)) best = i; }); return best; });
+    for (let s = 1; s < steps - 1; s++) if (idx[s] < 0 && idx[s - 1] >= 0 && idx[s - 1] === idx[s + 1]) idx[s] = idx[s - 1];
+    const cells = rows.map(() => new Array(steps).fill(false)); idx.forEach((r, s) => { if (r >= 0) cells[r][s] = true; });
+    c.notes = []; cells.forEach((row, r) => sWriteRow(t, c, rows, step, r, row));
+    commit(); redrawClip(c.id); drawSprout(); toast('Made ' + c.notes.length + ' notes from your humming');
+  }
+  function bindSprout() {
+    $('#moods').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (!b) return; P.sprout.mood = b.dataset.m; const m = mood(); P.mode = m.mode === MAJ ? 'major' : 'minor';
+      if (P.sprout.chords.some(c => quality(m, c % 7) === 'dim')) { const ok = PROGS.filter(p => p.every(d => quality(m, d) !== 'dim')); P.sprout.chords = ok[Math.floor(Math.random() * ok.length)].slice(); } commit(); syncTop(); drawSprout(); toast(m.name + ' · ' + KEYS[P.key] + ' ' + P.mode + (songEnd() ? '' : ' · ' + m.bpm + ' bpm when you start a sprout')); });
+    $('#sp-start').onclick = startSprout;
+    $('#sp-mel').onclick = () => { const [t, c] = curClip(); if (!c) return; sparkMelodyInto(t, c); commit(); redrawClip(c.id); drawSprout(); };
+    $('#sp-beat').onclick = () => { const [t, c] = curClip(); if (!c) return; sparkBeatInto(t, c); commit(); redrawClip(c.id); drawSprout(); };
+    $('#sp-chords').onclick = () => { const m = mood(), ok = PROGS.filter(p => p.every(d => quality(m, d) !== 'dim') && p.join() !== P.sprout.chords.map(c => c % 7).join()); P.sprout.chords = ok[Math.floor(Math.random() * ok.length)].map(d => Math.random() < 0.3 ? d + 7 * (1 + Math.floor(Math.random() * 4)) : d); commit(); drawSprout(); toast(P.sprout.chords.map(c => chordLabel(m, c).split(' ·')[0]).join(' – ')); };
+    $('#sp-hum').onclick = humStart;
+    $('#sp-pad').onclick = () => { const X = sTarget(), m = mood(); const [t, c] = sNewTrack('inst', m.pad, 'Sprout chords', chordNotes(X.clen, X.at), X); t.vol = 0.6; UI.track = t.id; UI.clip = c.id; UI.sel = new Set([c.id]); extendBars(); commit(); syncAll(); toast('Chords on ' + instName(m.pad)); };
+    $('#sp-bass').onclick = () => { const X = sTarget(), m = mood(); const [t, c] = sNewTrack('inst', m.bass, 'Sprout bass', [], X); sparkMelodyInto(t, c); UI.track = t.id; UI.clip = c.id; UI.sel = new Set([c.id]); extendBars(); commit(); syncAll(); toast('Bass on ' + instName(m.bass)); };
+    $('#sp-clr').onclick = () => { const [, c] = curClip(); if (!c) return; c.notes = []; commit(); redrawClip(c.id); drawSprout(); };
+    const cv = $('#sgc'); let paint = null;
+    const hit = e => { const G = SP.geom; if (!G) return null; const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+      if (y < G.TOPS) { const b = Math.floor((x - G.LW) / (G.cw * P.sig / G.step)); return x >= G.LW ? { bar: b } : null; }
+      const s = Math.floor((x - G.LW) / G.cw), i = Math.floor((y - G.TOPS) / G.rh); if (s < 0 || s >= G.steps || i < 0 || i >= G.rows.length) return null;
+      return { r: G.t.kind === 'drums' ? i : G.rows.length - 1 - i, s }; };
+    const set = (h, val) => { const G = SP.geom; if (G.cells[h.r][h.s] === val) return; G.cells[h.r][h.s] = val; sWriteRow(G.t, G.c, G.rows, G.step, h.r, G.cells[h.r]); if (val && (G.t.kind === 'drums' || !paint.moved)) previewNote(G.t, G.rows[h.r].p); reqSprout(); };
+    cv.addEventListener('pointerdown', e => {
+      const h = hit(e); if (!h) return; const G = SP.geom;
+      if (h.bar != null) { if (G.t.kind === 'drums') return; const absBar = Math.floor((G.c.start - (G.c.off || 0)) / P.sig) + h.bar, i = ((absBar % 4) + 4) % 4, m = mood(); let c = P.sprout.chords[i];
+        if (e.shiftKey) { let f = (c / 7) | 0; f = (f + 1) % 5; c = c % 7 + 7 * f; } else { let d = c % 7; do d = (d + 1) % 7; while (quality(m, d) === 'dim'); c = d + 7 * ((c / 7) | 0); }
+        P.sprout.chords[i] = c; commit(); drawSprout(); const tr = track(UI.track); if (tr && tr.kind !== 'drums') chordSemis(m, c).forEach((x, k) => setTimeout(() => previewNote(tr, 60 + P.key + x - (P.key > 7 ? 12 : 0), 0.6), k * 40)); return; }
+      e.preventDefault(); cv.setPointerCapture(e.pointerId);
+      paint = { val: !G.cells[h.r][h.s], r: h.r, moved: false }; set(h, paint.val);
+    });
+    cv.addEventListener('pointermove', e => { const h = hit(e);
+      if (!paint) { SP.hoverBar = h && h.bar != null ? h.bar : null; cv.style.cursor = h ? 'pointer' : 'default'; reqSprout(); return; }
+      if (h && h.r != null && (SP.geom.t.kind === 'drums' || h.r === paint.r)) { paint.moved = true; set(h, paint.val); } });
+    const up = () => { if (!paint) return; paint = null; const G = SP.geom; commit(); if (G) redrawClip(G.c.id); };
+    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    new ResizeObserver(() => { if (UI.tab === 'sprout') reqSprout(); }).observe($('#sgrid'));
   }
 
   // ---------------------------------------------------------------- loops browser
@@ -1154,7 +1413,7 @@
     H.list = []; H.i = -1; commit(existing); if (!existing) save(); else localStorage.setItem('st1-last', P.id);
     syncAll(); $('#arr').scrollLeft = 0;
   }
-  function migrate(s) { s.loop ||= { on: false, s: 0, e: 16 }; s.sig ||= 4; s.bars ||= 64; s.mode ||= 'minor'; s.key ??= 0; s.mvol ??= 0.9; s.count ??= true; for (const t of s.tracks) { t.fx ||= []; t.clips ||= []; for (const c of t.clips) { c.off ||= 0; if (!c.audio) { c.notes ||= []; c.clen ||= c.len; } } } }
+  function migrate(s) { s.loop ||= { on: false, s: 0, e: 16 }; s.sig ||= 4; s.bars ||= 64; s.mode ||= 'minor'; s.key ??= 0; s.mvol ??= 0.9; s.count ??= true; s.sprout ||= { mood: s.mode === 'major' ? 'dreamy' : 'sad', chords: [0, 5, 3, 4] }; for (const t of s.tracks) { t.fx ||= []; t.clips ||= []; for (const c of t.clips) { c.off ||= 0; if (!c.audio) { c.notes ||= []; c.clen ||= c.len; } } } }
   function b64(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
   function unb64(s) { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
   function downloadSong() {
@@ -1329,7 +1588,7 @@
   async function init() {
     try { UI.ppb = +localStorage.getItem('st1-zoom') || 28; UI.dockH = +localStorage.getItem('st1-dock') || 300; } catch (e) {}
     $('#studio').style.setProperty('--dock', UI.dockH + 'px');
-    bindTop(); bindArrange(); bindRoll(); bindFx(); bindKb(); bindLoops();
+    bindTop(); bindArrange(); bindRoll(); bindFx(); bindKb(); bindLoops(); bindSprout();
     let s = null;
     try { const last = localStorage.getItem('st1-last'); if (last) s = await idb('songs', 'readonly', st => st.get(last)); if (!s) { const all = await listSongs(); s = all[0]; } } catch (e) {}
     if (s) { migrate(s); await loadAudio(s.tracks.flatMap(t => t.clips.filter(c => c.audio).map(c => c.audio))).catch(() => {}); loadSong(s, true); }
