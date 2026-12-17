@@ -35,7 +35,6 @@
     daily: { n: 13, target: 24, label: 'daily' },
     mini: { n: 7, target: 9, label: 'mini' },
     big: { n: 13, target: 24, label: 'free' },
-    custom: { n: 13, target: 24, label: 'custom' },
   };
 
   let mode = 'daily', day = today(), seed = 0;
@@ -47,7 +46,7 @@
 
   function pid() {
     if (mode === 'daily') return 'd-' + dayKey(day);
-    return (mode === 'mini' ? 'm-' : mode === 'custom' ? 'c-' : 'b-') + seed;
+    return (mode === 'mini' ? 'm-' : 'b-') + seed;
   }
 
 
@@ -137,109 +136,18 @@
         await pull();
       } catch (e) { show('off'); }
     }
-    const putCustoms = list => { if (user) req('PUT', 'customs', { at: Date.now(), data: list }).catch(() => {}); };
-    const getCustoms = () => req('GET', 'customs').then(({ d }) => (d.item && d.item.data) || []);
-    return { pull, push, putStats, putLast, putCustoms, getCustoms, start, show };
-  })();
-
-  /* ---------- custom puzzles: the AI gateway (ai.hammi.ca) writes the words, gen.js builds the grid ---------- */
-  let AI = 'https://ai.hammi.ca';
-  try { const q = new URLSearchParams(location.search).get('ai'); if (q && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) AI = q.replace(/\/+$/, ''); } catch (e) {}
-  const custom = (() => {
-    const KEEP = 5; // puzzles kept per account
-    const SAY = {
-      signed_out: 'sign in first', day_limit: 'that was your 3 for today', address_limit: 'too many from this connection today', site_limit: 'all used up for today, try tomorrow',
-      busy: 'busy right now, try again in a minute', slow_down: 'too fast, wait a minute', bad_theme: 'that theme did not work, try another', too_slow: 'took too long, try again',
-    };
-    let user = null, busy = false, left = null;
-    const form = $('#cu-form'), theme = $('#cu-theme'), go = $('#cu-go'), msg = $('#cu-msg'), list = $('#cu-list'), edit = $('#cu-edit'), rows = $('#cu-rows');
-    const all = () => store.get('cw1-customs', []);
-    const mine = () => (user ? all().filter(x => x.by === user) : []);
-    const find = id => (id == null ? mine()[0] : mine().find(x => x.id === id));
-    const say = t => { msg.textContent = t; };
-    const sayLeft = () => say(left == null ? 'type a theme' : left ? left + ' left today' : SAY.day_limit);
-    function keep(items) { // this person's list, next to anyone else's on this device
-      store.set('cw1-customs', items.slice(0, KEEP).concat(all().filter(x => x.by !== user)).slice(0, 20));
-    }
-    function add(themeText, words, instead) {
-      const item = { id: newSeed(), by: user, theme: themeText, words };
-      keep([item, ...mine().filter(x => x.id !== instead)]);
-      cloud.putCustoms(mine());
-      load('custom', { seed: item.id });
-    }
-    async function api(method, body) {
-      let r;
-      try { r = await fetch(AI + '/api/crossword', { method, credentials: 'include', cache: 'no-store', headers: body ? { 'Content-Type': 'application/json' } : {}, body: body && JSON.stringify(body) }); } catch (e) { throw new Error('offline'); }
-      const d = await r.json().catch(() => ({ error: 'offline' }));
-      if (d.left !== undefined) left = d.left;
-      if (d.error || !r.ok) throw new Error(d.error || 'offline');
-      return d;
-    }
-    const why = e => SAY[e.message] || 'the AI is offline right now';
-    form.addEventListener('submit', async e => {
-      e.preventDefault();
-      const t = theme.value.trim();
-      if (!t || busy || !user) return;
-      busy = true; go.disabled = true; $('#cu-led').classList.add('on', 'blink');
-      say('writing clues, this can take a minute or two');
-      try { const d = await api('POST', { theme: t }); theme.value = ''; theme.blur(); sayLeft(); add(t, d.words); } catch (err) { say(why(err)); }
-      busy = false; go.disabled = false; $('#cu-led').classList.remove('on', 'blink');
-    });
-    list.addEventListener('change', () => load('custom', { seed: +list.value }));
-    edit.addEventListener('toggle', () => {
-      rows.replaceChildren();
-      const it = edit.open && mode === 'custom' && find(seed);
-      if (!it) return;
-      it.words.forEach(w => {
-        const row = document.createElement('div'), a = document.createElement('b'), c = document.createElement('input'), x = document.createElement('button');
-        a.textContent = w.a; c.value = w.c; c.maxLength = 90; c.setAttribute('aria-label', 'Clue for ' + w.a);
-        x.type = 'button'; x.textContent = '×'; x.title = 'Remove ' + w.a; x.setAttribute('aria-label', x.title);
-        x.addEventListener('click', () => row.remove());
-        row.append(a, c, x); rows.append(row);
-      });
-    });
-    $('#cu-save').addEventListener('click', () => {
-      const it = find(seed);
-      const words = [...rows.children].map(r => ({ a: r.children[0].textContent, c: r.children[1].value.trim() })).filter(w => w.c);
-      if (!it) return;
-      if (words.length < 5) { flash('keep at least 5 words'); return; }
-      add(it.theme, words, it.id);
-    });
-    function paint() {
-      const on = mode === 'custom', items = mine();
-      list.hidden = !items.length;
-      list.replaceChildren(...items.map(x => new Option(x.theme, x.id, false, on && x.id === seed)));
-      if (!on) { list.prepend(new Option('your puzzles', '', true, true)); list.options[0].disabled = true; }
-      edit.hidden = !on; edit.open = false;
-    }
-    async function start() {
-      let a = null;
-      try { a = (await HammiAccount.me()).account; } catch (e) { say('sign-in is offline right now'); return; }
-      $('#cu-in').hidden = !!a; form.hidden = !a;
-      if (!a) return;
-      user = a.username; paint();
-      api('GET').then(() => { if (!busy) sayLeft(); }, e => { if (!busy) say(why(e)); });
-      try {
-        const have = new Set(mine().map(x => x.id));
-        const extra = (await cloud.getCustoms()).filter(x => x && x.by === user && !have.has(x.id));
-        if (extra.length) { keep([...mine(), ...extra]); paint(); }
-      } catch (e) { /* saves offline: this device's list still works */ }
-    }
-    return { find, paint, start, ask: () => { if (user) theme.focus(); else $('#cu-in').focus(); } };
+    return { pull, push, putStats, putLast, start, show };
   })();
 
   /* ---------- load ---------- */
   function load(newMode, opts = {}) {
-    const mine = newMode === 'custom' ? custom.find(opts.seed) : null;
-    if (newMode === 'custom' && !mine) { custom.ask(); return; }
     save();
     mode = newMode;
     if (mode === 'daily') day = opts.day || day;
-    else if (mine) seed = mine.id;
     else seed = opts.seed != null ? opts.seed : (store.get('cw1-last-' + mode, null) ?? newSeed());
     if (mode !== 'daily') { store.set('cw1-last-' + mode, seed); cloud.putLast(); }
     const m = MODES[mode];
-    P = window.CW_build(pid(), m.n, m.target, mine && mine.words);
+    P = window.CW_build(pid(), m.n, m.target);
     P.across = P.entries.filter(e => e.dir === 'a');
     P.down = P.entries.filter(e => e.dir === 'd');
     P.at = P.sol.map(() => ({ a: null, d: null }));
@@ -310,9 +218,7 @@
     $('#k-next').disabled = dayKey(day) >= dayKey(today());
     let label;
     if (isDaily) label = (dayKey(day) === dayKey(today()) ? 'daily · today · ' : 'daily · ') + DAYS[day.getDay()] + ' ' + day.getDate() + ' ' + MONTHS[day.getMonth()];
-    else if (mode === 'custom') label = 'custom · ' + custom.find(seed).theme;
     else label = MODES[mode].label + ' · no. ' + String(seed % 100000).padStart(5, '0');
-    custom.paint();
     $('#p-name').textContent = label;
     $('#p-size').textContent = P.w + ' × ' + P.h + ' · ' + P.entries.length + ' words';
   }
@@ -557,7 +463,7 @@
   });
   document.addEventListener('keydown', e => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (e.target.closest && e.target.closest('input, textarea, select, summary, #cu-save')) return;
+    if (e.target.closest && e.target.closest('input, textarea')) return;
     const k = e.key;
     if (!P) return;
     if (/^[a-zA-Z]$/.test(k)) { if (paused) { paused = false; } type(k.toUpperCase()); e.preventDefault(); return; }
@@ -610,7 +516,7 @@
     if (b.dataset.mode === mode && mode !== 'daily') return;
     load(b.dataset.mode, b.dataset.mode === 'daily' ? { day: today() } : {});
   }));
-  $('#k-new').addEventListener('click', () => { if (mode === 'custom') custom.ask(); else load(mode, { seed: newSeed() }); });
+  $('#k-new').addEventListener('click', () => load(mode, { seed: newSeed() }));
   $('#k-prev').addEventListener('click', () => { const d = new Date(day); d.setDate(d.getDate() - 1); load('daily', { day: d }); });
   $('#k-next').addEventListener('click', () => { const d = new Date(day); d.setDate(d.getDate() + 1); load('daily', { day: d }); });
   document.querySelectorAll('[data-scope]').forEach(b => b.addEventListener('click', () => setScope(b.dataset.scope)));
@@ -630,14 +536,13 @@
     (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => flash('copied'), () => flash(txt));
   });
   $('#k-again').addEventListener('click', () => {
-    if (mode === 'custom') custom.ask(); else if (mode === 'daily') load('mini', { seed: newSeed() }); else load(mode, { seed: newSeed() });
+    if (mode === 'daily') load('mini', { seed: newSeed() }); else load(mode, { seed: newSeed() });
   });
 
   setScope('word');
   const params = new URLSearchParams(location.search);
   const m0 = params.get('m');
-  load(MODES[m0] && m0 !== 'custom' ? m0 : 'daily', { day: today() });
+  load(MODES[m0] ? m0 : 'daily', { day: today() });
   cloud.start();
-  custom.start();
   focusGrid();
 })();

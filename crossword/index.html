@@ -19,7 +19,7 @@
     if (localStorage.getItem('hammi-accent') === 'blue') document.documentElement.classList.add('accent-blue');
   } catch (e) {}
 </script>
-<link rel="stylesheet" href="cw.css?v=4">
+<link rel="stylesheet" href="cw.css?v=3">
 </head>
 <body>
 <div class="backdrop" aria-hidden="true">
@@ -77,22 +77,6 @@
         <div class="kk nav"><span class="led"></span><span class="pair"><button class="k black" id="k-prev" aria-label="Day before">◂</button><button class="k black" id="k-next" aria-label="Day after">▸</button><button class="k black" id="k-new" hidden>new</button></span></div>
       </div>
     </section>
-    <section class="group custom">
-      <h2 class="legend"><span>custom</span><span class="ln"></span><span class="dim">your theme · 3 a day</span></h2>
-      <a class="k black cu-in" id="cu-in" href="/account/?back=/crossword/">sign in to make your own</a>
-      <form id="cu-form" hidden>
-        <input id="cu-theme" maxlength="100" placeholder="space, trains, baking…" aria-label="Theme for a custom crossword" autocomplete="off" required>
-        <div class="kk"><span class="led" id="cu-led"></span><button class="k orange" id="cu-go">make</button></div>
-        <span class="cu-msg" id="cu-msg" role="status"></span>
-        <select id="cu-list" aria-label="Your custom puzzles" hidden></select>
-      </form>
-      <details id="cu-edit" hidden>
-        <summary>fix or remove clues (shows the answers)</summary>
-        <div id="cu-rows"></div>
-        <button class="k grey" id="cu-save" type="button">rebuild with these</button>
-      </details>
-      <p class="cu-note">Clues are written by AI and can be wrong. Built with Llama.</p>
-    </section>
     <section class="group">
       <h2 class="legend"><span>help</span><span class="ln"></span><span class="dim">counts against a clean solve</span></h2>
       <div class="row3">
@@ -123,7 +107,7 @@
 
 <script src="/account/hammi-account.js?v=3"></script>
 <script src="js/words.js?v=1"></script>
-<script src="js/gen.js?v=2"></script>
-<script src="js/app.js?v=5"></script>
+<script src="js/gen.js?v=1"></script>
+<script src="js/app.js?v=4"></script>
 </body>
 </html>
