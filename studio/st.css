@@ -65,6 +65,19 @@ input, select { font: inherit; color: inherit; }
 .k.orange { background: linear-gradient(180deg, var(--k-orange-1), var(--k-orange-2)); color: #fff; --kshadow: inset 0 1px 0 rgba(255,255,255,.35), inset 0 -2px 1px rgba(120,30,0,.35), 0 1px 0 rgba(120,30,0,.6), 0 2px 3px -1px rgba(0,0,0,.3), 0 6px 10px -6px rgba(0,0,0,.4); }
 .k.sm { height: 26px; padding: 0 10px; font-size: 9.5px; }
 .k.ico { width: 30px; padding: 0; } .k.ico svg { width: 13px; height: 13px; fill: currentColor; }
+.kgrp { display: flex; gap: 2px; } .k.ico.narrow { width: 18px; } .k.ico.narrow svg { width: 10px; height: 10px; }
+.menu .mloop { padding: 2px 10px 8px; }
+.menu .mlg { display: grid; grid-template-columns: 56px auto 46px auto 46px; align-items: center; justify-content: start; gap: 6px 8px; margin-bottom: 8px; }
+.menu .mloop small { display: block; font: 400 10px var(--mono); color: #6d6d6a; max-width: 240px; line-height: 1.45; }
+.menu .mloop label { font: 400 9px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: #8d8d8a; }
+.menu .mloop span { font: 400 10px var(--mono); color: #8d8d8a; text-align: right; }
+.menu .mloop input { width: 46px; height: 24px; padding: 0 6px; border: 0; border-radius: 3px; background: #262628; color: #eee; font: 400 11px var(--mono); box-shadow: inset 0 0 0 1px #3a3a3c; }
+.menu .mloop input:focus { outline: none; box-shadow: inset 0 0 0 1px var(--orange); }
+.menu button.on { color: var(--orange); }
+.menu button.on::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--orange); margin-left: -2px; }
+.lenm { display: grid; grid-template-columns: auto auto auto auto; align-items: center; justify-content: start; gap: 8px 10px; margin-bottom: 6px; }
+.lenm label { font: 400 9px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--print-dim); }
+.lenm input { width: 70px; height: 30px; padding: 0 8px; border: 0; border-radius: 3px; background: transparent; color: var(--print); font: 400 13px var(--mono); box-shadow: inset 0 0 0 1px var(--rule); }
 .k.on { background: linear-gradient(180deg, var(--k-black-1), var(--k-black-2)); color: #fff; --kshadow: inset 0 1px 0 rgba(255,255,255,.14), inset 0 -2px 1px rgba(0,0,0,.35), 0 1px 0 rgba(0,0,0,.6); transform: translateY(1px); }
 .k[disabled] { opacity: .45; cursor: default; }
 .led { width: 6px; height: 6px; border-radius: 50%; flex: none; display: inline-block; background: var(--led-off); box-shadow: inset 0 1px 1px rgba(0,0,0,.35); transition: background .12s, box-shadow .12s; }

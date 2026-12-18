@@ -568,7 +568,7 @@
     cv.width = vis * dpr; cv.height = h * dpr; cv.style.width = vis + 'px';
     const g = cv.getContext('2d'); g.scale(dpr, dpr); g.clearRect(0, 0, vis, h);
     const L = P.loop;
-    if (L.e > L.s) { g.fillStyle = L.on ? 'rgba(255,90,31,.32)' : 'rgba(255,255,255,.08)'; g.fillRect(L.s * beatW(), 0, (L.e - L.s) * beatW(), 11); g.fillStyle = L.on ? '#ff5a1f' : '#555'; g.fillRect(L.s * beatW(), 0, 2, 11); g.fillRect(L.e * beatW() - 2, 0, 2, 11); }
+    if (L.e > L.s) { g.fillStyle = L.on ? 'rgba(255,90,31,.32)' : 'rgba(255,255,255,.08)'; g.fillRect(L.s * beatW(), 0, (L.e - L.s) * beatW(), 11); g.fillStyle = L.on ? '#ff5a1f' : '#555'; g.fillRect(L.s * beatW(), 0, 2, 11); g.fillRect(L.e * beatW() - 2, 0, 2, 11); const lw = (L.e - L.s) * beatW(); if (lw > 54) { g.font = '400 8.5px "IBM Plex Mono", monospace'; g.textBaseline = 'middle'; g.fillStyle = L.on ? '#fff' : '#8d8d8a'; const tx = lenName(L.e - L.s); if (g.measureText(tx).width < lw - 10) g.fillText(tx, L.s * beatW() + 6, 6); } }
     g.font = '400 10px "IBM Plex Mono", monospace'; g.textBaseline = 'middle';
     const step = barW() < 22 ? 8 : barW() < 44 ? 4 : barW() < 80 ? 2 : 1;
     for (let b = 0; b < P.bars; b++) {
@@ -649,6 +649,7 @@
     });
     // ruler: top strip = loop range, rest = seek + scrub
     $('#rulerwrap').addEventListener('pointerdown', e => {
+      if (e.button === 2) return;
       const r = $('#rulerwrap').getBoundingClientRect(); const y = e.clientY - r.top; const b0 = beatAtX(e.clientX);
       e.currentTarget.setPointerCapture(e.pointerId);
       if (y < 12) {
@@ -757,6 +758,43 @@
     const done = ok => { if (ok && inp.value.trim()) { t.name = inp.value.trim().slice(0, 40); commit(); } renderArrange(); syncDock(); };
     inp.onkeydown = ev => { ev.stopPropagation(); if (ev.key === 'Enter') inp.blur(); if (ev.key === 'Escape') { inp.onblur = null; done(false); } };
     inp.onblur = () => done(true);
+  }
+  const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+  function lenName(v) { const sig = P.sig, b = Math.floor(v / sig + 1e-6), r = +(v - b * sig).toFixed(3); return [b ? plural(b, 'bar') : '', r > 1e-3 ? plural(r, 'beat') : ''].filter(Boolean).join(' ') || '0 beats'; }
+  function setLoop(s, e, keep) { // keep = live preview while typing, no undo step
+    const L = P.loop; L.s = Math.max(0, +s.toFixed(4)); L.e = Math.max(L.s + 0.25, +e.toFixed(4)); L.on = true;
+    const need = Math.ceil(L.e / P.sig) + 4; if (need > P.bars) { P.bars = need; renderArrange(); }
+    if (T.playing && (curBeat() >= L.e || curBeat() < L.s)) seek(L.s);
+    if (!keep) commit(); updLoop(); drawRuler();
+  }
+  function loopMenu(x, y) {
+    const L = P.loop, sig = P.sig, has = L.e > L.s, cur = has ? L.e - L.s : 0;
+    const start = has ? L.s : Math.floor(T.pos / sig) * sig;
+    const sel = [...UI.sel].map(id => { for (const t of P.tracks) { const c = t.clips.find(c => c.id === id); if (c) return c; } }).filter(Boolean);
+    const end = songEnd();
+    const pick = n => [plural(n, 'bar'), () => setLoop(start, start + n * sig), false, Math.abs(cur - n * sig) < 1e-6 ? 'on' : ''];
+    const sb = Math.floor(start / sig), sbeat = +(start - sb * sig).toFixed(3), lb = Math.floor(cur / sig + 1e-6), lr = +(cur - lb * sig).toFixed(3);
+    showMenu(x, y, [
+      ['mh', 'loop length'],
+      ...[1, 2, 4, 8, 16].map(pick),
+      ['mh', 'custom'],
+      ['html', `<div class="mlg"><label>start</label><span>bar</span><input type="number" data-l="bar" min="1" step="1" value="${sb + 1}" aria-label="start bar"><span>beat</span><input type="number" data-l="beat" min="1" max="${sig + 0.75}" step="0.25" value="${sbeat + 1}" aria-label="start beat">
+        <label>length</label><span>bars</span><input type="number" data-l="bars" min="0" step="1" value="${has ? lb : 4}" aria-label="length in bars"><span>beats</span><input type="number" data-l="beats" min="0" max="${sig - 0.25}" step="0.25" value="${has ? lr : 0}" aria-label="extra beats">
+</div><small>Type any length, or drag in the top strip of the ruler.</small>`, row => {
+        const v = k => +row.querySelector(`[data-l=${k}]`).value || 0;
+        const apply = keep => {
+          const s0 = (Math.max(1, v('bar')) - 1) * sig + clamp(v('beat') - 1, 0, sig - 0.25), len = Math.max(0, v('bars')) * sig + clamp(v('beats'), 0, sig - 0.25); if (len < 0.25) return;
+          setLoop(s0, s0 + len, keep);
+          for (const b of $('#menu').querySelectorAll('button')) { const m = /^(\d+) bars?$/.exec(b.textContent); if (m) b.classList.toggle('on', Math.abs(+m[1] * sig - len) < 1e-6); if (/^Turn loop/.test(b.textContent)) b.firstChild.nodeValue = 'Turn loop off'; }
+        };
+        row.querySelectorAll('input').forEach(i => { i.oninput = () => apply(true); i.onchange = () => apply(false); i.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') { apply(false); hideMenu(); } if (e.key === 'Escape') hideMenu(); }; });
+      }, 'mloop'],
+      ['hr'],
+      ['Loop the selected region' + (sel.length > 1 ? 's' : ''), () => { const s0 = Math.min(...sel.map(c => c.start)), e0 = Math.max(...sel.map(c => c.start + c.len)); setLoop(s0, e0); }, !sel.length],
+      ['Loop the whole song', () => setLoop(0, Math.max(sig, Math.ceil(end / sig) * sig)), end <= 0],
+      ['hr'],
+      [L.on ? 'Turn loop off' : 'Turn loop on', () => $('#t-loop').click(), false, '', 'L'],
+    ]);
   }
   function updLoop() { $('#loop-led').classList.toggle('on', P.loop.on); $('#t-loop').classList.toggle('on', P.loop.on); }
 
@@ -1086,7 +1124,19 @@
     $('#n-up').onclick = () => tr(1); $('#n-down').onclick = () => tr(-1); $('#n-oct-u').onclick = () => tr(12); $('#n-oct-d').onclick = () => tr(-12);
     $('#n-del').onclick = () => { const [t, c] = curClip(); if (!c || !PR.sel.size) return toast('Select notes first (click, or shift-drag a box)'); c.notes = c.notes.filter(n => !PR.sel.has(n)); PR.sel.clear(); commit(); reqRoll(); redrawClip(c.id); };
     $('#n-dup').onclick = () => { const [t, c] = curClip(); if (!c) return; const L = c.clen || c.len; c.notes.push(...c.notes.map(n => Object.assign({}, n, { t: n.t + L }))); c.clen = L * 2; if (c.len < c.clen) c.len = c.clen; extendBars(); commit(); renderArrange(); syncRollTools(); reqRoll(); };
-    $('#nclen').onchange = e => { const [t, c] = curClip(); if (!c) return; const v = +e.target.value; c.clen = v; c.notes = c.notes.filter(n => n.t < v); for (const n of c.notes) n.d = Math.min(n.d, v - n.t); if (c.len < v) c.len = v; extendBars(); commit(); renderArrange(); reqRoll(); };
+    $('#nclen').onchange = e => { const [t, c] = curClip(); if (!c) return; if (e.target.value === 'custom') { syncRollTools(); return partLenModal(c); } setPartLen(c, +e.target.value); };
+    function setPartLen(c, v) { c.clen = v; c.notes = c.notes.filter(n => n.t < v); for (const n of c.notes) n.d = Math.min(n.d, v - n.t); if (c.len < v) c.len = v; extendBars(); commit(); renderArrange(); syncRollTools(); reqRoll(); }
+    function partLenModal(c) {
+      const sig = P.sig, cur = c.clen || c.len, b = Math.floor(cur / sig + 1e-6), r = +(cur - b * sig).toFixed(3);
+      modal(`<h2>Loop part length</h2><p>How long this part is before it repeats. Any length works, like 3 bars or 2 bars and 2 beats. Notes past the new end are cut (undo brings them back).</p>
+        <div class="lenm"><label>bars</label><input type="number" min="0" max="256" step="1" data-l="bars" value="${b}"><label>+ beats</label><input type="number" min="0" max="${sig - 0.25}" step="0.25" data-l="beats" value="${r}"></div>
+        <div class="mfoot"><button class="k orange" data-ok>set length</button><button class="k grey" data-close>cancel</button></div>`, m => {
+        const go = () => { const v = clamp(Math.floor(+m.querySelector('[data-l=bars]').value || 0), 0, 256) * sig + clamp(+m.querySelector('[data-l=beats]').value || 0, 0, sig - 0.25); if (v < 0.25) return toast('Make it at least a quarter of a beat'); closeModal(); setPartLen(c, +v.toFixed(4)); toast('Loop part is now ' + lenName(v)); };
+        m.querySelector('[data-ok]').onclick = go;
+        m.querySelectorAll('input').forEach(i => { i.onkeydown = e => { e.stopPropagation(); if (e.key === 'Enter') go(); if (e.key === 'Escape') closeModal(); }; });
+        const i0 = m.querySelector('input'); i0.focus(); i0.select();
+      });
+    }
     $('#ngrid').onchange = () => reqRoll();
     UI.fits = localStorage.getItem('st1-fits') !== '0'; $('#n-fits').classList.toggle('on', UI.fits);
     $('#n-fits').onclick = () => { UI.fits = !UI.fits; $('#n-fits').classList.toggle('on', UI.fits); try { localStorage.setItem('st1-fits', UI.fits ? '1' : '0'); } catch (e) {} reqRoll(); };
@@ -1096,7 +1146,7 @@
     $('#ntools').classList.toggle('off', !c);
     if (!c) { sel.innerHTML = ''; return; }
     const cur = c.clen || c.len; const opts = [...new Set([1, 2, 4, 8, 16, 32, 64].map(b => b * P.sig / 4).concat([P.sig, P.sig * 2, P.sig * 4, P.sig * 8, P.sig * 16, cur]))].sort((a, b) => a - b);
-    sel.innerHTML = opts.map(v => `<option value="${v}" ${Math.abs(v - cur) < 1e-6 ? 'selected' : ''}>${v % P.sig === 0 ? (v / P.sig) + (v === P.sig ? ' bar' : ' bars') : v + ' beats'}</option>`).join('');
+    sel.innerHTML = opts.map(v => `<option value="${v}" ${Math.abs(v - cur) < 1e-6 ? 'selected' : ''}>${lenName(v)}</option>`).join('') + '<option value="custom">custom…</option>';
   }
   function openEditor() { setTab('notes'); PR.forClip = null; drawRoll(true); syncRollTools(); }
 
@@ -1603,6 +1653,7 @@
     for (const it of items) {
       if (it[0] === 'hr') { m.appendChild(el('hr')); continue; }
       if (it[0] === 'mh') { m.appendChild(el('div', 'mh', esc(it[1]))); continue; }
+      if (it[0] === 'html') { const row = el('div', it[3] || '', it[1]); m.appendChild(row); it[2] && it[2](row); continue; }
       if (it[0] === 'colors') { const t = it[1]; const row = el('div', '', ''); row.style.cssText = 'display:flex;gap:6px;padding:4px 10px 8px'; for (const c of COLORS) { const b = el('button'); b.style.cssText = `width:18px;height:18px;padding:0;border-radius:3px;background:${c};box-shadow:${t.color === c ? '0 0 0 2px #fff' : 'none'}`; b.onclick = () => { t.color = c; commit(); renderArrange(); syncDock(); hideMenu(); }; row.appendChild(b); } m.appendChild(row); continue; }
       if (it[0] === 'slider') { const [, label, val, onIn, onDone, fmt] = it; const row = el('div', 'msl', `<label>${esc(label)}</label><input type="range" min="0" max="2" step="0.01" value="${val}" aria-label="${esc(label)}"><output>${fmt(val)}</output>`); const r = row.querySelector('input'), o = row.querySelector('output');
         r.oninput = () => { o.textContent = fmt(+r.value); onIn(+r.value); }; r.onchange = () => onDone(+r.value);
@@ -1615,7 +1666,7 @@
     setTimeout(() => addEventListener('pointerdown', menuAway, true), 0);
   }
   function menuAway(e) { if (!e.target.closest('#menu')) hideMenu(); }
-  function hideMenu() { $('#menu').hidden = true; removeEventListener('pointerdown', menuAway, true); }
+  function hideMenu() { const ae = document.activeElement; if (ae && ae.closest && ae.closest('#menu')) ae.blur(); $('#menu').hidden = true; removeEventListener('pointerdown', menuAway, true); }
   function modal(html, bind) { const m = $('#modal'); $('#msheet').innerHTML = html; m.hidden = false; m.onclick = e => { if (e.target === m || e.target.closest('[data-close]')) closeModal(); }; bind && bind($('#msheet')); }
   function closeModal() { $('#modal').hidden = true; }
   let toastT = 0; function toast(s) { const t = $('#toast'); t.textContent = s; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2600); }
@@ -1961,7 +2012,7 @@
   }
   function keysModal() {
     modal(`<h2>Keyboard shortcuts</h2><p>Musical typing (A W S E D…) works while the keys tab is open.</p><ul class="keyhelp">
-      <li><b>Space</b>play / pause</li><li><b>R</b>record</li><li><b>Home</b>back to start</li><li><b>L</b>loop on / off</li><li><b>C</b>metronome</li><li><b>B</b>loops panel</li>
+      <li><b>Space</b>play / pause</li><li><b>R</b>record</li><li><b>Home</b>back to start</li><li><b>L</b>loop on / off, ▾ next to it sets the length</li><li><b>C</b>metronome</li><li><b>B</b>loops panel</li>
       <li><b>S</b>split at playhead</li><li><b>Del</b>delete selected</li><li><b>Ctrl+D</b>duplicate</li><li><b>Ctrl+C / V</b>copy / paste at playhead</li><li><b>Ctrl+Z</b>undo</li><li><b>Ctrl+Shift+Z</b>redo</li>
       <li><b>+ / −</b>zoom</li><li><b>Ctrl+wheel</b>zoom</li><li><b>Alt+drag</b>copy a region or note</li><li><b>Shift+drag</b>select notes (piano roll)</li><li><b>Arrows</b>move selected notes</li><li><b>Q</b>quantize notes</li><li><b>Ctrl+A</b>select all</li><li><b>Z / X</b>octave down / up</li></ul>
       <div class="mfoot"><button class="k grey" data-close>close</button></div>`);
@@ -2000,6 +2051,9 @@
   }
   function bindTop() {
     $('#t-play').onclick = toggle; $('#t-start').onclick = () => seek(0); $('#t-rec').onclick = record;
+    $('#t-loopm').onclick = e => { const r = e.currentTarget.getBoundingClientRect(); loopMenu(r.left - 40, r.bottom + 4); };
+    $('#t-loop').oncontextmenu = e => { e.preventDefault(); loopMenu(e.clientX, e.clientY + 6); };
+    $('#rulerwrap').addEventListener('contextmenu', e => { e.preventDefault(); loopMenu(e.clientX, e.clientY + 6); });
     $('#t-loop').onclick = () => { if (P.loop.e <= P.loop.s) { const b = Math.floor(T.pos / P.sig) * P.sig; P.loop.s = b; P.loop.e = b + P.sig * 4; } P.loop.on = !P.loop.on; commit(); updLoop(); drawRuler(); };
     $('#t-metro').onclick = () => { P.metro = !P.metro; commit(); syncTop(); };
     $('#t-count').onclick = () => { P.count = !P.count; commit(); syncTop(); };

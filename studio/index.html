@@ -19,7 +19,7 @@
     if (localStorage.getItem('hammi-accent') === 'blue') document.documentElement.classList.add('accent-blue');
   } catch (e) {}
 </script>
-<link rel="stylesheet" href="st.css?v=12">
+<link rel="stylesheet" href="st.css?v=13">
 </head>
 <body>
 <div class="studio" id="studio">
@@ -38,7 +38,7 @@
       <button class="k grey tbtn" id="t-start" title="Back to start (Home)"><svg viewBox="0 0 16 16"><path d="M3 3h2v10H3zM13 3v10L6 8z"/></svg></button>
       <button class="k orange tbtn play" id="t-play" title="Play / pause (Space)"><svg class="i-play" viewBox="0 0 16 16"><path d="M4 2.5v11l9.5-5.5z"/></svg><svg class="i-pause" viewBox="0 0 16 16"><path d="M4 3h3v10H4zM9 3h3v10H9z"/></svg></button>
       <button class="k black tbtn" id="t-rec" title="Record (R)"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="4.5"/></svg></button>
-      <div class="sk"><span class="led" id="loop-led"></span><button class="k grey sm" id="t-loop" title="Loop (L)">loop</button></div>
+      <div class="sk"><span class="led" id="loop-led"></span><span class="kgrp"><button class="k grey sm" id="t-loop" title="Loop (L)">loop</button><button class="k grey sm ico narrow" id="t-loopm" title="Loop length" aria-label="Loop length"><svg viewBox="0 0 16 16"><path d="M4 6l4 4 4-4z"/></svg></button></span></div>
       <div class="display lcd" id="lcd">
         <div class="pos"><span id="pos">001.1.1</span><small id="ptime">0:00.0</small></div>
         <div class="lcdf"><label>bpm</label><input id="bpm" type="number" min="40" max="240" value="100" inputmode="numeric"></div>
@@ -130,6 +130,6 @@
 <script src="js/synth.js?v=2"></script>
 <script src="js/fx.js?v=2"></script>
 <script src="js/loops.js?v=3"></script>
-<script src="js/app.js?v=14"></script>
+<script src="js/app.js?v=15"></script>
 </body>
 </html>
