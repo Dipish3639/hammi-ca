@@ -86,7 +86,10 @@ input, select { font: inherit; color: inherit; }
 .proj { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .pname { width: 170px; min-width: 60px; border: 0; border-bottom: 1px solid transparent; background: none; font: 400 14px var(--sans); letter-spacing: -.01em; padding: 4px 2px; color: var(--print); }
 .pname:hover, .pname:focus { border-bottom-color: var(--rule); outline: none; }
-.saved { min-width: 40px; }
+.saved { min-width: 40px; white-space: nowrap; }
+.saved.acc { color: var(--orange-ink); }
+.song small .acc { color: var(--orange-ink); }
+#msheet p a { color: inherit; text-decoration: underline; text-decoration-color: var(--orange); text-underline-offset: 2px; }
 .transport { display: flex; align-items: flex-end; gap: 8px; margin: 0 auto; }
 .tbtn { width: 40px; height: 34px; padding: 0; } .tbtn svg { width: 14px; height: 14px; fill: currentColor; }
 .tbtn.play { width: 52px; }

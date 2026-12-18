@@ -46,11 +46,12 @@
   async function idb(store, mode, fn) { const d = await db(); return new Promise((res, rej) => { const tx = d.transaction(store, mode), s = tx.objectStore(store); const r = fn(s); tx.oncomplete = () => res(r && r.result); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error('aborted')); }); }
   let saveT = 0;
   function save() {
-    $('#saved').textContent = 'saving';
+    LS = 'saving'; label();
     clearTimeout(saveT);
     saveT = setTimeout(async () => {
-      try { P.updated = Date.now(); await idb('songs', 'readwrite', s => s.put(JSON.parse(JSON.stringify(P)))); localStorage.setItem('st1-last', P.id); $('#saved').textContent = 'saved'; }
-      catch (e) { $('#saved').textContent = 'not saved'; }
+      try { P.updated = Date.now(); if (CL.user && !P.owner) P.owner = CL.user; await idb('songs', 'readwrite', s => s.put(JSON.parse(JSON.stringify(P)))); localStorage.setItem('st1-last', P.id); LS = 'saved'; cloudQueue(P.id); }
+      catch (e) { LS = 'not saved'; }
+      label();
     }, 600);
   }
   async function saveAudio(id, buf) {
@@ -1538,22 +1539,47 @@
       ['Open song file…', () => { const i = el('input'); i.type = 'file'; i.accept = '.st1,.json'; i.onchange = () => i.files[0] && openSongFile(i.files[0]); i.click(); }],
       ['hr'],
       ['Keyboard shortcuts', keysModal],
-      ['Delete this song', async () => { if (!confirm('Delete “' + P.name + '”? This cannot be undone.')) return; await idb('songs', 'readwrite', s => s.delete(P.id)).catch(() => {}); const all = await listSongs(); stop(); if (all.length) openSong(all[0].id); else loadSong(newSong(true)); toast('Deleted'); }, false, 'danger']
+      ['hr'],
+      CL.user ? ['Your account', () => { location.href = '/account/'; }, false, '', '@' + CL.user] : ['Save songs to your account…', () => { location.href = '/account/?back=/studio/'; }, false, '', 'sign in'],
+      ['Delete this song', async () => { if (!confirm(delAsk(P))) return; const id = P.id; await idb('songs', 'readwrite', s => s.delete(id)).catch(() => {}); await cloudDelete(id); const all = await listSongs(); stop(); if (all.length) openSong(all[0].id); else loadSong(newSong(true)); toast('Deleted'); }, false, 'danger']
     ]);
   }
   async function listSongs() { const all = await idb('songs', 'readonly', s => s.getAll()).catch(() => []) || []; return all.sort((a, b) => (b.updated || 0) - (a.updated || 0)); }
   async function openModal() {
-    const all = await listSongs();
+    if (CL.user && !CL.running) await cloudRefresh().catch(() => {});
+    const local = await listSongs(), here = new Set(local.map(s => s.id));
+    const rows = local.map(s => ({ id: s.id, name: s.name, tracks: s.tracks.length, bpm: s.bpm, at: Math.max(s.updated || 0, (CL.remote.get(s.id) || {}).at || 0), where: !CL.user ? '' : CL.remote.has(s.id) ? 'here + account' : s.owner && s.owner !== CL.user ? 'this browser only' : 'this browser · going up' }));
+    for (const r of CL.user ? CL.remote.values() : []) if (!here.has(r.id)) rows.push({ id: r.id, name: r.name, tracks: r.tracks, bpm: r.bpm, at: r.at, where: 'in your account' });
+    rows.sort((a, b) => b.at - a.at);
     const when = t => t ? new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
-    modal(`<h2>Your songs</h2><p>Songs are kept in this browser on this computer. Download a song file to move it somewhere else.</p>
-      <div class="songs">${all.map(s => `<div class="song ${s.id === P.id ? 'cur' : ''}"><div><b>${esc(s.name)}</b><br><small>${s.tracks.length} tracks · ${s.bpm} bpm · ${when(s.updated)}</small></div><button class="k grey sm" data-o="${s.id}">open</button><button class="k grey sm" data-d="${s.id}">delete</button></div>`).join('') || '<p>No songs yet.</p>'}</div>
+    const mb = n => (n / 1048576).toFixed(n < 10485760 ? 1 : 0) + ' MB';
+    const intro = !CL.user ? 'Songs are kept in this browser. <a href="/account/?back=/studio/">Sign in to your hammi.ca account</a> to keep them in your account too and open them on any device.'
+      : CL.up ? `Signed in as <b>@${esc(CL.user)}</b>. Songs save here and to your account, recordings included, so they open on any device. Using ${mb(CL.used)} of ${mb(CL.quota)}.`
+        : `Signed in as <b>@${esc(CL.user)}</b>, but your account’s song storage can’t be reached right now. Songs are safe in this browser and go up as soon as it’s back.`;
+    modal(`<h2>Your songs</h2><p>${intro}</p>
+      <div class="songs">${rows.map(s => `<div class="song ${s.id === P.id ? 'cur' : ''}"><div><b>${esc(s.name)}</b><br><small>${s.tracks} tracks · ${s.bpm} bpm · ${when(s.at)}${s.where ? ' · <span class="' + (s.where === 'in your account' ? 'acc' : '') + '">' + s.where + '</span>' : ''}</small></div><button class="k grey sm" data-o="${esc(s.id)}">open</button><button class="k grey sm" data-d="${esc(s.id)}">delete</button></div>`).join('') || '<p>No songs yet.</p>'}</div>
       <div class="mfoot"><button class="k orange" data-new>new song</button><button class="k grey" data-close>close</button></div>`, s => {
       s.querySelector('[data-new]').onclick = () => { closeModal(); stop(); loadSong(newSong(true)); };
       s.querySelectorAll('[data-o]').forEach(b => b.onclick = () => { closeModal(); stop(); openSong(b.dataset.o); });
-      s.querySelectorAll('[data-d]').forEach(b => b.onclick = async () => { const so = all.find(x => x.id === b.dataset.d); if (!confirm('Delete “' + so.name + '”?')) return; await idb('songs', 'readwrite', st => st.delete(so.id)); if (so.id === P.id) loadSong(newSong(true)); openModal(); });
+      s.querySelectorAll('[data-d]').forEach(b => b.onclick = async () => { const so = rows.find(x => x.id === b.dataset.d); if (!confirm(delAsk(so))) return; await idb('songs', 'readwrite', st => st.delete(so.id)).catch(() => {}); await cloudDelete(so.id); if (so.id === P.id) loadSong(newSong(true)); openModal(); });
     });
   }
-  async function openSong(id) { const s = await idb('songs', 'readonly', st => st.get(id)).catch(() => null); if (!s) return toast('Could not open that song'); await loadAudio(s.tracks.flatMap(t => t.clips.filter(c => c.audio).map(c => c.audio))); loadSong(s, true); }
+  const delAsk = so => 'Delete “' + so.name + '”' + (CL.user && CL.remote.has(so.id) ? ' from this browser and from your account' : '') + '? This cannot be undone.';
+  async function openSong(id, why) {
+    let s = await idb('songs', 'readonly', st => st.get(id)).catch(() => null);
+    const rm = CL.user && CL.remote.get(id), base = CL.user ? synced.get(id) : 0;
+    if (rm && (!s || rm.at > Math.max(s.updated || 0, base))) {
+      busy(true, 'Getting “' + rm.name + '” from your account…');
+      try {
+        if (s && (s.updated || 0) > base) await keepCopy(s); // changed here too: keep this device's version as well
+        s = await pullSong(id);
+        if (why) toast(why);
+      } catch (e) { if (!s) { busy(false); return toast('Could not get that song from your account. Try again in a bit.'); } toast('Your account can’t be reached, so this is the copy saved in this browser'); }
+      busy(false);
+    }
+    if (!s) return toast('Could not open that song');
+    await loadAudio(refsOf(s)); loadSong(s, true);
+  }
   function loadSong(s, existing) {
     if (MIC.mon) setMonitor(null);
     P = s; migrate(P); UI.sel.clear(); UI.clip = null; UI.track = P.tracks[0]?.id || null; T.pos = 0; PR.forClip = null;
@@ -1562,6 +1588,136 @@
     syncAll(); $('#arr').scrollLeft = 0;
   }
   function migrate(s) { s.loop ||= { on: false, s: 0, e: 16 }; s.sig ||= 4; s.bars ||= 64; s.mode ||= 'minor'; s.key ??= 0; s.mvol ??= 0.9; s.count ??= true; s.sprout ||= { mood: s.mode === 'major' ? 'dreamy' : 'sad', chords: [0, 5, 3, 4] }; for (const t of s.tracks) { t.fx ||= []; t.clips ||= []; t.auto ||= []; for (const c of t.clips) { c.off ||= 0; if (!c.audio) { c.notes ||= []; c.clen ||= c.len; } } } }
+  // ---------------------------------------------------------------- hammi.ca account: songs follow you to any device (saves.hammi.ca)
+  let SAVES = 'https://saves.hammi.ca';
+  try { const q = new URLSearchParams(location.search).get('saves'); if (q && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) SAVES = q.replace(/\/+$/, ''); } catch (e) {}
+  const CL = { user: null, up: false, state: '', remote: new Map(), audio: new Set(), queue: [], running: false, timer: 0, retry: 0, used: 0, quota: 0 };
+  let LS = 'saved';
+  const refsOf = s => [...new Set(s.tracks.flatMap(t => t.clips.filter(c => c.audio).map(c => c.audio)))];
+  const synced = { // per account: the account's time for each song when this browser last matched it
+    all() { try { return JSON.parse(localStorage.getItem('st1-synced') || '{}'); } catch (e) { return {}; } },
+    get(id) { return this.all()[CL.user + '|' + id] || 0; },
+    set(id, at) { try { const m = this.all(); if (at) m[CL.user + '|' + id] = at; else delete m[CL.user + '|' + id]; localStorage.setItem('st1-synced', JSON.stringify(m)); } catch (e) {} }
+  };
+  function label() {
+    const e = $('#saved'); if (!e) return;
+    let t = LS, tip = 'Songs save in this browser by themselves';
+    if (CL.user && LS === 'saved') {
+      if (CL.state === 'up') { t = 'uploading'; tip = 'Saving to your hammi.ca account…'; }
+      else if (CL.state === 'off') { t = 'saved here'; tip = 'Your account can’t be reached right now. The song is safe in this browser and goes up to your account later.'; }
+      else if (CL.state === 'full') { t = 'saved here'; tip = 'Your account’s song storage is full, so this song is only in this browser. Delete old songs to make room.'; }
+      else if (CL.state === 'ok') { t = 'saved · account'; tip = 'Saved in this browser and to your hammi.ca account @' + CL.user; }
+    }
+    e.textContent = t; e.title = tip; e.classList.toggle('acc', !!CL.user && LS === 'saved' && CL.state === 'ok');
+  }
+  async function creq(method, path, body, type) {
+    const headers = {}; let b;
+    if (type) { headers['Content-Type'] = type; b = body; } else if (body !== undefined) { headers['Content-Type'] = 'application/json'; b = JSON.stringify(body); }
+    const r = await fetch(SAVES + '/api/st1' + path, { method, credentials: 'include', cache: 'no-store', headers, body: b });
+    if (r.status === 401) { CL.user = null; CL.up = false; label(); throw Object.assign(new Error('signed_out'), { status: 401 }); }
+    return r;
+  }
+  async function cloudRefresh() {
+    const r = await creq('GET', ''); if (!r.ok) throw new Error('down');
+    const d = await r.json(); CL.remote = new Map(d.songs.map(x => [x.id, x])); CL.audio = new Set(d.audio); CL.used = d.used; CL.quota = d.quota; CL.up = true;
+  }
+  async function cloudStart() {
+    if (!window.HammiAccount) return;
+    let a = null; try { a = (await HammiAccount.me()).account; } catch (e) { return; }
+    if (!a) return;
+    CL.user = a.username; CL.state = 'up'; label();
+    try { await cloudRefresh(); CL.state = 'ok'; } catch (e) { CL.state = 'off'; label(); if (CL.user) retrySoon(); return; }
+    label();
+    await checkCurrent();
+    for (const s of await listSongs()) cloudQueue(s.id, true);
+    runQueue();
+  }
+  async function checkCurrent() { // the song on screen was changed on another device: open the newer one
+    const rm = CL.remote.get(P.id);
+    if (rm && rm.at > Math.max(P.updated || 0, synced.get(P.id)) && !T.playing && !T.rec) { stop(); await openSong(P.id, 'Opened the newer version of “' + rm.name + '” from your account'); }
+  }
+  function retrySoon() { clearTimeout(CL.timer); CL.retry = Math.min(600000, (CL.retry || 30000) * 2); CL.timer = setTimeout(async () => { if (!CL.user) return; if (!CL.up) { try { await cloudRefresh(); CL.state = 'ok'; CL.retry = 0; label(); for (const s of await listSongs()) cloudQueue(s.id, true); } catch (e) { CL.state = 'off'; label(); return retrySoon(); } } runQueue(); }, CL.retry); }
+  function cloudQueue(id, quiet) {
+    if (!CL.user) return;
+    if (!CL.queue.includes(id)) CL.queue.push(id);
+    if (!quiet && CL.up) { clearTimeout(CL.timer); CL.timer = setTimeout(runQueue, 1500); }
+  }
+  async function runQueue() {
+    if (CL.running || !CL.user || !CL.up) return; CL.running = true;
+    let stopped = '';
+    try {
+      while (CL.queue.length && CL.user) {
+        const id = CL.queue[0], r = await pushSong(id);
+        if (r === 'off' || r === 'full') { stopped = r; break; }
+        CL.queue.shift();
+      }
+    } catch (e) { stopped = 'off'; }
+    CL.running = false;
+    if (!CL.user) return label();
+    CL.state = stopped || 'ok'; label();
+    if (stopped === 'off') { CL.up = false; retrySoon(); } else CL.retry = 0;
+  }
+  async function pushSong(id, force) {
+    const s = await idb('songs', 'readonly', st => st.get(id)).catch(() => null);
+    if (!s || (s.owner && s.owner !== CL.user)) return 'skip';
+    const at = s.updated || s.created || 1, base = synced.get(id), rm = CL.remote.get(id);
+    if (!force && rm && rm.at === at) { synced.set(id, at); return 'same'; }
+    if (!force && base && base >= at) return 'same';
+    if (!force && rm && !base && rm.at > at) return 'older'; // the account has a newer one: it opens when you pick it
+    CL.state = 'up'; label();
+    if (!s.owner) { s.owner = CL.user; await idb('songs', 'readwrite', st => st.put(s)).catch(() => {}); if (P.id === id) P.owner = CL.user; }
+    for (const ref of refsOf(s)) if (!CL.audio.has(ref)) { const r = await pushAudio(ref); if (r === 'off' || r === 'full') return r; }
+    let r; try { r = await creq('PUT', '/songs/' + encodeURIComponent(id), { at, base: base || undefined, force: !!force, song: s }); } catch (e) { return e.status === 401 ? 'skip' : 'off'; }
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 409) { if (id === P.id) conflict(s, d.at); return 'older'; }
+    if (r.status === 413) return d.error === 'quota' ? 'full' : 'skip';
+    if (!r.ok) return 'off';
+    synced.set(id, d.at); CL.remote.set(id, { id, name: s.name, at: d.at, tracks: s.tracks.length, bpm: s.bpm, refs: refsOf(s) });
+    for (const ref of d.missing || []) { const x = await pushAudio(ref); if (x === 'off' || x === 'full') return x; }
+    return 'ok';
+  }
+  async function pushAudio(ref) {
+    let b = audio.get(ref); if (!b) { await loadAudio([ref]); b = audio.get(ref); }
+    if (!b) return 'none';
+    const ch = []; for (let i = 0; i < b.numberOfChannels; i++) ch.push(b.getChannelData(i).slice());
+    let blob; try { blob = await encode('flac', ch, b.sampleRate, {}); } catch (e) { return 'none'; }
+    let r; try { r = await creq('PUT', '/audio/' + encodeURIComponent(ref), blob, 'audio/flac'); } catch (e) { return 'off'; }
+    if (r.status === 413) { const d = await r.json().catch(() => ({})); return d.error === 'quota' ? 'full' : 'none'; }
+    if (!r.ok) return 'off';
+    CL.audio.add(ref); CL.used += blob.size; return 'ok';
+  }
+  async function pullSong(id) {
+    const r = await creq('GET', '/songs/' + encodeURIComponent(id)); if (!r.ok) throw new Error('no_song');
+    const d = await r.json(), s = d.song; migrate(s);
+    await loadAudio(refsOf(s));
+    for (const ref of refsOf(s)) {
+      if (audio.has(ref) || !CL.audio.has(ref)) continue;
+      const a = await creq('GET', '/audio/' + encodeURIComponent(ref)); if (!a.ok) continue;
+      try { const buf = await ensureCtx(true).decodeAudioData(await a.arrayBuffer()); audio.set(ref, buf); makePeaks(ref); await saveAudio(ref, buf); } catch (e) { console.warn('ST-1: could not decode recording', ref, e); }
+    }
+    s.updated = d.at; s.owner = CL.user;
+    await idb('songs', 'readwrite', st => st.put(s));
+    synced.set(id, d.at);
+    return s;
+  }
+  async function keepCopy(s) { const c = JSON.parse(JSON.stringify(s)); c.id = uid(); c.name = (s.name + ' (this device)').slice(0, 60); c.updated = Date.now(); await idb('songs', 'readwrite', st => st.put(c)); cloudQueue(c.id); return c; }
+  async function cloudDelete(id) {
+    if (!CL.user || !CL.remote.has(id)) return;
+    try { const r = await creq('DELETE', '/songs/' + encodeURIComponent(id)); if (r.ok) { CL.remote.delete(id); synced.set(id, 0); } } catch (e) { toast('Deleted here, but your account can’t be reached. Delete it there later.'); }
+  }
+  function conflict(s, remoteAt) {
+    modal(`<h2>Changed on another device</h2><p>“${esc(s.name)}” was saved from another device after you opened it here. Which one do you want to keep working on?</p>
+      <div class="mfoot"><button class="k orange" data-mine>keep this one</button><button class="k grey" data-theirs>open the other one</button></div>`, m => {
+      m.querySelector('[data-mine]').onclick = async () => { closeModal(); CL.queue = CL.queue.filter(x => x !== s.id); CL.state = 'up'; label(); const r = await pushSong(s.id, true); CL.state = r === 'ok' ? 'ok' : r; label(); };
+      m.querySelector('[data-theirs]').onclick = async () => { closeModal(); stop(); CL.queue = CL.queue.filter(x => x !== s.id); busy(true, 'Getting the other version…');
+        try { await keepCopy(s); const o = await pullSong(s.id); await loadAudio(refsOf(o)); loadSong(o, true); toast('Opened the other version. Yours is kept as “' + s.name + ' (this device)”'); } catch (e) { toast('Could not get the other version. Try again in a bit.'); }
+        busy(false); };
+    });
+  }
+  document.addEventListener('visibilitychange', async () => {
+    if (document.hidden || !CL.user || CL.running) return;
+    try { await cloudRefresh(); CL.state = 'ok'; label(); await checkCurrent(); runQueue(); } catch (e) { /* stays as it is */ }
+  });
   function b64(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
   function unb64(s) { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
   function downloadSong() {
@@ -1800,7 +1956,8 @@
     toggleLoops(localStorage.getItem('st1-loops') !== '0' && innerWidth > 1180);
     setTab(UI.clip ? 'notes' : 'keys');
     if (navigator.permissions && navigator.permissions.query) navigator.permissions.query({ name: 'midi' }).then(r => { if (r.state === 'granted') midiInit(false); }).catch(() => {});
-    window.__st1 = { exportAudio, encode, get P() { return P; }, MIC, audio, strips, renderArrange, analysis: () => analysis(null), T, UI, PR, play, stop, renderMix, insertLoop, addTrack, curBeat, commit, syncAll };
+    cloudStart();
+    window.__st1 = { CL, cloudRefresh, runQueue, pullSong, exportAudio, encode, get P() { return P; }, MIC, audio, strips, renderArrange, analysis: () => analysis(null), T, UI, PR, play, stop, renderMix, insertLoop, addTrack, curBeat, commit, syncAll };
   }
   init();
 })();
