@@ -19,7 +19,7 @@
     if (localStorage.getItem('hammi-accent') === 'blue') document.documentElement.classList.add('accent-blue');
   } catch (e) {}
 </script>
-<link rel="stylesheet" href="st.css?v=13">
+<link rel="stylesheet" href="st.css?v=14">
 </head>
 <body>
 <div class="studio" id="studio">
@@ -103,7 +103,6 @@
         <button class="k grey sm" id="n-dup" title="Repeat the loop part (double it)">double</button>
         <button class="k grey sm" id="n-del" title="Delete selected (Del)">delete</button>
         <button class="k grey sm" id="n-fits" title="Light up the notes that fit the rest of your song">fits</button>
-        <label class="gl">chords</label><select id="n-chord" title="Chord pen: each click adds a whole chord that fits the key"></select><button class="k grey sm" id="n-auto" title="Make a chord part that fits your key">auto chords</button>
         <label class="gl">loop part</label><select id="nclen"></select>
         <span class="hint" id="nhint">Click to add a note · drag to move · drag the end to make it longer · right-click to delete · shift-drag to select</span>
       </div>
@@ -130,6 +129,6 @@
 <script src="js/synth.js?v=2"></script>
 <script src="js/fx.js?v=2"></script>
 <script src="js/loops.js?v=3"></script>
-<script src="js/app.js?v=15"></script>
+<script src="js/app.js?v=16"></script>
 </body>
 </html>

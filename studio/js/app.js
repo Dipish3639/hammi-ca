@@ -1085,7 +1085,7 @@
         if (p == null || p < 0) return;
         const st = Math.max(0, Math.floor(b / grid) * grid);
         if (st >= (c.clen || c.len)) return;
-        const mades = chordOf(t, p).map(x => ({ p: x, t: +st.toFixed(4), d: G.drum ? Math.min(grid, 0.25) : PR.lastLen, v: 0.8 }));
+        const mades = [{ p, t: +st.toFixed(4), d: G.drum ? Math.min(grid, 0.25) : PR.lastLen, v: 0.8 }];
         made = mades[0];
         c.notes.push(...mades); PR.sel = new Set(mades); mode = G.drum ? 'move' : 'len'; notes = mades.map(n => ({ n, t: n.t, p: n.p, d: n.d }));
         for (const n of mades) previewNote(t, n.p);
@@ -1441,7 +1441,7 @@
     if (anCache.size > 24) anCache.clear(); anCache.set(k, res); return res;
   }
   const keyName = (k, m) => KEYS[k] + ' ' + m;
-  // ---------------------------------------------------------------- auto chords: one key plays a whole chord in the song's key, plus a chord part maker
+  // ---------------------------------------------------------------- chord mode (keys tab): one key plays a whole chord in the song's key
   const CHORD_TYPES = [['', 'off'], ['tri', 'fit the key'], ['7', '7ths'], ['sus', 'sus'], ['add9', 'add 9'], ['pow', 'power']];
   function degreeOf(p) { // the scale step at or just below p
     const sc = ST.SCALES[P.mode].map(x => (x + P.key) % 12);
@@ -1471,110 +1471,11 @@
   }
   function syncChordSel() {
     const t = track(UI.track), ok = t && t.kind === 'inst';
-    for (const id of ['#k-chord', '#n-chord']) { const sl = $(id); if (!sl) continue; if (!sl.options.length) sl.innerHTML = CHORD_TYPES.map(([v, n]) => `<option value="${v}">${n}</option>`).join(''); sl.value = ok ? t.chord || '' : ''; sl.disabled = !ok; }
+    for (const id of ['#k-chord']) { const sl = $(id); if (!sl) continue; if (!sl.options.length) sl.innerHTML = CHORD_TYPES.map(([v, n]) => `<option value="${v}">${n}</option>`).join(''); sl.value = ok ? t.chord || '' : ''; sl.disabled = !ok; }
     const n = $('#k-chn'); if (n) n.textContent = ok && t.chord ? 'one key = one chord in ' + keyName(P.key, P.mode) : '';
   }
   function bindChords() {
-    for (const id of ['#k-chord', '#n-chord']) $(id).onchange = e => { const t = track(UI.track); if (!t || t.kind !== 'inst') return; t.chord = e.target.value; commit(); syncChordSel(); toast(t.chord ? 'Chords on for ' + t.name + ': one key plays a whole chord' : 'Chords off for ' + t.name); };
-    $('#n-auto').onclick = () => chordMaker();
-  }
-  // chord part maker: progressions are scale steps (0 = the key's first chord)
-  const PROG = {
-    major: [['Pop', [0, 4, 5, 3]], ['Sad pop', [5, 3, 0, 4]], ['Fifties', [0, 5, 3, 4]], ['Rock', [0, 3, 4, 3]], ['Royal road', [3, 4, 2, 5]], ['Jazz ii–V–I', [1, 4, 0, 0]], ['Canon', [0, 4, 5, 2, 3, 0, 3, 4]], ['Uplifting', [3, 0, 4, 5]]],
-    minor: [['Epic', [0, 5, 2, 6]], ['Dark', [0, 3, 4, 0]], ['Lo-fi', [0, 6, 5, 6]], ['Drama', [0, 5, 3, 'V']], ['Trap', [0, 5, 6, 4]], ['Flamenco', [0, 6, 5, 'V']], ['Dreamy', [0, 2, 6, 5]], ['Ballad', [0, 3, 5, 6]]],
-  };
-  const RHYTHMS = [['held', 'held'], ['half', 'two hits a bar'], ['pulse', 'every beat'], ['off', 'offbeat stabs'], ['arp', 'arpeggio up'], ['arp2', 'arpeggio up and down'], ['broken', 'bass then chord']];
-  const CM = { prog: 0, rhythm: 'held', type: 'tri', per: 1, bars: 8, bass: true, inst: 'warmpad', where: 'new' };
-  function voicing(pcs, prev) { // closest inversion to the last chord, kept around middle C
-    const cands = [];
-    for (let inv = 0; inv < pcs.length; inv++) for (const base of [48, 60]) {
-      const v = []; let last = -1; for (let i = 0; i < pcs.length; i++) { let x = base + pcs[(i + inv) % pcs.length]; while (x <= last) x += 12; v.push(x); last = x; }
-      if (v[0] >= 50 && v[v.length - 1] <= 79) cands.push(v);
-    }
-    const centre = v => v.reduce((a, x) => a + x, 0) / v.length;
-    const cost = v => prev ? v.reduce((a, x, i) => a + Math.abs(x - (prev[Math.min(i, prev.length - 1)])), 0) : Math.abs(centre(v) - 62);
-    return cands.sort((a, b) => cost(a) - cost(b))[0] || pcs.map(x => 60 + x);
-  }
-  function progChord(deg, type) { // pitches near middle C for a progression step
-    const sc = ST.SCALES[P.mode];
-    if (deg === 'V') { const r = (P.key + 7) % 12, p = 60 + r - (r > 6 ? 12 : 0); return type === 'pow' ? [p, p + 7, p + 12] : type === '7' ? [p, p + 4, p + 7, p + 10] : type === 'sus' ? [p, p + 5, p + 7] : type === 'add9' ? [p, p + 4, p + 7, p + 14] : [p, p + 4, p + 7]; }
-    const r = (P.key + sc[deg]) % 12; return chordFor(60 + r - (r > 6 ? 12 : 0), type);
-  }
-  function chordPlan(o) {
-    const sig = P.sig, list = PROG[P.mode][o.prog] ? PROG[P.mode][o.prog][1] : null, plan = [];
-    const span = o.per * sig, n = Math.round(o.bars * sig / span);
-    if (o.prog === 'song') { const an = analysis(o.target || null), bars = an.bars || []; for (let i = 0; i < n; i++) { const bc = bars[Math.floor(i * span / sig) % Math.max(1, bars.length)]; plan.push(bc ? { root: bc.root, pcs: bc.pcs } : null); } return plan; }
-    for (let i = 0; i < n; i++) { const ps = progChord(list[i % list.length], o.type); plan.push({ root: ((ps[0] % 12) + 12) % 12, pcs: [...new Set(ps.map(x => ((x % 12) + 12) % 12))] }); }
-    return plan;
-  }
-  function chordNotes(o) {
-    const sig = P.sig, span = o.per * sig, out = []; let prev = null;
-    chordPlan(o).forEach((ch, i) => {
-      if (!ch) return;
-      const pcs = o.type === 'pow' ? [ch.root, (ch.root + 7) % 12] : [ch.root, ...ch.pcs.filter(x => x !== ch.root)].map((x, j, a) => x);
-      const ordered = [0, ...[...new Set(ch.pcs.map(x => (x - ch.root + 12) % 12))].filter(x => x).sort((a, b) => a - b)].map(x => (ch.root + x) % 12);
-      const v = voicing(o.type === 'pow' ? pcs : ordered, prev); prev = v;
-      const t0 = i * span, bassP = 36 + ((ch.root - 0 + 12) % 12) + (ch.root < 4 ? 12 : 0), add = (p, t, d, vel) => { if (t < t0 + span - 1e-6) out.push({ p, t: +t.toFixed(4), d: +Math.min(d, t0 + span - t).toFixed(4), v: vel }); };
-      const all = (t, d, vel) => v.forEach(p => add(p, t, d, vel));
-      if (o.bass && o.rhythm !== 'broken') add(bassP, t0, span, 0.75);
-      if (o.rhythm === 'held') all(t0, span, 0.7);
-      else if (o.rhythm === 'half') for (let b = 0; b < span; b += sig / 2) all(t0 + b, sig / 2 - 0.05, b % sig ? 0.6 : 0.72);
-      else if (o.rhythm === 'pulse') for (let b = 0; b < span; b += 1) all(t0 + b, 0.9, b % sig ? 0.58 : 0.72);
-      else if (o.rhythm === 'off') for (let b = 0.5; b < span; b += 1) all(t0 + b, 0.35, 0.66);
-      else if (o.rhythm === 'arp' || o.rhythm === 'arp2') { const seq = o.rhythm === 'arp' ? [...v, v[0] + 12] : [...v, v[0] + 12, ...v.slice(1).reverse()]; let k = 0; for (let b = 0; b < span; b += 0.5, k++) add(seq[k % seq.length], t0 + b, 0.5, k % 2 ? 0.58 : 0.7); }
-      else if (o.rhythm === 'broken') { for (let b = 0; b < span; b += sig) { add(bassP, t0 + b, 1, 0.78); all(t0 + b + 1, sig - 1.1, 0.62); } }
-    });
-    return out;
-  }
-  const CHORD_INST = ['warmpad', 'grand', 'epiano', 'strings', 'poly', 'nylon', 'organ', 'stab', 'synthstr', 'suitcase', 'harpsi', 'accordion'];
-  let cmPrev = null;
-  function chordMaker() {
-    const cur = track(UI.track), into = cur && cur.kind === 'inst' ? cur : null;
-    if (!into && CM.where === 'this') CM.where = 'new';
-    const progs = PROG[P.mode], an = analysis(into ? into.id : null), canSong = !an.empty && !an.self && an.bars.some(Boolean);
-    if (CM.prog === 'song' && !canSong) CM.prog = 0;
-    const progName = list => list.slice(0, 4).map(dg => chordName(progChord(dg, CM.type))).join(' · ') + (list.length > 4 ? ' …' : '');
-    const opts = (arr, v) => arr.map(([k, n]) => `<option value="${k}" ${String(k) === String(v) ? 'selected' : ''}>${n}</option>`).join('');
-    modal(`<h2>Auto chords</h2><p>Makes a chord part in your song's key (${esc(keyName(P.key, P.mode))}). Pick a progression and a rhythm, hear it, then add it at the playhead.</p>
-      <div class="chm">
-        <div class="chp">${canSong ? `<button class="chip ${CM.prog === 'song' ? 'on' : ''}" data-p="song"><b>Match my song</b><small>the chords your other parts already play</small></button>` : ''}${progs.map(([n, l], i) => `<button class="chip ${CM.prog === i ? 'on' : ''}" data-p="${i}"><b>${esc(n)}</b><small>${esc(progName(l))}</small></button>`).join('')}</div>
-        <div class="chrow"><label>rhythm<select data-o="rhythm">${opts(RHYTHMS, CM.rhythm)}</select></label><label>chords<select data-o="type">${opts(CHORD_TYPES.slice(1), CM.type)}</select></label>
-          <label>speed<select data-o="per">${opts([[2, 'one chord per 2 bars'], [1, 'one chord per bar'], [0.5, 'two chords per bar']], CM.per)}</select></label><label>length<select data-o="bars">${opts([[4, '4 bars'], [8, '8 bars'], [16, '16 bars']], CM.bars)}</select></label></div>
-        <div class="chrow"><label>put it on<select data-o="where">${into ? `<option value="this" ${CM.where === 'this' ? 'selected' : ''}>this track (${esc(into.name)})</option>` : ''}<option value="new" ${CM.where === 'new' ? 'selected' : ''}>a new chords track</option></select></label>
-          <label class="ci">sound<select data-o="inst">${CHORD_INST.map(id => `<option value="${id}" ${CM.inst === id ? 'selected' : ''}>${esc(instName(id))}</option>`).join('')}</select></label><label class="cb"><input type="checkbox" data-o="bass" ${CM.bass ? 'checked' : ''}> low root note</label></div>
-      </div>
-      <div class="mfoot"><button class="k grey" data-hear>hear it</button><button class="k orange" data-add>add chords</button><button class="k grey" data-close>cancel</button></div>`, m => {
-      const sync = () => { m.querySelector('.ci').style.display = CM.where === 'new' ? '' : 'none'; };
-      sync();
-      m.querySelectorAll('.chp .chip').forEach(b => b.onclick = () => { CM.prog = b.dataset.p === 'song' ? 'song' : +b.dataset.p; m.querySelectorAll('.chp .chip').forEach(x => x.classList.toggle('on', x === b)); hearChords(true); });
-      m.querySelectorAll('[data-o]').forEach(x => x.onchange = () => { const k = x.dataset.o; CM[k] = x.type === 'checkbox' ? x.checked : (k === 'per' || k === 'bars') ? +x.value : x.value; if (k === 'type') chordMaker(); sync(); });
-      m.querySelector('[data-hear]').onclick = () => hearChords();
-      m.querySelector('[data-add]').onclick = () => { stopChordPreview(); closeModal(); addChords(into); };
-      const close = m.querySelector('[data-close]'); close.addEventListener('click', stopChordPreview);
-    });
-  }
-  function stopChordPreview() { if (!cmPrev) return; clearTimeout(cmPrev.timer); const now = ctx.currentTime; for (const v of cmPrev.voices) try { v.kill ? v.kill(now) : v.stop(now); } catch (e) {} try { cmPrev.g.disconnect(); } catch (e) {} cmPrev = null; }
-  function hearChords(restart) {
-    ensureCtx(); const was = !!cmPrev; stopChordPreview(); if (was && !restart) return;
-    const into = track(UI.track), inst = CM.where === 'this' && into && into.kind === 'inst' ? into.inst : CM.inst;
-    const notes = chordNotes(Object.assign({}, CM, { target: into && into.id })).filter(n => n.t < P.sig * 4 * Math.max(1, CM.per));
-    const g = ctx.createGain(); g.gain.value = 0.8; g.connect(master.input); const sp = spb(), t0 = ctx.currentTime + 0.08, voices = [];
-    ST.warm(ctx, inst, new Set(notes.map(n => n.p)));
-    for (const n of notes) { const t = t0 + n.t * sp; const v = ST.play(ctx, g, inst, n.p, n.v, t); v.stop(t + n.d * sp); voices.push(v); }
-    const end = notes.reduce((a, n) => Math.max(a, n.t + n.d), 0);
-    cmPrev = { voices, g, timer: setTimeout(stopChordPreview, (end * sp + 2) * 1000) };
-  }
-  function addChords(into) {
-    const notes = chordNotes(Object.assign({}, CM, { target: into && into.id }));
-    if (!notes.length) return toast('No chords to add yet. Add some notes to other tracks, or pick a progression.');
-    let t = CM.where === 'this' && into ? into : null;
-    if (!t) t = addTrack('inst', CM.inst, 'Chords');
-    const at = Math.floor((T.playing ? curBeat() : T.pos) / P.sig) * P.sig, len = CM.bars * P.sig;
-    const c = { id: uid(), start: at, len, clen: len, off: 0, name: 'Auto chords', notes };
-    t.clips.push(c); fixOverlaps(t, c); UI.sel = new Set([c.id]); UI.clip = c.id; UI.track = t.id;
-    extendBars(); commit(); syncStrips(); renderArrange(); syncDock(); setTab('notes');
-    ensureCtx(true); if (ctx) ST.warm(ctx, t.inst, new Set(notes.map(n => n.p)));
-    toast('Added ' + CM.bars + ' bars of chords');
+    for (const id of ['#k-chord']) $(id).onchange = e => { const t = track(UI.track); if (!t || t.kind !== 'inst') return; t.chord = e.target.value; commit(); syncChordSel(); toast(t.chord ? 'Chords on for ' + t.name + ': one key plays a whole chord' : 'Chords off for ' + t.name); };
   }
   // ---------------------------------------------------------------- loops browser
   const LB = { g: 'all', ty: 'all', q: '', prev: null };
@@ -1677,7 +1578,6 @@
     drums: '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="8" y="8" width="22" height="22" rx="2"/><rect x="34" y="8" width="22" height="22" rx="2"/><rect x="8" y="34" width="22" height="22" rx="2"/><rect x="34" y="34" width="22" height="22" rx="2" fill="currentColor" fill-opacity=".25"/></svg>',
     mic: '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="24" y="6" width="16" height="32" rx="8"/><path d="M16 30c0 9 7 16 16 16s16-7 16-16M32 46v10M22 56h20"/></svg>',
     file: '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M16 6h22l10 10v42H16z"/><path d="M38 6v10h10"/><path d="M22 40h2v-6h2v12h2v-16h2v10h2v-4h2v8h2v-6h2v2h2"/></svg>',
-    chords: '<svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 54h52M6 10v44"/><rect x="12" y="36" width="12" height="5" fill="currentColor"/><rect x="12" y="28" width="12" height="5" fill="currentColor"/><rect x="12" y="20" width="12" height="5" fill="currentColor"/><rect x="28" y="32" width="12" height="5"/><rect x="28" y="24" width="12" height="5"/><rect x="28" y="16" width="12" height="5"/><rect x="44" y="40" width="12" height="5" fill="currentColor" fill-opacity=".35"/><rect x="44" y="32" width="12" height="5" fill="currentColor" fill-opacity=".35"/><rect x="44" y="24" width="12" height="5" fill="currentColor" fill-opacity=".35"/></svg>'
   };
   function addTrackModal() {
     modal(`<h2>Add a track</h2><p>Pick what you want to make. You can change the sound any time.</p>
@@ -1686,13 +1586,11 @@
         <button class="type" data-k="drums"><span class="display">${ICON.drums}</span><b>Drums &amp; beats</b><small>17 kits with a beat grid</small></button>
         <button class="type" data-k="audio"><span class="display">${ICON.mic}</span><b>Voice &amp; mic</b><small>Record singing, rapping, guitar</small></button>
         <button class="type" data-k="file"><span class="display">${ICON.file}</span><b>Import a file</b><small>MP3, WAV, OGG, M4A</small></button>
-        <button class="type" data-k="chords"><span class="display">${ICON.chords}</span><b>Auto chords</b><small>A chord part that fits your key</small></button>
       </div><div class="mfoot"><button class="k grey" data-loops>browse loops</button><button class="k grey" data-close>cancel</button></div>`, s => {
       s.querySelector('[data-loops]').onclick = () => { closeModal(); toggleLoops(true); };
       s.querySelectorAll('.type').forEach(b => b.onclick = () => {
         const k = b.dataset.k; closeModal();
         if (k === 'file') return pickFile();
-        if (k === 'chords') { CM.where = 'new'; return chordMaker(); }
         const t = addTrack(k, k === 'drums' ? 'kit:k808' : k === 'inst' ? 'grand' : null);
         if (k === 'audio') { P.tracks.forEach(x => x.arm = false); t.arm = true; }
         if (k !== 'audio') { const c = { id: uid(), start: Math.floor(T.pos / P.sig) * P.sig, len: P.sig * 2, clen: P.sig * 2, off: 0, name: '', notes: [] }; t.clips.push(c); UI.sel = new Set([c.id]); UI.clip = c.id; }
