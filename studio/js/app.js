@@ -373,7 +373,7 @@
     document.querySelectorAll('.head').forEach(h => { const b = h.querySelector('.hbtn.i'); if (b) b.classList.toggle('on', MIC.mon === h.dataset.t); });
     if (UI.tab === 'sound') renderSound();
   }
-  const MIC_PRE = ['', 'Clean vocal', 'Pop vocal', 'Rap vocal', 'Warm vocal', 'Doubled', 'Slapback', 'Cathedral', 'Space echo', 'Dreamy', 'Radio voice', 'Telephone', 'Megaphone', 'Robot', 'Haunted', 'Underwater', 'Lo-fi tape', 'Crunch amp'];
+  const MIC_PRE = ['', 'Clean vocal', 'Pop vocal', 'Rap vocal', 'Warm vocal', 'Doubled', 'Slapback', 'Cathedral', 'Space echo', 'Dreamy', 'Radio voice', 'Telephone', 'Megaphone', 'Robot', 'Haunted', 'Underwater', 'Lo-fi tape', 'Crunch amp', 'Tame Impala vocal'];
   const preOn = (t, n) => n === '' ? !t.fx.length : !!FX_PRE[n] && t.fx.length === FX_PRE[n].length && FX_PRE[n].every(([k, p], i) => t.fx[i].type === k && Object.entries(p).every(([a, v]) => t.fx[i].p[a] === v));
   let micRaf = 0;
   function micLoop() {
@@ -1142,7 +1142,7 @@
   }
   function fmtVal(d, v) {
     if (d.opts) return v;
-    if (d.u === 'Hz') return v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 0 : 1) + 'k' : Math.round(v) + '';
+    if (d.u === 'Hz') return v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 0 : 1) + 'k' : v < 10 ? (+v).toFixed(v < 1 ? 2 : 1) : Math.round(v) + '';
     if (d.u === 's') return v < 1 ? Math.round(v * 1000) + 'ms' : v.toFixed(2) + 's';
     if (d.u === 'dB') return (v > 0 ? '+' : '') + v.toFixed(1);
     if (d.k === 'ratio') return v.toFixed(1) + ':1';
@@ -1243,6 +1243,11 @@
       'Lo-fi tape': [['tape', { wow: 0.5, sat: 2.5 }], ['bitcrusher', { bits: 9, mix: 0.35 }], ['filter', { freq: 4500 }]],
       'Old record': [['tape', { wow: 0.3, sat: 2, tone: 5000 }], ['eq', { low: -4, high: -6 }], ['bitcrusher', { bits: 11, mix: 0.2 }]],
       'AM radio': [['filter', { type: 'bandpass', freq: 1200, q: 1 }], ['distortion', { drive: 3, mix: 0.3, out: -3 }], ['tape', { wow: 0.2 }]],
+    }],
+    ['Tame Impala vibe', {
+      'Tame Impala vocal': [['compressor', { thr: -26, ratio: 6, att: 0.005, rel: 0.15, gain: 6 }], ['phaser', { rate: 0.3, depth: 0.7, fb: 0.5, mix: 0.5 }], ['tape', { wow: 0.4, sat: 3, tone: 6000 }], ['delay', { time: '1/4d', fb: 0.55, tone: 2200, mix: 0.35 }], ['reverb', { size: 'Plate', tone: 0.5, mix: 0.3 }]],
+      'Tame Impala drums': [['filter', { freq: 3200, q: 0.9 }], ['compressor', { thr: -34, ratio: 10, att: 0.003, rel: 0.12, gain: 13 }], ['tape', { wow: 0.1, sat: 4, tone: 5000 }], ['reverb', { size: 'Room', mix: 0.12 }]],
+      'Tame Impala synth': [['chorus', { rate: 0.6, depth: 0.6, mix: 0.5 }], ['phaser', { rate: 0.15, depth: 0.8, fb: 0.6, mix: 0.55 }], ['tape', { wow: 0.3, sat: 3.5, tone: 7000 }], ['delay', { time: '1/8d', fb: 0.45, tone: 3000, mix: 0.25 }], ['reverb', { size: 'Hall', mix: 0.3 }], ['width', { w: 0.9 }]],
     }],
     ['Mix', {
       'Glue': [['compressor', { thr: -16, ratio: 2, att: 0.03, rel: 0.3, gain: 2 }], ['eq', { high: 1 }], ['limiter', {}]],
