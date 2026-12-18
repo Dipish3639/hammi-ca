@@ -226,6 +226,12 @@ input[type=range]::-moz-range-thumb { width: 10px; height: 16px; border: 0; bord
 .sopt.on { background: linear-gradient(180deg, var(--k-black-1), var(--k-black-2)); color: #fff; box-shadow: none; }
 .sopt.on .led { background: var(--led-on); box-shadow: 0 0 4px var(--led-on); }
 .sound .info { grid-column: 1 / -1; font: 400 12px var(--mono); color: var(--print-dim); }
+.sfind { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; }
+.sfind input { flex: 0 1 340px; min-width: 0; height: 28px; padding: 0 10px; border: 0; border-radius: 3px; background: transparent; color: var(--print); font: 400 12px var(--mono); box-shadow: inset 0 0 0 1px var(--rule); }
+.sfind input:focus { outline: none; box-shadow: inset 0 0 0 1px var(--orange); }
+.sfind .dim { font: 400 11px var(--mono); color: var(--print-dim); }
+.sfind input::-webkit-search-cancel-button { filter: grayscale(1); opacity: 0.6; cursor: pointer; }
+.sgrp[hidden], .sopt[hidden], .snone[hidden] { display: none; }
 
 /* double-clicking the timeline shouldn't select track names */
 .arr-in { user-select: none; -webkit-user-select: none; }

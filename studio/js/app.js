@@ -373,8 +373,8 @@
     document.querySelectorAll('.head').forEach(h => { const b = h.querySelector('.hbtn.i'); if (b) b.classList.toggle('on', MIC.mon === h.dataset.t); });
     if (UI.tab === 'sound') renderSound();
   }
-  const MIC_PRE = ['', 'Clean vocal', 'Radio voice', 'Telephone', 'Space echo', 'Big hall', 'Dreamy', 'Underwater', 'Lo-fi tape', 'Crunch amp'];
-  const preOn = (t, n) => n === '' ? !t.fx.length : !!FX_PRE[n] && t.fx.length === FX_PRE[n].length && FX_PRE[n].every(([k], i) => t.fx[i].type === k);
+  const MIC_PRE = ['', 'Clean vocal', 'Pop vocal', 'Rap vocal', 'Warm vocal', 'Doubled', 'Slapback', 'Cathedral', 'Space echo', 'Dreamy', 'Radio voice', 'Telephone', 'Megaphone', 'Robot', 'Haunted', 'Underwater', 'Lo-fi tape', 'Crunch amp'];
+  const preOn = (t, n) => n === '' ? !t.fx.length : !!FX_PRE[n] && t.fx.length === FX_PRE[n].length && FX_PRE[n].every(([k, p], i) => t.fx[i].type === k && Object.entries(p).every(([a, v]) => t.fx[i].p[a] === v));
   let micRaf = 0;
   function micLoop() {
     cancelAnimationFrame(micRaf);
@@ -1115,15 +1115,30 @@
     if (t.kind === 'audio') { renderMicPanel(box, t); return; }
     const groups = t.kind === 'drums' ? [['Drum kits', Object.entries(ST.KITS).map(([k, n]) => ['kit:' + k, n])]] : ST.INST_GROUPS.map(g => [g, Object.values(ST.INST).filter(i => i.group === g).map(i => [i.id, i.name])]);
     if (t.kind === 'drums') box.insertAdjacentHTML('beforeend', '<p class="info">Each kit is built from scratch by the studio. Pick one and the pads in the notes tab play it.</p>');
+    else {
+      const total = groups.reduce((n, g) => n + g[1].length, 0);
+      const f = el('div', 'sfind', `<input type="search" placeholder="find a sound… (try bass, pad, flute)" aria-label="Find a sound" spellcheck="false"><span class="dim">${total} sounds</span>`);
+      const inp = f.querySelector('input'); inp.value = UI.sfind || '';
+      inp.oninput = () => { UI.sfind = inp.value; findSound(box); };
+      inp.onkeydown = e => { if (e.key === 'Escape') { inp.value = ''; inp.oninput(); } if (e.key === 'Enter') { const b = box.querySelector('.sopt:not([hidden])'); if (b) b.click(); } };
+      box.appendChild(f);
+    }
     for (const [g, list] of groups) {
       const d = el('div', 'sgrp'); d.innerHTML = `<h3 class="legend"><span>${esc(g)}</span><span class="ln"></span><span class="dim">${list.length}</span></h3><div class="opts"></div>`;
-      for (const [id, n] of list) { const b = el('button', 'sopt' + (t.inst === id ? ' on' : ''), `<span class="led"></span>${esc(n)}`); b.onclick = () => {
+      for (const [id, n] of list) { const b = el('button', 'sopt' + (t.inst === id ? ' on' : ''), `<span class="led"></span>${esc(n)}`); b.dataset.s = (n + ' ' + g).toLowerCase(); b.onclick = () => {
         const old = instName(t.inst); t.inst = id; if (t.name === old || t.name === 'Drums') t.name = instName(id);
         commit(); renderArrange(); syncDock(); ensureCtx(); ST.warm(ctx, id, [48, 55, 60, 64, 67, 72]);
         setTimeout(() => { if (t.kind === 'drums') { [36, 42, 38, 42].forEach((p, i) => setTimeout(() => previewNote(t, p), i * 160)); } else { [60, 64, 67].forEach((p, i) => setTimeout(() => previewNote(t, p, 0.7), i * 140)); } }, 30);
       }; d.querySelector('.opts').appendChild(b); }
       box.appendChild(d);
     }
+    if (UI.sfind && t.kind !== 'drums') findSound(box);
+  }
+  function findSound(box) {
+    const q = (UI.sfind || '').trim().toLowerCase().split(/\s+/).filter(Boolean); let shown = 0;
+    box.querySelectorAll('.sgrp').forEach(g => { let n = 0; const all = g.querySelectorAll('.sopt'); all.forEach(b => { const ok = q.every(w => b.dataset.s.includes(w)); b.hidden = !ok; n += ok; }); g.hidden = !n; shown += n; g.querySelector('h3 .dim').textContent = q.length ? n + '/' + all.length : all.length; });
+    const tot = box.querySelectorAll('.sopt').length, c = box.querySelector('.sfind .dim'); if (c) c.textContent = q.length ? shown + ' of ' + tot + ' sounds' : tot + ' sounds';
+    let none = box.querySelector('.snone'); if (!shown && !none) box.appendChild(none = el('p', 'info snone', 'No sound by that name. Try a simpler word.')); if (none) none.hidden = !!shown;
   }
   function fmtVal(d, v) {
     if (d.opts) return v;
@@ -1154,25 +1169,93 @@
     dial.addEventListener('keydown', e => { const st = e.key === 'ArrowUp' || e.key === 'ArrowRight' ? 1 : e.key === 'ArrowDown' || e.key === 'ArrowLeft' ? -1 : 0; if (!st) return; e.preventDefault(); e.stopPropagation(); v = den(clamp(norm(v) + st * 0.02, 0, 1)); show(); onChange(v); onDone && onDone(); });
     return w;
   }
-  const FX_PRE = {
-    'Clean vocal': [['eq', { low: -3, high: 3 }], ['compressor', { thr: -22, ratio: 3, gain: 5 }], ['reverb', { size: 'Studio', mix: 0.2 }]],
-    'Radio voice': [['filter', { type: 'bandpass', freq: 1600, q: 1.2 }], ['distortion', { drive: 4, mix: 0.5, out: -3 }]],
-    'Telephone': [['filter', { type: 'bandpass', freq: 1800, q: 3 }], ['eq', { mid: 8, mf: 1800 }], ['bitcrusher', { bits: 7, mix: 0.5 }]],
-    'Lo-fi tape': [['tape', { wow: 0.5, sat: 2.5 }], ['bitcrusher', { bits: 9, mix: 0.35 }], ['filter', { freq: 4500 }]],
-    'Space echo': [['delay', { time: '1/4d', fb: 0.5, mix: 0.3 }], ['reverb', { size: 'Hall', mix: 0.3 }]],
-    'Big hall': [['reverb', { size: 'Church', mix: 0.45 }]],
-    'Wide chorus': [['chorus', { mix: 0.5 }], ['width', { w: 0.8 }]],
-    'Crunch amp': [['distortion', { drive: 12, tone: 4500 }], ['eq', { mid: 4, mf: 900 }], ['reverb', { size: 'Room', mix: 0.15 }]],
-    'Punchy drums': [['compressor', { thr: -20, ratio: 4, att: 0.02, gain: 5 }], ['eq', { low: 3, high: 2 }]],
-    'Auto-wah': [['filter', { type: 'bandpass', freq: 900, q: 4, rate: '1/8', depth: 0.7 }]],
-    'Underwater': [['filter', { freq: 450, q: 6 }], ['chorus', { rate: 0.3, depth: 0.9, mix: 0.6 }]],
-    'Dreamy': [['chorus', { mix: 0.4 }], ['delay', { time: '1/8d', fb: 0.45, mix: 0.25 }], ['reverb', { size: 'Huge', mix: 0.4 }]],
-    'Stutter': [['tremolo', { rate: '1/16', depth: 1, shape: 'square' }]],
-    'Jet': [['flanger', { rate: 0.15, fb: 0.75, mix: 0.6 }]],
-  };
+  // effect presets: name -> chain. Groups only decide how the picker lists them.
+  const FX_PRE_GROUPS = [
+    ['Vocals', {
+      'Clean vocal': [['eq', { low: -3, high: 3 }], ['compressor', { thr: -22, ratio: 3, gain: 5 }], ['reverb', { size: 'Studio', mix: 0.2 }]],
+      'Warm vocal': [['eq', { low: 2, mid: -2, mf: 450, high: 1 }], ['compressor', { thr: -20, ratio: 3, gain: 4 }], ['reverb', { size: 'Plate', tone: 0.4, mix: 0.18 }]],
+      'Pop vocal': [['eq', { low: -4, mid: 2, mf: 3000, high: 5 }], ['compressor', { thr: -24, ratio: 4, att: 0.005, gain: 7 }], ['delay', { time: '1/8', fb: 0.2, mix: 0.12 }], ['reverb', { size: 'Plate', mix: 0.2 }]],
+      'Rap vocal': [['eq', { low: -4, mid: 2, mf: 2500, high: 3 }], ['compressor', { thr: -26, ratio: 6, att: 0.003, rel: 0.1, gain: 9 }], ['reverb', { size: 'Room', mix: 0.08 }]],
+      'Breathy': [['eq', { low: -6, high: 8 }], ['compressor', { thr: -30, ratio: 3, gain: 8 }], ['reverb', { size: 'Studio', mix: 0.25 }]],
+      'Doubled': [['chorus', { rate: 0.4, depth: 0.25, mix: 0.35 }], ['width', { w: 0.9 }], ['reverb', { size: 'Studio', mix: 0.15 }]],
+      'Slapback': [['delay', { time: '1/16', fb: 0.1, ping: 'off', mix: 0.3 }], ['reverb', { size: 'Room', mix: 0.12 }]],
+      'Ad-lib throw': [['delay', { time: '1/4', fb: 0.55, tone: 2500, mix: 0.45 }], ['reverb', { size: 'Hall', mix: 0.3 }]],
+      'Cathedral': [['compressor', { thr: -20, ratio: 3, gain: 4 }], ['reverb', { size: 'Church', pre: 0.06, mix: 0.5 }]],
+      'Haunted': [['filter', { type: 'highpass', freq: 400 }], ['delay', { time: '1/4', fb: 0.6, mix: 0.4 }], ['reverb', { size: 'Huge', mix: 0.6 }]],
+      'Radio voice': [['filter', { type: 'bandpass', freq: 1600, q: 1.2 }], ['distortion', { drive: 4, mix: 0.5, out: -3 }]],
+      'Telephone': [['filter', { type: 'bandpass', freq: 1800, q: 3 }], ['eq', { mid: 8, mf: 1800 }], ['bitcrusher', { bits: 7, mix: 0.5 }]],
+      'Megaphone': [['filter', { type: 'bandpass', freq: 1500, q: 2.5 }], ['distortion', { kind: 'hard', drive: 8, out: -6, mix: 0.8 }], ['eq', { mid: 6, mf: 2000 }]],
+      'Robot': [['bitcrusher', { bits: 5, mix: 0.6 }], ['flanger', { rate: 2, depth: 0.15, fb: 0.85, mix: 0.55 }], ['tremolo', { rate: '1/16', depth: 0.3, shape: 'square' }]],
+      'Walkie-talkie': [['filter', { type: 'bandpass', freq: 2200, q: 4 }], ['distortion', { kind: 'hard', drive: 15, out: -10, mix: 0.7 }], ['bitcrusher', { bits: 6, mix: 0.4 }]],
+    }],
+    ['Guitar & bass', {
+      'Clean guitar': [['compressor', { thr: -18, ratio: 3 }], ['eq', { low: -2, mid: 2, mf: 800, high: 3 }], ['chorus', { mix: 0.3 }], ['reverb', { size: 'Room', mix: 0.15 }]],
+      'Blues amp': [['distortion', { drive: 5, tone: 3500, out: -4 }], ['eq', { mid: 3, mf: 700 }], ['reverb', { size: 'Room', mix: 0.2 }]],
+      'Crunch amp': [['distortion', { drive: 12, tone: 4500 }], ['eq', { mid: 4, mf: 900 }], ['reverb', { size: 'Room', mix: 0.15 }]],
+      'Metal amp': [['filter', { type: 'highpass', freq: 80 }], ['distortion', { kind: 'hard', drive: 30, tone: 5000, out: -12 }], ['eq', { low: 4, mid: -6, mf: 700, high: 4 }], ['compressor', { thr: -14, ratio: 4, gain: 2 }]],
+      'Fuzz box': [['distortion', { kind: 'fuzz', drive: 20, tone: 3000, out: -10 }], ['reverb', { size: 'Room', mix: 0.1 }]],
+      'Surf spring': [['tremolo', { rate: '1/8', depth: 0.5 }], ['reverb', { size: 'Plate', tone: 0.7, mix: 0.45 }]],
+      'Funk wah': [['compressor', { thr: -24, ratio: 6, att: 0.002 }], ['filter', { type: 'bandpass', freq: 1000, q: 3, rate: '1/16', depth: 0.6 }]],
+      'Shoegaze wall': [['distortion', { kind: 'fuzz', drive: 14, tone: 4000, out: -10 }], ['chorus', { depth: 0.7, mix: 0.5 }], ['reverb', { size: 'Huge', mix: 0.55 }], ['width', { w: 1 }]],
+      'Bass tight': [['compressor', { thr: -22, ratio: 4, att: 0.01, gain: 4 }], ['eq', { low: 3, mid: -2, mf: 500, high: -2 }]],
+      'Bass drive': [['distortion', { drive: 6, tone: 2500, mix: 0.5 }], ['compressor', { thr: -20, ratio: 4, gain: 3 }]],
+      'Sub boost': [['eq', { low: 8, mid: -3, mf: 300, high: -4 }], ['limiter', { thr: -4 }]],
+    }],
+    ['Keys & synths', {
+      'Vintage keys': [['tremolo', { rate: '1/8', depth: 0.35 }], ['chorus', { mix: 0.3 }], ['reverb', { size: 'Room', mix: 0.2 }]],
+      'Dusty keys': [['tape', { wow: 0.7, sat: 3, tone: 3500 }], ['bitcrusher', { bits: 10, mix: 0.3 }], ['filter', { freq: 3000 }]],
+      'Phaser keys': [['phaser', { rate: 0.5, depth: 0.7, fb: 0.5, mix: 0.5 }], ['reverb', { size: 'Studio', mix: 0.15 }]],
+      'Spinning speaker': [['distortion', { drive: 2, mix: 0.3, out: -2 }], ['chorus', { rate: 4, depth: 0.3, mix: 0.5 }], ['autopan', { rate: '1/8', depth: 0.4 }]],
+      'Wide synth': [['chorus', { depth: 0.6, mix: 0.5 }], ['width', { w: 1 }], ['delay', { time: '1/8d', mix: 0.15 }]],
+      'Pad heaven': [['chorus', { mix: 0.4 }], ['reverb', { size: 'Huge', pre: 0.04, mix: 0.55 }], ['width', { w: 0.9 }]],
+      'Trance gate': [['tremolo', { rate: '1/16', depth: 1, shape: 'square' }], ['delay', { time: '1/8d', fb: 0.4, mix: 0.25 }], ['reverb', { size: 'Hall', mix: 0.25 }]],
+      'Pump': [['tremolo', { rate: '1/4', depth: 0.8, shape: 'triangle' }]],
+      'Filter sweep': [['filter', { freq: 1200, q: 6, rate: '4 bars', depth: 0.8 }]],
+      'Acid squelch': [['filter', { freq: 700, q: 14, rate: '1/8', depth: 0.6 }], ['distortion', { drive: 4, mix: 0.5 }]],
+      'Arp echo': [['delay', { time: '1/8d', fb: 0.55, mix: 0.35 }], ['reverb', { size: 'Hall', mix: 0.2 }]],
+      '8-bit': [['bitcrusher', { bits: 4, tone: 6000, mix: 0.8 }]],
+    }],
+    ['Drums', {
+      'Punchy drums': [['compressor', { thr: -20, ratio: 4, att: 0.02, gain: 5 }], ['eq', { low: 3, high: 2 }]],
+      'Roomy drums': [['compressor', { thr: -18, ratio: 4, gain: 3 }], ['reverb', { size: 'Room', mix: 0.25 }]],
+      'Smashed drums': [['compressor', { thr: -35, ratio: 12, att: 0.001, rel: 0.08, gain: 12 }], ['distortion', { drive: 3, mix: 0.4 }]],
+      'Dusty drums': [['bitcrusher', { bits: 8, mix: 0.4 }], ['filter', { freq: 3500 }], ['tape', { wow: 0.2, sat: 3 }]],
+      '80s drums': [['compressor', { thr: -30, ratio: 10, rel: 0.05, gain: 8 }], ['reverb', { size: 'Plate', tone: 0.7, mix: 0.35 }]],
+      'Tight and loud': [['eq', { low: 3, high: 3 }], ['compressor', { thr: -22, ratio: 5, att: 0.005, gain: 6 }], ['limiter', { thr: -6 }]],
+      'Dub echo': [['delay', { time: '1/4d', fb: 0.6, tone: 2000, mix: 0.35 }], ['reverb', { size: 'Hall', mix: 0.3 }]],
+    }],
+    ['Space & weird', {
+      'Small room': [['reverb', { size: 'Room', mix: 0.2 }]],
+      'Plate shine': [['reverb', { size: 'Plate', tone: 0.8, mix: 0.3 }]],
+      'Big hall': [['reverb', { size: 'Church', mix: 0.45 }]],
+      'Cave': [['reverb', { size: 'Huge', tone: 0.2, pre: 0.1, mix: 0.5 }]],
+      'Space echo': [['delay', { time: '1/4d', fb: 0.5, mix: 0.3 }], ['reverb', { size: 'Hall', mix: 0.3 }]],
+      'Ping-pong': [['delay', { time: '1/8', fb: 0.5, ping: 'on', mix: 0.35 }]],
+      'Tape echo': [['delay', { time: '1/4d', fb: 0.6, tone: 2500, mix: 0.3 }], ['tape', { wow: 0.5, sat: 2 }]],
+      'Dreamy': [['chorus', { mix: 0.4 }], ['delay', { time: '1/8d', fb: 0.45, mix: 0.25 }], ['reverb', { size: 'Huge', mix: 0.4 }]],
+      'Wide chorus': [['chorus', { mix: 0.5 }], ['width', { w: 0.8 }]],
+      'Swirl': [['phaser', { rate: 0.2, fb: 0.7, mix: 0.6 }], ['autopan', { rate: '1 bar', depth: 0.7 }], ['reverb', { size: 'Hall', mix: 0.25 }]],
+      'Jet': [['flanger', { rate: 0.15, fb: 0.75, mix: 0.6 }]],
+      'Alien': [['flanger', { rate: 3, fb: 0.85, mix: 0.5 }], ['phaser', { rate: 2, mix: 0.5 }], ['bitcrusher', { bits: 7, mix: 0.3 }]],
+      'Stutter': [['tremolo', { rate: '1/16', depth: 1, shape: 'square' }]],
+      'Underwater': [['filter', { freq: 450, q: 6 }], ['chorus', { rate: 0.3, depth: 0.9, mix: 0.6 }]],
+      'Next room': [['filter', { freq: 600, q: 0.7 }], ['reverb', { size: 'Room', mix: 0.2 }]],
+      'Lo-fi tape': [['tape', { wow: 0.5, sat: 2.5 }], ['bitcrusher', { bits: 9, mix: 0.35 }], ['filter', { freq: 4500 }]],
+      'Old record': [['tape', { wow: 0.3, sat: 2, tone: 5000 }], ['eq', { low: -4, high: -6 }], ['bitcrusher', { bits: 11, mix: 0.2 }]],
+      'AM radio': [['filter', { type: 'bandpass', freq: 1200, q: 1 }], ['distortion', { drive: 3, mix: 0.3, out: -3 }], ['tape', { wow: 0.2 }]],
+    }],
+    ['Mix', {
+      'Glue': [['compressor', { thr: -16, ratio: 2, att: 0.03, rel: 0.3, gain: 2 }], ['eq', { high: 1 }], ['limiter', {}]],
+      'Loud and proud': [['eq', { low: 2, high: 2 }], ['compressor', { thr: -20, ratio: 3, gain: 4 }], ['limiter', { thr: -6, ceil: -0.5 }]],
+      'Extra wide': [['width', { w: 1 }], ['chorus', { depth: 0.3, mix: 0.2 }]],
+      'Warm it up': [['tape', { wow: 0.05, sat: 2.5, tone: 9000 }], ['eq', { low: 1.5, high: -1.5 }]],
+      'Brighten': [['eq', { low: -1, mid: 1, mf: 3500, high: 5 }]],
+    }],
+  ];
+  const FX_PRE = Object.assign({}, ...FX_PRE_GROUPS.map(g => g[1]));
   function renderRack() {
     const rack = $('#rack'), t = track(UI.track); rack.innerHTML = '';
-    const pre = $('#fx-pre'); if (!pre.options.length) pre.innerHTML = '<option value="">pick…</option>' + Object.keys(FX_PRE).map(k => `<option>${k}</option>`).join('');
+    const pre = $('#fx-pre'); if (!pre.options.length) pre.innerHTML = '<option value="">pick…</option>' + FX_PRE_GROUPS.map(([g, o]) => `<optgroup label="${esc(g)}">${Object.keys(o).map(k => `<option>${esc(k)}</option>`).join('')}</optgroup>`).join('');
     if (!t) { rack.innerHTML = '<p class="empty">Add a track first.</p>'; return; }
     if (!t.fx.length) { rack.innerHTML = '<p class="empty">No effects on this track yet. Press “+ add effect”, or pick a preset.</p>'; return; }
     t.fx.forEach((f, i) => {

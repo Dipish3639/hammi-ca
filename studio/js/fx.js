@@ -114,7 +114,7 @@
   delete FX.gate; delete FX.pitch; // not good enough to ship
   ST.FX = FX;
   ST.FX_GROUPS = ['Tone', 'Dynamics', 'Space', 'Modulation', 'Drive'];
-  ST.fx = { driveCurve, impulse, dB };
+  ST.fx = { driveCurve, crushCurve, impulse, dB };
   ST.fxDefaults = type => { const o = {}; for (const p of FX[type].params) o[p.k] = p.def; return o; };
   ST.buildFx = function (ctx, f, env) { const D = FX[f.type]; const node = D.build(ctx, f.p, env); for (const p of D.params) node.set(p.k, f.p[p.k] ?? p.def); return node; };
 })();
