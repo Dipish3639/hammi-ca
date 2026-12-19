@@ -1168,6 +1168,7 @@
     const box = $('#soundlist'), t = track(UI.track); box.innerHTML = '';
     if (!t) { box.innerHTML = '<p class="info">Add a track to pick its sound.</p>'; return; }
     if (t.kind === 'audio') { renderMicPanel(box, t); return; }
+    if (t.kind !== 'drums' && window.SY && SY.stSync(ST, P)) commit();
     const groups = t.kind === 'drums' ? [['Drum kits', Object.entries(ST.KITS).map(([k, n]) => ['kit:' + k, n])]] : ST.INST_GROUPS.map(g => [g, Object.values(ST.INST).filter(i => i.group === g).map(i => [i.id, i.name])]);
     if (t.kind === 'drums') box.insertAdjacentHTML('beforeend', '<p class="info">Each kit is built from scratch by the studio. Pick one and the pads in the notes tab play it.</p>');
     else {
@@ -1181,13 +1182,22 @@
     for (const [g, list] of groups) {
       const d = el('div', 'sgrp'); d.innerHTML = `<h3 class="legend"><span>${esc(g)}</span><span class="ln"></span><span class="dim">${list.length}</span></h3><div class="opts"></div>`;
       for (const [id, n] of list) { const b = el('button', 'sopt' + (t.inst === id ? ' on' : ''), `<span class="led"></span>${esc(n)}`); b.dataset.s = (n + ' ' + g).toLowerCase(); b.onclick = () => {
-        const old = instName(t.inst); t.inst = id; if (t.name === old || t.name === 'Drums') t.name = instName(id);
+        const old = instName(t.inst); t.inst = id; if (window.SY) SY.stPick(ST, P, id); if (t.name === old || t.name === 'Drums') t.name = instName(id);
         commit(); renderArrange(); syncDock(); ensureCtx(); ST.warm(ctx, id, [48, 55, 60, 64, 67, 72]);
         setTimeout(() => { if (t.kind === 'drums') { [36, 42, 38, 42].forEach((p, i) => setTimeout(() => previewNote(t, p), i * 160)); } else { [60, 64, 67].forEach((p, i) => setTimeout(() => previewNote(t, p, 0.7), i * 140)); } }, 30);
       }; d.querySelector('.opts').appendChild(b); }
       box.appendChild(d);
     }
     if (UI.sfind && t.kind !== 'drums') findSound(box);
+    if (t.kind !== 'drums' && window.SY) { // SY-1 patches: link to the synth, and to the patch this track plays
+      const h = [...box.querySelectorAll('.sgrp h3 span:first-child')].find(x => x.textContent === SY.GROUP); if (!h) return;
+      const g = h.closest('.sgrp'), cur = t.inst && t.inst.startsWith('sy:') ? ST.INST[t.inst] : null;
+      const row = el('p', 'info sylinks', 'Patches from the <a href="/sy-1/" target="_blank" rel="noopener">SY-1 modular synth ↗</a>. Your own show up here too, and songs follow your later edits.' + (cur ? ` <a href="#" class="syedit">Open “${esc(cur.name)}” in SY-1 ↗</a>` : ''));
+      g.insertBefore(row, g.querySelector('.opts'));
+      const ed = row.querySelector('.syedit'); if (ed) ed.onclick = e => { e.preventDefault(); const lib = SY.lib(), p = cur.patch;
+        if (!p.factory && (!lib[p.id] || (lib[p.id].upd || 0) < (p.upd || 0))) { lib[p.id] = JSON.parse(JSON.stringify(p)); SY.saveLib(lib); }
+        window.open('/sy-1/?p=' + encodeURIComponent(p.id), '_blank'); };
+    }
   }
   function findSound(box) {
     const q = (UI.sfind || '').trim().toLowerCase().split(/\s+/).filter(Boolean); let shown = 0;
@@ -1678,7 +1688,7 @@
     H.list = []; H.i = -1; commit(existing); if (!existing) save(); else localStorage.setItem('st1-last', P.id);
     syncAll(); $('#arr').scrollLeft = 0;
   }
-  function migrate(s) { s.loop ||= { on: false, s: 0, e: 16 }; s.sig ||= 4; s.bars ||= 64; s.mode ||= 'minor'; s.key ??= 0; s.mvol ??= 0.9; s.count ??= true; s.sprout ||= { mood: s.mode === 'major' ? 'dreamy' : 'sad', chords: [0, 5, 3, 4] }; for (const t of s.tracks) { t.fx ||= []; t.clips ||= []; t.auto ||= []; for (const c of t.clips) { c.off ||= 0; if (!c.audio) { c.notes ||= []; c.clen ||= c.len; } } } }
+  function migrate(s) { s.sy ||= {}; if (window.SY) SY.stSync(ST, s); s.loop ||= { on: false, s: 0, e: 16 }; s.sig ||= 4; s.bars ||= 64; s.mode ||= 'minor'; s.key ??= 0; s.mvol ??= 0.9; s.count ??= true; s.sprout ||= { mood: s.mode === 'major' ? 'dreamy' : 'sad', chords: [0, 5, 3, 4] }; for (const t of s.tracks) { t.fx ||= []; t.clips ||= []; t.auto ||= []; for (const c of t.clips) { c.off ||= 0; if (!c.audio) { c.notes ||= []; c.clen ||= c.len; } } } }
   // ---------------------------------------------------------------- hammi.ca account: songs follow you to any device (saves.hammi.ca)
   let SAVES = 'https://saves.hammi.ca';
   try { const q = new URLSearchParams(location.search).get('saves'); if (q && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) SAVES = q.replace(/\/+$/, ''); } catch (e) {}
@@ -2049,6 +2059,13 @@
     else { loadSong(demoSong()); }
     toggleLoops(localStorage.getItem('st1-loops') !== '0' && innerWidth > 1180);
     setTab(UI.clip ? 'notes' : 'keys');
+    if (window.SY) { // SY-1's "Send to ST-1" opens /studio/?sy=<patch id>
+      try { const q = new URLSearchParams(location.search).get('sy'); if (q) { history.replaceState(null, '', location.pathname); SY.stSync(ST, P); const id = 'sy:' + q;
+        if (ST.INST[id]) { addTrack('inst', id); SY.stPick(ST, P, id); commit(); syncAll(); setTab('keys'); toast('Added the SY-1 patch “' + instName(id) + '” as a new track'); }
+        else toast('That SY-1 patch was not found in this browser'); } } catch (e) {}
+      const follow = () => { if (P && SY.stSync(ST, P)) { commit(); syncDock(); } };
+      addEventListener('storage', e => { if (e.key === SY.LIB) follow(); }); addEventListener('focus', follow);
+    }
     if (navigator.permissions && navigator.permissions.query) navigator.permissions.query({ name: 'midi' }).then(r => { if (r.state === 'granted') midiInit(false); }).catch(() => {});
     cloudStart();
     window.__st1 = { CL, cloudRefresh, runQueue, pullSong, exportAudio, encode, get P() { return P; }, MIC, audio, strips, renderArrange, analysis: () => analysis(null), T, UI, PR, play, stop, renderMix, insertLoop, addTrack, curBeat, commit, syncAll };

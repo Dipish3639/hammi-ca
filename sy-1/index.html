@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SY-1 modular synth · hammi.ca</title>
+<meta name="description" content="SY-1 is a patch-cable modular synth in your browser. Drag in oscillators, filters, envelopes and effects, wire them with cables, play it, and use your patches as instruments in ST-1 Studio.">
+<meta name="theme-color" content="#dcdcd9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a1a1b" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/img/logo/hammi-icon.svg" type="image/svg+xml">
+<link rel="icon" href="/img/logo/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/img/logo/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script>
+  try {
+    const t = localStorage.getItem('hammi-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    if (localStorage.getItem('hammi-accent') === 'blue') document.documentElement.classList.add('accent-blue');
+  } catch (e) {}
+</script>
+<link rel="stylesheet" href="sy.css?v=1">
+</head>
+<body>
+<div class="backdrop" aria-hidden="true">
+  <div class="ruler"></div><div class="ruler v"></div>
+  <span class="cross" style="left:18px;top:18px"></span><span class="cross" style="right:18px;top:18px"></span><span class="cross" style="left:18px;bottom:18px"></span><span class="cross" style="right:18px;bottom:18px"></span>
+  <span class="coord" style="right:44px;bottom:22px">sy-1 · rev 1 · hammi.ca</span>
+</div>
+
+<div class="app">
+  <header class="top">
+    <a class="brand" href="/" title="Back to hammi.ca">
+      <svg viewBox="0 0 100 100" aria-hidden="true"><rect x="20" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="4"/><rect x="64" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="4"/><circle cx="50" cy="50" r="9" fill="var(--orange)"/></svg>
+      <span>hammi<i>.</i>ca</span>
+    </a>
+    <div class="model"><h1>SY<i>-</i>1</h1><div class="spec"><span><b>modular synth</b> · patch cables</span><span>15 modules · plays in st-1</span></div></div>
+    <div class="topkeys">
+      <div class="tk"><span class="led" id="undo-led"></span><button class="k grey" id="undo-key" title="Undo (Ctrl+Z)">undo</button></div>
+      <div class="tk"><span class="led" id="midi-led" title="MIDI keyboard"></span><button class="k grey" id="midi-key" title="Use a MIDI keyboard">midi</button></div>
+      <div class="tk"><span class="led" id="help-led"></span><button class="k grey" id="help-key" aria-expanded="false">help</button></div>
+      <div class="tk"><span class="led" id="theme-led"></span><button class="k2 k" id="theme-key" title="Light, dark or auto"><span class="t">mode</span><span class="b" id="theme-val">auto</span></button></div>
+    </div>
+  </header>
+
+  <div class="help" id="help" hidden>
+    <div class="display help-in">
+      <div class="dbar"><span class="lit">●</span><span>how to use sy-1</span><button class="x" id="help-close" aria-label="Close help">esc</button></div>
+      <div class="help-cols">
+        <div>
+          <h3>Cables</h3>
+          <p>Drag from one jack to another to wire them. Black boxes are <b>outputs</b>, plain jacks are <b>inputs</b>. One output can feed many inputs, and an input adds up everything plugged into it.</p>
+          <p>Drag a cable's end off its jack to unplug it, or double-click the cable. Click a cable to change its colour.</p>
+        </div>
+        <div>
+          <h3>Sound path</h3>
+          <p><b>Keys</b> sends the pitch of each note you play. A <b>VCO</b> makes the tone, a <b>VCF</b> shapes it, a <b>VCA</b> opened by an <b>ENV</b> makes it start and stop. Everything has to end up in <b>Out</b> to be heard.</p>
+          <p>Modulation goes into the cv and fm jacks: an LFO into a filter's cv makes it wobble, an envelope into a VCO's fm makes the pitch dive.</p>
+        </div>
+        <div>
+          <h3>Knobs and keys</h3>
+          <p>Drag a knob up or down (hold <b>shift</b> for fine), scroll on it, or double-click to reset. The black boxes with words click through their choices.</p>
+          <p>Play with the on-screen keys, your computer keys (<b>A W S E D</b>… , <b>Z X</b> for octave) or a MIDI keyboard. <b>Space</b> starts the sequencer.</p>
+        </div>
+        <div>
+          <h3>Patches</h3>
+          <p>Every change saves on its own in this browser. Changing a factory patch makes your own copy.</p>
+          <p><b>Send to ST-1</b> opens ST-1 Studio with a new track that plays this patch. Your patches also show up in ST-1's sound tab under "SY-1 patches", and songs keep up with your later edits.</p>
+          <p>Effects (delay, chorus, verb) are shared by all notes, so they can only feed other effects or Out.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <main class="main">
+    <section class="rackwrap">
+      <h2 class="legend"><span>patch</span><input class="pname" id="pname" value="Init" spellcheck="false" aria-label="Patch name" maxlength="40"><span class="ln"></span><span class="dim" id="pstat">0 modules · 0 cables</span></h2>
+      <div class="rack" id="rack">
+        <div class="sheet" id="sheet">
+          <svg class="cables" id="cables" aria-hidden="true"></svg>
+        </div>
+      </div>
+      <p class="rnote lb" id="rnote">Drag between jacks to patch · drag a module by its name · double-click a cable to remove it</p>
+    </section>
+
+    <aside class="side">
+      <div class="display scr">
+        <div class="dbar"><span class="lit" id="scr-led">●</span><span id="scr-title">sy-1</span><span class="r" id="scr-voices">0 voices</span></div>
+        <div class="scr-main">
+          <div class="scr-name" id="scr-name">Init</div>
+          <div class="scr-read" id="scr-read">ready · press a key</div>
+          <canvas id="scope" width="640" height="200" aria-hidden="true"></canvas>
+          <div class="meter"><i id="meter"></i></div>
+        </div>
+      </div>
+
+      <div class="group">
+        <h2 class="legend"><span>add module</span><span class="ln"></span><span class="dim">15</span></h2>
+        <div class="palette" id="palette"></div>
+      </div>
+
+      <div class="group">
+        <h2 class="legend"><span>patches</span><span class="ln"></span><span class="dim" id="pcount"></span></h2>
+        <div class="pkeys">
+          <div class="kk"><span class="led"></span><button class="k grey" id="p-new">new</button></div>
+          <div class="kk"><span class="led"></span><button class="k grey" id="p-copy">copy</button></div>
+          <div class="kk"><span class="led"></span><button class="k grey" id="p-del">delete</button></div>
+          <div class="kk"><span class="led"></span><button class="k grey" id="p-file">file</button></div>
+        </div>
+        <ul class="plist" id="plist"></ul>
+        <button class="k orange send" id="p-send">Send to ST-1 Studio ↗</button>
+        <input type="file" id="p-import" accept=".sy1,.json,application/json" hidden>
+      </div>
+    </aside>
+
+    <section class="perf">
+      <div class="seq">
+        <h2 class="legend"><span>sequencer</span><span class="ln"></span><span class="dim" id="seqstat">16 steps</span></h2>
+        <div class="seqrow">
+          <div class="seqctl">
+            <div class="kk"><span class="led" id="play-led"></span><button class="k orange" id="s-play" title="Play / stop (space)">play</button></div>
+            <div class="kk"><span class="led" id="rec-led"></span><button class="k grey" id="s-rec" title="Play keys to write notes into the steps">rec</button></div>
+            <div class="kk"><span class="led"></span><button class="k grey" id="s-dice" title="Make up a new pattern">dice</button></div>
+            <div class="num"><span class="lb">bpm</span><button class="nv mono" id="s-bpm" title="Drag or scroll">120</button></div>
+            <div class="num"><span class="lb">steps</span><button class="nv mono" id="s-len" title="Drag or scroll">16</button></div>
+            <div class="num"><span class="lb">gate</span><button class="nv mono" id="s-gate" title="Drag or scroll">50%</button></div>
+            <div class="num"><span class="lb">step</span><button class="nv mono" id="s-rate" title="How long each step is. Drag or scroll">1/16</button></div>
+          </div>
+          <div class="steps" id="steps"></div>
+        </div>
+        <p class="lb snote">Click a step's light to turn it on · drag or scroll its note up and down · shift-click for an accent</p>
+      </div>
+      <div class="kbwrap">
+        <div class="kbbar"><button class="k grey sm" id="oct-d">oct −</button><span class="mono" id="oct-v">C3</span><button class="k grey sm" id="oct-u">oct +</button><span class="lb kbhint">computer keys: a w s e d f t g y h u j k · z x octave</span></div>
+        <div class="kb" id="kb"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="menu" id="menu" hidden role="menu"></div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="js/engine.js?v=1"></script>
+<script src="js/presets.js?v=1"></script>
+<script src="js/app.js?v=1"></script>
+<script src="/pets/ping.js" data-app="sy-1" defer></script>
+</body>
+</html>

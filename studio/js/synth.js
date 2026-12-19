@@ -490,6 +490,7 @@ const ST = window.ST || (window.ST = {});
   // play one note. returns {stop(t), kill(t)}
   ST.play = function (ctx, out, instId, p, vel, t) {
     if (instId && instId.startsWith('kit:')) return drumHit(ctx, out, instId.slice(4), p, vel, t);
+    if (instId && instId.startsWith('sy:')) { const S = I[instId]; if (S && S.patch && window.SY) return SY.voice(ctx, out, S.patch, p, vel, t); instId = 'grand'; } // SY-1 patch (/sy-1/)
     const D = I[instId] || I.grand;
     let v;
     if (D.kind === 'piano') {
