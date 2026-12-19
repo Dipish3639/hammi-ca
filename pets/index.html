@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>HP-1 pets · hammi.ca</title>
+<meta name="description" content="HP-1, a pixel pet on hammi.ca. It grows when you use the site's apps and gets sad when you ghost it.">
+<meta name="theme-color" content="#dcdcd9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a1a1b" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/img/logo/hammi-icon.svg" type="image/svg+xml">
+<link rel="icon" href="/img/logo/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/img/logo/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script>
+  try {
+    const t = localStorage.getItem('hammi-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    if (localStorage.getItem('hammi-accent') === 'blue') document.documentElement.classList.add('accent-blue');
+  } catch (e) {}
+</script>
+<link rel="stylesheet" href="pets.css?v=1">
+</head>
+<body>
+<div class="backdrop" aria-hidden="true">
+  <div class="ruler"></div><div class="ruler v"></div>
+  <span class="cross" style="left:18px;top:18px"></span><span class="cross" style="right:18px;top:18px"></span><span class="cross" style="left:18px;bottom:18px"></span><span class="cross" style="right:18px;bottom:18px"></span>
+  <span class="coord" style="right:44px;bottom:22px">hp-1 · rev 1 · hammi.ca</span>
+</div>
+
+<div class="app">
+  <header class="top">
+    <a class="brand" href="/" title="Back to hammi.ca">
+      <svg viewBox="0 0 100 100" aria-hidden="true"><rect x="20" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="4"/><rect x="64" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="4"/><circle cx="50" cy="50" r="9" fill="var(--orange)"/></svg>
+      <span>hammi<i>.</i>ca</span>
+    </a>
+    <div class="model"><h1>HP<i>-</i>1</h1><div class="spec"><span><b>pixel pet</b> · grows with you</span><span>use the site · feed · play</span></div></div>
+    <div class="topkeys">
+      <div class="tk"><span class="led" id="acct-led"></span><a class="k2 k acct" id="acct" href="/account/?back=/pets/" title="Sign in to keep your pet on your hammi.ca account"><span class="t">account</span><span class="b" id="acct-name">sign in</span></a></div>
+      <div class="tk"><span class="led"></span><button class="k2 k" id="theme-key" title="Light, dark or auto"><span class="t">mode</span><span class="b" id="theme-val">auto</span></button></div>
+    </div>
+  </header>
+
+  <main class="board">
+    <div class="display pet">
+      <div class="dbar"><span class="lit" id="d-led">●</span><span id="d-name">no pet</span><span id="d-stage"></span><span class="r" id="d-age"></span></div>
+      <div class="lcd" id="lcd">
+        <canvas id="cv" aria-label="Your pet"></canvas>
+        <div class="game" id="game" hidden><span id="g-txt">which way will it look?</span><span id="g-score"></span></div>
+      </div>
+      <div class="adopt" id="adopt" hidden>
+        <span class="sm">an egg is waiting</span>
+        <label class="nm"><span class="sm">name it</span><input id="adopt-name" maxlength="14" autocomplete="off" spellcheck="false" placeholder="pet"></label>
+        <button class="k orange" id="adopt-go">Take the egg</button>
+        <span class="sm fine">it hatches once you use the site a little</span>
+      </div>
+      <div class="dbar foot"><span id="d-msg" aria-live="polite"></span><span class="r sync" id="d-sync">saved here</span></div>
+    </div>
+
+    <div class="pad" id="pad">
+      <div class="kk"><span class="led" id="l-feed"></span><button class="k grey" id="k-feed">Feed</button><span class="lb">food</span></div>
+      <div class="kk"><span class="led" id="l-play"></span><button class="k grey" id="k-play">Play</button><span class="lb">game</span></div>
+      <div class="kk"><span class="led" id="l-clean"></span><button class="k grey" id="k-clean">Clean</button><span class="lb">dust</span></div>
+      <div class="kk"><span class="led" id="l-light"></span><button class="k black" id="k-light">Light</button><span class="lb" id="lb-light">sleep</span></div>
+    </div>
+    <div class="pad two" id="gpad" hidden>
+      <div class="kk"><button class="k orange" id="g-l">◂ Left</button></div>
+      <div class="kk"><button class="k orange" id="g-r">Right ▸</button></div>
+    </div>
+  </main>
+
+  <aside class="side">
+    <section class="block">
+      <h2 class="legend"><span>meters</span><span class="ln"></span><span class="dim" id="m-mood">—</span></h2>
+      <div class="meters" id="meters"></div>
+    </section>
+
+    <section class="block">
+      <h2 class="legend"><span>growth</span><span class="ln"></span><span class="dim" id="g-xp">0 xp</span></h2>
+      <div class="stages" id="stages"></div>
+      <p class="note" id="g-next"></p>
+    </section>
+
+    <section class="block">
+      <h2 class="legend"><span>it noticed</span><span class="ln"></span><span class="dim">today</span></h2>
+      <ul class="seen" id="seen"></ul>
+      <p class="note">Every hammi.ca app you open feeds it a little growth. Ten for the first visit of the day, then one a minute while you use it, up to thirty minutes an app.</p>
+    </section>
+
+    <section class="block">
+      <h2 class="legend"><span>looks like you</span><span class="ln"></span><span class="dim" id="t-top">—</span></h2>
+      <div class="traits" id="traits"></div>
+    </section>
+
+    <section class="block">
+      <h2 class="legend"><span>sheet</span><span class="ln"></span><span class="dim" id="sh-id"></span></h2>
+      <dl class="sheet" id="sheet"></dl>
+      <div class="row"><button class="k grey small" id="k-rename">Rename</button><button class="k grey small" id="k-release">Let it go</button></div>
+    </section>
+  </aside>
+</div>
+
+<script src="/account/hammi-account.js?v=3"></script>
+<script src="core.js?v=1"></script>
+<script src="ping.js?v=1" data-app="pets"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>

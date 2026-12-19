@@ -573,4 +573,5 @@ window.addEventListener('resize',()=>{const t=selTrack();if(t.type==='audio')ren
 renderAll();renderPlay();
 (async()=>{let any=false;for(const t of state.tracks)if(t.type==='audio'){const c=await clipGet(t.id);if(c){clips.set(t.id,makeBuf(c.data,c.sr));any=true}}if(any)renderAll()})();
 </script>
+<script src="/pets/ping.js" data-app="loopsprout" defer></script>
 </body></html>

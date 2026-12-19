@@ -311,6 +311,7 @@
   a.cell:active .scr { transform: translateY(2px); }
   .scr img, .scr canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 7% 7% 21%; }
   .scr canvas { padding: 0 0 64px; image-rendering: pixelated; }
+  #pet-tile { position: absolute; inset: 0 0 64px; width: 100%; height: calc(100% - 64px); padding: 14px 18px 0; }
   .scr .ov { position: absolute; top: 0; left: 0; right: 0; display: flex; gap: 10px; padding: 10px 14px; font: 400 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--g-mute); }
   .scr .ov .lit { color: var(--orange); } .scr .ov .r { margin-left: auto; }
   .cw-p { fill: none; stroke: var(--g-ink); stroke-width: 1.6; } .cw-h { fill: none; stroke: var(--orange); stroke-width: 1.6; } .cw-o { fill: var(--orange); }
@@ -510,12 +511,33 @@
           <span class="display scr"><img src="img/studio.png" width="1200" height="360" alt="">
             <span class="lab"><span><h3>ST-1 Studio</h3><span class="kd"><span class="led on"></span>Make songs in your browser: tracks, loops, instruments, effects</span></span><span class="k orange">Make music</span></span></span>
         </a>
+        <a class="cell s12" href="/pets/" id="pets">
+          <span class="dim"><b>18</b><span>play</span><span class="ln"></span><span>browser · pixel pet</span><b>● new</b></span>
+          <span class="display scr"><canvas id="pet-tile" aria-hidden="true"></canvas><span class="ov"><span class="lit" id="pet-tile-st">● hp-1</span><span class="r" id="pet-tile-r">no pet yet</span></span>
+            <span class="lab"><span><h3>HP-1 Pets</h3><span class="kd"><span class="led on"></span>A pixel pet that grows when you use the site</span></span><span class="k orange" id="pet-tile-k">Adopt</span></span></span>
+        </a>
     </div>
   </main>
 
   <div class="lower">
     <section class="log short" id="news">
       <h2 class="legend"><span>log</span><span class="ln"></span><span class="dim">newest first</span></h2>
+
+      <article class="post" id="pets-post">
+        <div class="date">19<small>DEC<span>2026</span></small></div>
+        <div>
+          <p class="meta"><span class="tag new">New</span><span class="tag">Game</span><span class="tag">Browser</span></p>
+          <h3><a href="/pets/">HP-1 Pets: a pixel pet that grows when you use the site</a></h3>
+          <p>Take an egg and give it a name. It lives on a little black screen and grows from what you do on hammi.ca: every app you open counts, from the crossword to the studio to Hammi Chat. Ghost it for a few days and it gets sad.</p>
+          <ul class="changes">
+            <li>Five stages: egg, sprout, kid, grown and elder. The egg hatches once you use the site a little.</li>
+            <li>It starts to look like you. Use the make apps most and it grows a knob on top, play the games and it gets feet and a tail, chat and post and it gets ear flaps.</li>
+            <li>Feed it, clean up the dust, turn the light off when it is tired, and play a quick guess-which-way game to cheer it up.</li>
+            <li>Signed in with your hammi.ca account, your pet lives on your account, so it is the same pet on every device. Your pet also walks around on its tile on the front page.</li>
+          </ul>
+          <div class="play"><a class="k orange" href="/pets/">Meet your pet</a></div>
+        </div>
+      </article>
 
       <article class="post" id="studio">
         <div class="date">17<small>DEC<span>2026</span></small></div>
@@ -1027,6 +1049,42 @@
       play.replaceChildren(k('orange', '/account/', 'Your account'), k('grey', '/chat/', 'Open Hammi Chat'));
     }
   }).catch(() => {});
+</script>
+<script src="/pets/core.js?v=1"></script>
+<script src="/pets/ping.js?v=1" data-app="hub"></script>
+<script>
+  /* HP-1 pet tile: your own pet, walking around on the front page */
+  (() => {
+    const C = window.HammiPetCore, cv = document.getElementById('pet-tile');
+    if (!C || !cv) return;
+    document.querySelectorAll('a[href^="https://wall.hammi.ca"]').forEach(a => a.addEventListener('click', () => window.HammiPetPing && HammiPetPing('wall')));
+    document.querySelectorAll('a[href^="https://race.hammi.ca"]').forEach(a => a.addEventListener('click', () => window.HammiPetPing && HammiPetPing('race')));
+    const sc = C.screen(cv); let f = 0, x = C.W / 2, target = x, pause = 0, s = null, st = null;
+    function load() {
+      s = C.load();
+      if (s) { s = JSON.parse(JSON.stringify(s)); C.tick(s); st = C.status(s); }
+      const r = document.getElementById('pet-tile-r'), k = document.getElementById('pet-tile-k');
+      if (!s) { r.textContent = 'no pet yet'; k.textContent = 'Adopt'; return; }
+      r.textContent = s.name + ' · ' + C.STAGES[st.stage].name + (st.stage ? ' · ' + (s.asleep ? 'asleep' : st.faded ? 'lonely' : st.needs[0] || st.mood) : '');
+      k.textContent = st.needs.length || st.mood === 'sad' ? 'Check on it' : 'Visit';
+    }
+    function frame() {
+      if (document.hidden) return;
+      f++;
+      if (s && st.stage > 0 && !s.asleep) {
+        if (pause > 0) pause--;
+        else if (Math.round(x) === target) { pause = 4 + Math.floor(Math.random() * 14); target = 8 + Math.floor(Math.random() * (C.W - 16)); }
+        else if (f % 2 === 0) x += Math.sign(target - x);
+      }
+      sc.clear();
+      C.drawPet(sc, s ? { s, st, frame: f, x: Math.round(x), blink: !s.asleep && f % 23 === 0, walking: Math.round(x) !== target && !pause } : { s: C.create(''), st: { stage: 0, mood: 'egg', needs: [] }, frame: f, x: C.W / 2 });
+      sc.render({ faded: st && st.faded, noGhost: true });
+    }
+    load(); frame();
+    setInterval(frame, 250); setInterval(load, 30000);
+    addEventListener('storage', e => { if (e.key === C.KEY) load(); });
+    addEventListener('resize', frame);
+  })();
 </script>
 <script src="https://ikelene.net/assets/js/logSite.js"></script>
 </body>
