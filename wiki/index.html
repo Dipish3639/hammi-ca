@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hammi Wiki · hammi.ca</title>
+<meta name="description" content="Hammi Wiki, the manual for hammi.ca: games, tools, builds and servers. Friends with a hammi.ca account can edit it.">
+<meta name="theme-color" content="#dcdcd9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a1a1b" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/img/logo/hammi-icon.svg" type="image/svg+xml">
+<link rel="icon" href="/img/logo/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/img/logo/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script>
+  try {
+    const t = localStorage.getItem('hammi-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    if (localStorage.getItem('hammi-accent') === 'blue') document.documentElement.classList.add('accent-blue');
+  } catch (e) {}
+</script>
+<link rel="stylesheet" href="wk.css?v=1">
+</head>
+<body>
+<div class="backdrop" aria-hidden="true">
+  <div class="ruler"></div><div class="ruler v"></div>
+  <span class="cross" style="left:18px;top:18px"></span><span class="cross" style="right:18px;top:18px"></span><span class="cross" style="left:18px;bottom:18px"></span><span class="cross" style="right:18px;bottom:18px"></span>
+  <span class="coord" style="right:44px;bottom:22px">wk-1 · rev 1 · hammi.ca</span>
+</div>
+
+<div class="app" id="app">
+  <header class="top">
+    <a class="brand" href="/" title="Back to hammi.ca">
+      <svg viewBox="0 0 100 100" aria-hidden="true"><rect x="20" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="4"/><rect x="64" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="4"/><circle cx="50" cy="50" r="9" fill="var(--orange)"/></svg>
+      <span>hammi<i>.</i>ca</span>
+    </a>
+    <a class="model" href="?p=main-page" style="text-decoration:none;color:inherit"><h1>WK<i>-</i>1</h1><div class="mspec"><span><b>hammi wiki</b> · the site's manual</span><span>friends can edit</span></div></a>
+    <div class="topkeys">
+      <div class="tk idxk"><span class="led" id="idx-led"></span><button class="k2 k" id="idx-key" title="Pages"><span class="t">index</span><span class="b">pages</span></button></div>
+      <div class="tk"><span class="led" id="acct-led"></span><a class="k2 k acct" id="acct" href="/account/?back=/wiki/" title="Sign in with your hammi.ca account to edit"><span class="t">account</span><span class="b" id="acct-name">sign in</span></a></div>
+      <div class="tk"><span class="led"></span><button class="k2 k" id="theme-key" title="Light, dark or auto"><span class="t">mode</span><span class="b" id="theme-val">auto</span></button></div>
+    </div>
+  </header>
+
+  <aside class="side" id="side">
+    <div class="display find">
+      <div class="dbar"><span class="lit">●</span>find<span class="r" id="find-n"></span></div>
+      <form id="find" role="search" autocomplete="off"><input id="q" name="q" type="search" placeholder="Search the wiki" aria-label="Search the wiki" maxlength="80"><button class="go" aria-label="Search">↵</button></form>
+    </div>
+    <div class="sk" id="sk">
+      <div class="kk"><span class="led" id="led-new"></span><a class="k orange" id="k-new" href="?v=new">New</a><span class="lb">page</span></div>
+      <div class="kk"><span class="led" id="led-recent"></span><a class="k black" href="?v=recent">Recent</a><span class="lb">changes</span></div>
+      <div class="kk"><span class="led" id="led-all"></span><a class="k grey" href="?v=all">All</a><span class="lb">pages</span></div>
+    </div>
+    <div class="display index">
+      <div class="dbar"><span class="lit">●</span>index<span class="r" id="idx-n"></span></div>
+      <nav class="list" id="index" aria-label="Pages"></nav>
+    </div>
+  </aside>
+
+  <main class="main" id="main">
+    <div class="bar" id="bar"></div>
+    <div id="view"><div class="sheet"><div class="frame"><p class="loading">loading the manual…</p></div></div></div>
+  </main>
+</div>
+
+<script src="js/md.js?v=1"></script>
+<script src="js/app.js?v=1"></script>
+</body>
+</html>
