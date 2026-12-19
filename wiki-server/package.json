@@ -1,0 +1,1 @@
+{ "name": "hammi-wiki", "version": "1.0.0", "private": true, "description": "Hammi Wiki API for wiki.hammi.ca", "main": "server.js", "scripts": { "start": "node server.js" }, "engines": { "node": ">=18" } }
