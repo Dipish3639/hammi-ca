@@ -237,9 +237,9 @@ dl.spec dd a { color: var(--g-ink); text-decoration-color: var(--orange); }
 
 /* title block, bottom right of every sheet */
 .foot { display: flex; gap: 20px; align-items: flex-end; margin-top: 34px; }
-.links { flex: 1; min-width: 0; font-size: 13px; color: var(--paper-dim); }
-.links b { display: block; font: 400 9.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; margin-bottom: 6px; }
-.links a { color: var(--paper-ink); text-decoration: none; border-bottom: 1px solid var(--paper-rule); margin-right: 12px; line-height: 2; white-space: nowrap; }
+.links { flex: 1; min-width: 0; font-size: 13px; color: var(--paper-dim); display: flex; flex-wrap: wrap; align-content: flex-end; column-gap: 12px; }
+.links b { flex-basis: 100%; display: block; font: 400 9.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; margin-bottom: 6px; }
+.links a { color: var(--paper-ink); text-decoration: none; border-bottom: 1px solid var(--paper-rule); line-height: 2; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .links a:hover { border-color: var(--orange); }
 .tb { flex: none; width: 400px; display: grid; grid-template-columns: 1fr 1fr 1fr; border: 1px solid var(--paper-ink); font-size: 12.5px; }
 .tb > div { padding: 5px 8px 6px; border-left: 1px solid var(--paper-rule); border-top: 1px solid var(--paper-rule); min-width: 0; }
