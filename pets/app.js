@@ -51,19 +51,20 @@
     if (!s) return;
     const before = C.stageOf(s.xp);
     C.tick(s);
-    const got = C.absorb(s);
+    const got = C.absorb(s, Date.now(), !cloud.xpOn);
+    const fromAcct = cloud.xpOn ? C.absorbAccount(s, cloud.xpTotal) : 0;
     const after = C.stageOf(s.xp);
     if (after !== before) {
       if (before === 0) { s.t = Date.now(); s.hatched = Date.now(); }
       anim = { kind: 'shake', until: Date.now() + 1600 };
       msg(before === 0 ? s.name + ' hatched' : s.name + ' grew into ' + (after === 4 ? 'an ' : 'a ') + C.STAGES[after].name);
       s.at = Date.now();
-    } else if (got.length && !quiet) {
-      const xp = got.reduce((a, g) => a + g.xp, 0);
-      msg('+' + xp + ' xp from ' + [...new Set(got.map((g) => g.name))].slice(0, 3).join(', '));
+    } else if ((fromAcct || (!cloud.xpOn && got.length)) && !quiet) {
+      const xp = fromAcct || got.reduce((a, g) => a + g.xp, 0);
+      msg('+' + xp + ' xp' + (got.length ? ' from ' + [...new Set(got.map((g) => g.name))].slice(0, 3).join(', ') : ' from your hammi XP'));
     }
     C.save(s);
-    if (got.length || after !== before) cloud.push();
+    if (got.length || fromAcct || after !== before) cloud.push();
   }
 
   /* ---------- drawing ---------- */
@@ -143,10 +144,10 @@
 
     // what it noticed today, from this device and from the pet's own memory
     const today = C.dayKey(Date.now()), log = C.store.get(C.LOG, { days: {} }), d = (log.days || {})[today] || {};
-    const rows = Object.entries(d).filter(([a]) => a !== 'pets').sort((p, q) => (q[1].m || 0) - (p[1].m || 0));
+    const rows = Object.entries(d).filter(([a]) => !['pets', 'hub', 'wall', 'race'].includes(a)).sort((p, q) => (q[1].m || 0) - (p[1].m || 0));
     $('#seen').innerHTML = rows.length ? rows.map(([a, v]) => {
-      const info = C.appInfo(a), xpd = (a === 'hub' ? 3 : 10) + (a === 'hub' ? 0 : Math.min(30, v.m || 0));
-      return `<li><span class="g g-${info[0]}"></span><span class="n">${esc(info[1])}</span><span class="mono dim">${a === 'hub' ? 'visit' : (v.m || 0) + ' min'}</span><span class="mono xp">+${xpd}</span></li>`;
+      const info = C.appInfo(a), m = v.m || 0, xpd = m > 0 ? 10 + Math.min(30, m) : 0;
+      return `<li><span class="g g-${info[0]}"></span><span class="n">${esc(info[1])}</span><span class="mono dim">${m ? m + ' min used' : 'opened'}</span><span class="mono xp">${xpd ? '+' + xpd : '0'}</span></li>`;
     }).join('') : '<li class="none">Nothing yet today on this device.</li>';
 
     // traits
@@ -166,6 +167,7 @@
       ['name', esc(s.name)], ['egg taken', when(s.born)], ['hatched', s.hatched ? when(s.hatched) : 'not yet'],
       ['fed', s.count.fed + '×'], ['played', s.count.played + '× · ' + s.count.wins + ' right'], ['cleaned', s.count.cleaned + '×'],
       ['kept on', cloud.user ? '@' + esc(cloud.user) : 'this browser'],
+      ['hammi xp', cloud.xpOn && cloud.xpTotal != null ? cloud.xpTotal + ' · level ' + cloud.xpLevel : cloud.user ? 'starting soon' : 'sign in to earn it'],
     ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
     $('#k-rename').disabled = !has; $('#k-release').disabled = !has;
 
@@ -186,6 +188,7 @@
   $('#adopt-go').addEventListener('click', () => {
     const name = $('#adopt-name').value.trim() || 'pet';
     s = C.create(name); s.owner = cloud.user || null;
+    if (cloud.xpOn) s.acct = cloud.xpTotal;
     refresh(true);
     stamp(); panel(); msg('you took the egg. it hatches once you use the site a little', true);
   });
@@ -267,7 +270,16 @@
   let SAVES = 'https://saves.hammi.ca';
   try { const q = new URLSearchParams(location.search).get('saves'); if (q && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) SAVES = q.replace(/\/+$/, ''); } catch (e) { /* fine */ }
   const cloud = {
-    user: null, ok: false, timer: 0, sent: 0,
+    user: null, ok: false, timer: 0, sent: 0, xpOn: !!C.store.get('hammi-xp', null), xpTotal: null, xpLevel: 1,
+    async xp() {
+      try {
+        const r = await fetch(SAVES + '/api/xp', { credentials: 'include', cache: 'no-store' });
+        if (!r.ok) { if (r.status === 401) this.xpOff(); return false; }
+        const d = await r.json();
+        if (typeof d.total !== 'number') return false;
+        this.xpOn = true; this.xpTotal = d.total; this.xpLevel = d.level; return true;
+      } catch (e) { return false; }
+    },
     show(st) {
       const el = $('#d-sync');
       el.textContent = !this.user ? 'saved here' : !this.ok ? 'saved here · account soon' : st === 'saving' ? 'saving…' : st === 'off' ? 'offline · saved here' : 'saved · @' + this.user;
@@ -288,16 +300,17 @@
     async start() {
       if (!window.HammiAccount) return;
       let a = null;
-      try { a = (await HammiAccount.me()).account; } catch (e) { return; }
-      if (!a) { this.show(); return; }
+      try { a = (await HammiAccount.me()).account; } catch (e) { this.xpOff(); return; }
+      if (!a) { this.xpOff(); this.show(); return; }
       this.user = a.username;
       const nm = $('#acct-name');
       nm.textContent = a.display.length > 12 ? a.display.slice(0, 11) + '…' : a.display;
       $('#acct').classList.add('on'); $('#acct').title = 'Signed in as @' + a.username + '. Your pet lives on your account.';
       $('#acct-led').classList.add('on');
+      if (!(await this.xp())) this.xpOff();
       try {
         const { r, d } = await this.req('GET');
-        if (!r.ok) { this.ok = false; this.show(); return; }
+        if (!r.ok) { this.ok = false; this.show(); if (s) { refresh(); panel(); } return; }
         this.ok = true;
         const item = d.item;
         if (item && item.data && item.data.v) {
@@ -308,8 +321,8 @@
           if (item && s.owner === this.user && item.at >= (s.at || 0)) { s = null; try { localStorage.removeItem(C.KEY); } catch (e) { /* fine */ } panel(); } // let go on another device
           else { s.owner = this.user; s.at = Date.now(); C.save(s); this.push(); }
         }
-        this.show('ok'); panel();
-      } catch (e) { this.show('off'); }
+        this.show('ok'); if (s) refresh(); panel();
+      } catch (e) { this.show('off'); if (s) { refresh(); panel(); } }
     },
     push(now) {
       if (!this.user || !this.ok || !s || s.at === this.sent) return;
@@ -327,6 +340,8 @@
       };
       if (now) go(); else this.timer = setTimeout(go, 1500);
     },
+    // not signed in (or no hammi XP yet): the pet grows from this browser's own log again
+    xpOff() { if (!this.xpOn) return; this.xpOn = false; try { localStorage.removeItem('hammi-xp'); } catch (e) { /* fine */ } if (s) { refresh(); panel(); } },
     release() { if (this.user && this.ok) this.req('PUT', { at: Date.now(), data: null }).then(() => this.show('ok')).catch(() => this.show('off')); },
   };
 
@@ -338,6 +353,8 @@
   setInterval(() => { if (s) { refresh(); panel(); } }, 20e3);
   setInterval(() => { if (s && !document.hidden) { s.at = Date.now(); C.save(s); cloud.push(); } }, 5 * 60e3);
   addEventListener('storage', (e) => { if (e.key === C.LOG && s) { refresh(); panel(); } });
+  addEventListener('hammi-xp', (e) => { cloud.xpOn = true; cloud.xpTotal = e.detail.total; cloud.xpLevel = e.detail.level; if (s) refresh(); panel(); });
+  setInterval(async () => { if (cloud.user && !document.hidden && await cloud.xp() && s) { refresh(); panel(); } }, 120e3);
   addEventListener('pagehide', () => { if (s) { C.save(s); cloud.push(true); } });
   addEventListener('resize', draw);
   cloud.start();

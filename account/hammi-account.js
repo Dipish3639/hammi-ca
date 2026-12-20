@@ -10,6 +10,15 @@
     const q = new URLSearchParams(location.search).get('accounts');
     if (q && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) API = q.replace(/\/+$/, '');
   } catch (e) { /* fine */ }
+  // hammi XP lives on the saves server (earned by really using hammi.ca apps, see /pets/ping.js)
+  let SAVES = 'https://saves.hammi.ca';
+  try {
+    const q = new URLSearchParams(location.search).get('saves');
+    if (q && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) SAVES = q.replace(/\/+$/, '');
+  } catch (e) { /* fine */ }
+  const getXp = (route, creds) => fetch(SAVES + route, { credentials: creds ? 'include' : 'omit', cache: 'no-store' }).then(r => r.ok ? r.json() : Promise.reject(Object.assign(new Error('xp'), { status: r.status })));
+  // level n starts at 25*(n-1)^2 total
+  const xpLevel = (t) => { const l = Math.floor(Math.sqrt(Math.max(0, t) / 25)) + 1; return { level: l, from: 25 * (l - 1) * (l - 1), to: 25 * l * l }; };
 
   async function call(method, route, body) {
     let r;
@@ -138,5 +147,9 @@
     nookaraPopup, avatar,
     profile: (fields) => call('POST', '/api/profile', fields).then(done),
     publicProfile: (username) => call('GET', '/api/u/' + encodeURIComponent(username)).then(d => d.profile),
+    // hammi XP: xp() is yours ({total, level, next, today}); publicXp(name) is anyone's ({total, level})
+    xp: () => getXp('/api/xp', true),
+    publicXp: (username) => getXp('/api/xp/u/' + encodeURIComponent(username), false),
+    xpLevel,
   };
 })();

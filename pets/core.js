@@ -69,8 +69,11 @@
     return s;
   }
 
-  // what you did on the site since this device last told the pet
-  function absorb(s, now = Date.now()) {
+  // what you did on the site since this device last told the pet. Only minutes of real use count (see ping.js):
+  // +10 for the first minute in an app each day, then +1 a minute, up to 30 minutes an app a day.
+  // award=false (signed in): xp comes from the account's hammi XP instead; this only keeps looks and mood.
+  const NO_XP = new Set(['hub', 'wall', 'race', 'pets']);
+  function absorb(s, now = Date.now(), award = true) {
     const log = store.get(LOG, { days: {} }), dev = device(), seen = (s.seen[dev] = s.seen[dev] || {});
     const gained = [];
     let total = 0;
@@ -78,25 +81,38 @@
       if (now - new Date(day + 'T12:00').getTime() > 10 * DAY) continue;
       const sd = (seen[day] = seen[day] || {});
       for (const [app, a] of Object.entries(apps)) {
-        if (app === 'pets') continue;
         const was = sd[app] || { v: 0, m: 0 }, info = appInfo(app);
-        let xp = 0, mood = 0;
-        if (a.v > 0 && was.v === 0) { xp += app === 'hub' ? 3 : 10; mood += app === 'hub' ? 1 : 4; }
-        const mins = Math.min(30, a.m || 0) - Math.min(30, was.m || 0);
-        if (mins > 0 && app !== 'hub') { xp += mins; mood += mins * 0.4; }
         sd[app] = { v: a.v || 0, m: a.m || 0 };
+        if (NO_XP.has(app)) continue;
+        let xp = 0, mood = 0;
+        if ((a.m || 0) > 0 && !(was.m > 0)) { xp += 10; mood += 4; }
+        const mins = Math.min(30, a.m || 0) - Math.min(30, was.m || 0);
+        if (mins > 0) { xp += mins; mood += mins * 0.4; }
         if (!xp) continue;
         if (s.mood < 30) xp = Math.ceil(xp / 2); // a sad pet grows slower
-        total += xp; s.mood = clamp(s.mood + mood);
+        s.mood = clamp(s.mood + mood);
         s.groups[info[0]] = (s.groups[info[0]] || 0) + xp;
+        if (award) total += xp;
         gained.push({ app, name: info[1], xp, day });
       }
     }
-    // forget old days
     for (const d of Object.keys(seen)) if (now - new Date(d + 'T12:00').getTime() > 12 * DAY) delete seen[d];
     if (log.last && log.last > (s.lastActive || 0)) s.lastActive = Math.min(log.last, now);
-    if (total) { s.xp += total; s.at = now; }
+    if (total) s.xp += total;
+    if (gained.length) s.at = now;
     return gained;
+  }
+
+  // signed in: the pet grows from the account's hammi XP earned since it was adopted (s.acct = last total seen)
+  function absorbAccount(s, total) {
+    if (typeof total !== 'number') return 0;
+    if (s.acct == null || total < s.acct) { s.acct = total; s.at = Date.now(); return 0; }
+    let d = total - s.acct;
+    s.acct = total;
+    if (!d) return 0;
+    if (s.mood < 30) d = Math.ceil(d / 2);
+    s.xp += d; s.at = Date.now();
+    return d;
   }
 
   // the hatch: an egg cracks once someone has used the site a little
@@ -252,5 +268,5 @@
   function load() { return store.get(KEY, null); }
   function save(s) { store.set(KEY, s); }
 
-  window.HammiPetCore = { W, HT, FLOOR, APPS, appInfo, STAGES, stageOf, create, tick, absorb, status, traits, screen, drawPet, load, save, store, dayKey, device, KEY, LOG, DAY, H };
+  window.HammiPetCore = { W, HT, FLOOR, APPS, appInfo, STAGES, stageOf, create, tick, absorb, absorbAccount, status, traits, screen, drawPet, load, save, store, dayKey, device, KEY, LOG, DAY, H };
 })();

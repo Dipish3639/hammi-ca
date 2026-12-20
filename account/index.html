@@ -198,6 +198,10 @@
   .card .bio { margin: 12px 0 0; font: 300 14px/1.5 var(--sans); color: var(--g-ink); white-space: pre-wrap; overflow-wrap: anywhere; }
   .card .specs a { color: var(--orange); text-decoration: none; }
   .card .specs a:hover { text-decoration: underline; }
+  .card .xp { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--g-line); }
+  .card .xp .row.lo { margin-top: 8px; color: var(--g-dim); }
+  .card .xp .bar { position: relative; height: 3px; margin-top: 10px; background: #1d1d1e; }
+  .card .xp .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--orange); }
   .picker { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
   .own-tag { align-self: center; margin: 12px 2px 0 6px; padding-left: 12px; border-left: 1px solid var(--rule); font: 400 9.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--orange-ink); }
   .card.own { box-shadow: var(--disp-shadow), inset 0 3px 0 var(--orange); }
@@ -406,7 +410,7 @@
   </footer>
 </div>
 
-<script src="/account/hammi-account.js?v=3"></script>
+<script src="/account/hammi-account.js?v=4"></script>
 <script>
 (() => {
   const $ = id => document.getElementById(id);
@@ -519,6 +523,22 @@
     if (p.nookara) add('nookara', p.nookara).className = 'on';
     (extra || []).forEach(([k, v, on]) => { add(k, v).className = on ? 'on' : ''; });
     box.appendChild(dl);
+    xpStrip(box, p.username);
+  }
+  /* hammi XP: earned by really using hammi.ca apps (one active minute at a time), shown on every card */
+  const xpCache = {};
+  function xpStrip(box, username) {
+    const w = el('div', 'xp'); box.appendChild(w);
+    const fill = d => {
+      const L = HA.xpLevel(d.total), pct = Math.round(100 * (d.total - L.from) / Math.max(1, L.to - L.from));
+      const top = el('div', 'row'); top.append(el('span', null, 'hammi xp'), el('b', null, 'level ' + L.level));
+      const bar = el('div', 'bar'); const i = el('i'); i.style.width = pct + '%'; bar.appendChild(i);
+      const low = el('div', 'row lo'); low.append(el('span', null, d.total.toLocaleString() + ' xp'), el('span', null, (L.to - d.total).toLocaleString() + ' to level ' + (L.level + 1)));
+      w.replaceChildren(top, bar, low);
+    };
+    if (xpCache[username]) return fill(xpCache[username]);
+    if (!HA.publicXp) return w.remove();
+    HA.publicXp(username).then(d => { xpCache[username] = d; if (w.isConnected) fill(d); }).catch(() => w.remove());
   }
   const asPublic = (a, pr) => ({ no: a.id, username: a.username, display: a.display, owner: a.owner, created: a.created, ...pr, nookara: null });
   let draft = null;
