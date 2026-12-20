@@ -964,5 +964,5 @@ let startWorld='concrete';try{if(WORLDS[localStorage.ocWorld])startWorld=localSt
 $('mute').onclick=e=>{e.stopPropagation();actx();setMute(!SND.muted);};setMute(SND.muted);
 document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('.btn'))sfx('click');},true);
 initSkinView();setPreview();selectWorld(startWorld);showMain();requestAnimationFrame(loop);
-</script><script src="/pets/ping.js" data-app="orbit-climb" defer></script>
+</script><script src="/pets/ping.js?v=3" data-app="orbit-climb" defer></script>
 </body></html>

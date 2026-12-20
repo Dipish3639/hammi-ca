@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>Traffic · hammi.ca</title>
+<link rel="icon" href="/img/logo/hammi-icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script>
+  try {
+    const t = localStorage.getItem('hammi-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    if (localStorage.getItem('hammi-accent') === 'blue') document.documentElement.classList.add('accent-blue');
+  } catch (e) {}
+</script>
+<link rel="stylesheet" href="/crossword/cw.css?v=4">
+<style>
+  .app { display: block; max-width: 1120px; padding-bottom: 40px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 6px 0 18px; }
+  .bar .sp { flex: 1; }
+  .seg { display: flex; gap: 8px; }
+  .seg .k { min-width: 56px; }
+  .bar .k { height: 38px; padding: 0 14px; }
+  .sgrid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
+  .cell { grid-column: span 4; min-width: 0; }
+  .wide { grid-column: span 8; }
+  .full { grid-column: 1 / -1; }
+  .display { padding: 0 0 16px; }
+  .in { padding: 14px 18px 0; }
+  .big { font: 300 56px/1 var(--sans); color: var(--g-ink); letter-spacing: -1px; font-variant-numeric: tabular-nums; }
+  .sub { font: 400 11px/1.6 var(--mono); color: var(--g-mute); margin-top: 8px; }
+  .sub b { color: var(--orange); font-weight: 500; }
+  #chart { display: flex; align-items: flex-end; gap: 3px; height: 180px; padding: 18px 18px 0; }
+  #chart button { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; border: 0; background: none; padding: 0; cursor: pointer; }
+  #chart i { display: block; background: var(--g-dim); border-radius: 1px 1px 0 0; min-height: 2px; }
+  #chart i.s { background: var(--g-mute); }
+  #chart button:hover i { background: var(--g-ink); }
+  #chart button.on i { background: var(--orange); }
+  #chart button.on i.s { background: #ffb08f; }
+  .axis { display: flex; justify-content: space-between; padding: 6px 18px 0; font: 400 10px/1 var(--mono); color: var(--g-dim); }
+  #hours { display: flex; align-items: flex-end; gap: 2px; height: 70px; padding: 14px 18px 0; }
+  #hours i { flex: 1; background: var(--g-dim); min-height: 1px; }
+  .rows { list-style: none; margin: 0; padding: 6px 18px 0; }
+  .rows li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--g-line); font: 400 13px/1.35 var(--sans); color: var(--g-ink); }
+  .rows li:last-child { border-bottom: 0; }
+  .rows .n { font: 400 12px/1.35 var(--mono); color: var(--g-mute); font-variant-numeric: tabular-nums; text-align: right; }
+  .rows .m { display: block; font: 400 11px/1.5 var(--mono); color: var(--g-mute); overflow-wrap: anywhere; }
+  .rows a { color: var(--g-ink); text-decoration: none; }
+  .rows a:hover { color: var(--orange); }
+  .rows .you { color: var(--orange); font: 400 10px/1 var(--mono); margin-left: 6px; }
+  .rows .meter { grid-column: 1 / -1; height: 3px; background: var(--g-line); margin-top: -2px; }
+  .rows .meter i { display: block; height: 100%; background: var(--g-mute); }
+  .empty { padding: 14px 18px 0; font: 400 12px/1.6 var(--mono); color: var(--g-dim); }
+  .fine { margin: 18px 0 0; font-size: 12px; line-height: 1.6; color: var(--print-dim); max-width: 760px; }
+  #gate { margin: 40px 0; }
+  #gate a { color: var(--orange-ink); }
+  @media (max-width: 860px) { .cell { grid-column: span 6; } .wide { grid-column: 1 / -1; } }
+  @media (max-width: 560px) { #range-sum { display: none; } .cell { grid-column: 1 / -1; } .big { font-size: 44px; } #chart { gap: 1px; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <a class="brand" href="/" title="Back to hammi.ca"><span>hammi<i>.</i>ca</span></a>
+    <div class="model"><h1>traffic</h1></div>
+  </header>
+
+  <p id="gate" class="lb">checking…</p>
+
+  <div id="main" hidden>
+    <div class="bar">
+      <div class="seg" role="group" aria-label="Range">
+        <div class="kk"><span class="led"></span><button class="k grey" data-days="7">7 d</button></div>
+        <div class="kk"><span class="led on"></span><button class="k grey" data-days="30">30 d</button></div>
+        <div class="kk"><span class="led"></span><button class="k grey" data-days="90">90 d</button></div>
+      </div>
+      <div class="kk"><span class="led" id="me-led"></span><button class="k grey" id="me" aria-pressed="false">count me</button></div>
+      <span class="sp"></span>
+      <div class="kk"><span class="led" id="live-led"></span><button class="k black" id="reload">reload</button></div>
+    </div>
+
+    <div class="sgrid">
+      <section class="display cell"><div class="dbar"><span class="lit">●</span><span id="d-name">today</span><span class="r">people</span></div>
+        <div class="in"><div class="big" id="n-vis">0</div><div class="sub" id="n-vis-sub"></div></div></section>
+      <section class="display cell"><div class="dbar"><span class="lit">●</span><span>page views</span><span class="r" id="d-name2"></span></div>
+        <div class="in"><div class="big" id="n-views">0</div><div class="sub" id="n-views-sub"></div></div></section>
+      <section class="display cell"><div class="dbar"><span class="lit">●</span><span>signed in</span><span class="r">hammi.ca accounts</span></div>
+        <div class="in"><div class="big" id="n-sign">0</div><div class="sub" id="n-sign-sub"></div></div></section>
+
+      <section class="display full"><div class="dbar"><span class="lit">●</span><span>people a day</span><span class="r" id="range-sum"></span></div>
+        <div id="chart" role="list"></div><div class="axis"><span id="ax-a"></span><span id="ax-b"></span></div></section>
+
+      <section class="display wide"><div class="dbar"><span class="lit">●</span><span>who came</span><span class="r" id="who-day"></span></div>
+        <ul class="rows" id="who"></ul></section>
+      <section class="display cell"><div class="dbar"><span class="lit">●</span><span>pages</span><span class="r">views</span></div>
+        <ul class="rows" id="apps"></ul></section>
+
+      <section class="display cell"><div class="dbar"><span class="lit">●</span><span>came from</span><span class="r">people</span></div>
+        <ul class="rows" id="refs"></ul></section>
+      <section class="display cell"><div class="dbar"><span class="lit">●</span><span>countries</span><span class="r">people</span></div>
+        <ul class="rows" id="cc"></ul></section>
+      <section class="display cell"><div class="dbar"><span class="lit">●</span><span>devices</span><span class="r">people</span></div>
+        <ul class="rows" id="dev"></ul>
+        <div class="dbar" style="margin-top:14px"><span>by hour</span><span class="r">views</span></div><div id="hours"></div><div class="axis"><span>0</span><span>12</span><span>23</span></div></section>
+
+      <section class="display full"><div class="dbar"><span class="lit">●</span><span>signed-in people</span><span class="r" id="ppl-range"></span></div>
+        <ul class="rows" id="ppl"></ul></section>
+    </div>
+
+    <p class="fine">Counts every hammi.ca page that has the pet ping (all apps and the front page; not wall.hammi.ca or other hostnames). A person is one browser on one device for one day, so the same person on a phone and a computer counts twice unless signed in. No addresses are stored: guests are a hash that changes every day. Bots and link previews are left out. Click a day in the chart to see it. Your own signed-in visits are left out unless "count me" is on.</p>
+  </div>
+</div>
+<script src="/account/hammi-account.js?v=4"></script>
+<script>
+(() => {
+  const $ = (s) => document.querySelector(s);
+  let SAVES = 'https://saves.hammi.ca';
+  const q = new URLSearchParams(location.search).get('saves');
+  if (q && /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) SAVES = q.replace(/\/+$/, '');
+  let range = 30, me = false, pick = null, data = null;
+  try { range = Number(localStorage.getItem('hammi-stats-range')) || 30; me = localStorage.getItem('hammi-stats-me') === '1'; } catch (e) { /* fine */ }
+
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const num = (n) => new Intl.NumberFormat().format(n);
+  const dayLabel = (d, long) => new Date(d + 'T12:00:00').toLocaleDateString(undefined, long ? { weekday: 'long', month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric' });
+  const time = (t) => new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  const ago = (t) => { const s = (Date.now() - t) / 1000; if (s < 90) return 'just now'; if (s < 3600) return Math.round(s / 60) + ' min ago'; if (s < 86400) return Math.round(s / 3600) + ' h ago'; return Math.round(s / 86400) + ' d ago'; };
+  const flag = (cc) => { try { return new Intl.DisplayNames(undefined, { type: 'region' }).of(cc) || cc; } catch (e) { return cc; } };
+
+  function gate(msg, link) {
+    $('#main').hidden = true; const g = $('#gate'); g.hidden = false; g.textContent = msg;
+    if (link) { g.append(' '); const a = el('a', '', link[0]); a.href = link[1]; g.append(a); }
+  }
+
+  function bars(ul, obj, label, total) {
+    ul.textContent = '';
+    const list = Object.entries(obj || {}).sort((a, b) => b[1] - a[1]).slice(0, 12);
+    if (!list.length) { ul.append(el('li', 'empty', 'nothing yet')); return; }
+    const max = total || list[0][1];
+    for (const [k, n] of list) {
+      const li = el('li'); li.append(el('span', '', label ? label(k) : k), el('span', 'n', num(n)));
+      const m = el('span', 'meter'), i = el('i'); i.style.width = Math.max(2, (n / max) * 100) + '%'; m.append(i); li.append(m);
+      ul.append(li);
+    }
+  }
+
+  function draw() {
+    const d = data.day, days = data.days, isToday = d.day === data.today;
+    $('#d-name').textContent = isToday ? 'today' : dayLabel(d.day, true);
+    $('#d-name2').textContent = isToday ? '' : dayLabel(d.day);
+    $('#n-vis').textContent = num(d.visitors);
+    $('#n-views').textContent = num(d.views);
+    $('#n-sign').textContent = num(d.signedIn);
+    const i = days.findIndex((x) => x.day === d.day), prev = i > 0 ? days[i - 1] : null;
+    const diff = prev ? d.visitors - prev.visitors : 0;
+    $('#n-vis-sub').textContent = prev ? (diff === 0 ? 'same as the day before' : (diff > 0 ? '+' : '') + diff + ' on the day before (' + prev.visitors + ')') : '';
+    $('#n-views-sub').textContent = d.visitors ? (d.views / d.visitors).toFixed(1) + ' pages a person' : '';
+    $('#n-sign-sub').textContent = d.visitors ? Math.round((d.signedIn / d.visitors) * 100) + '% of people' : '';
+
+    const ch = $('#chart'); ch.textContent = '';
+    const max = Math.max(1, ...days.map((x) => x.visitors));
+    let sum = 0, peak = days[0];
+    for (const x of days) {
+      sum += x.visitors; if (x.visitors > peak.visitors) peak = x;
+      const b = el('button'); b.type = 'button'; b.setAttribute('role', 'listitem');
+      b.title = dayLabel(x.day, true) + ': ' + x.visitors + ' people, ' + x.views + ' views, ' + x.signedIn + ' signed in';
+      b.setAttribute('aria-label', b.title);
+      if (x.day === d.day) b.classList.add('on');
+      const g = el('i'), s = el('i', 's');
+      g.style.height = ((x.visitors - x.signedIn) / max) * 100 + '%';
+      s.style.height = (x.signedIn / max) * 100 + '%';
+      if (!x.visitors) g.style.height = '2px';
+      b.append(g, s);
+      b.addEventListener('click', () => { pick = x.day === data.today ? null : x.day; load(); });
+      ch.append(b);
+    }
+    $('#ax-a').textContent = dayLabel(days[0].day); $('#ax-b').textContent = 'today';
+    $('#range-sum').textContent = num(sum) + ' people-days · busiest ' + dayLabel(peak.day) + ' (' + peak.visitors + ')';
+
+    $('#who-day').textContent = isToday ? 'today' : dayLabel(d.day);
+    const who = $('#who'); who.textContent = '';
+    const guests = d.visitors - d.signedIn;
+    for (const p of d.people) {
+      const li = el('li'), l = el('span'), a = el('a', '', p.name || '@' + p.user);
+      a.href = '/account/?u=' + encodeURIComponent(p.user); l.append(a);
+      if (p.name) l.append(el('span', 'm', '@' + p.user));
+      if (p.owner) l.append(el('span', 'you', 'you'));
+      const apps = Object.entries(p.apps || {}).sort((x, y) => y[1] - x[1]).map(([k]) => k).join(', ');
+      l.append(el('span', 'm', (time(p.first) === time(p.last) ? time(p.first) : time(p.first) + '–' + time(p.last)) + ' · ' + p.device + (p.country ? ' · ' + p.country : '') + ' · ' + apps));
+      li.append(l, el('span', 'n', p.views + ' views'));
+      who.append(li);
+    }
+    if (guests > 0) { const li = el('li'); const l = el('span', '', guests + (guests === 1 ? ' guest' : ' guests')); l.append(el('span', 'm', 'not signed in, so no name')); li.append(l, el('span', 'n', '')); who.append(li); }
+    if (!d.visitors) who.append(el('li', 'empty', 'nobody yet'));
+
+    bars($('#apps'), d.apps, (k) => (k === 'hub' ? 'front page' : '/' + k + '/'));
+    bars($('#refs'), d.refs);
+    bars($('#cc'), d.countries, (k) => (k === '??' || k === 'XX' ? 'unknown' : flag(k)));
+    bars($('#dev'), d.devices);
+    const h = $('#hours'); h.textContent = '';
+    const hm = Math.max(1, ...d.hours);
+    for (let k = 0; k < 24; k++) { const b = el('i'); b.style.height = (d.hours[k] / hm) * 100 + '%'; b.title = k + ':00 · ' + d.hours[k] + ' views'; h.append(b); }
+
+    $('#ppl-range').textContent = 'last ' + range + ' days';
+    const ppl = $('#ppl'); ppl.textContent = '';
+    for (const p of data.people) {
+      const li = el('li'), l = el('span'), a = el('a', '', p.name || '@' + p.user);
+      a.href = '/account/?u=' + encodeURIComponent(p.user); l.append(a);
+      l.append(el('span', 'm', '@' + p.user + ' · last seen ' + ago(p.last) + ' · ' + p.days + (p.days === 1 ? ' day' : ' days')));
+      li.append(l, el('span', 'n', p.views + ' views'));
+      ppl.append(li);
+    }
+    if (!data.people.length) ppl.append(el('li', 'empty', 'nobody signed in yet'));
+  }
+
+  async function load() {
+    $('#live-led').className = 'led blink';
+    try {
+      const u = SAVES + '/api/stats?days=' + range + '&me=' + (me ? 1 : 0) + (pick ? '&day=' + pick : '');
+      const r = await fetch(u, { credentials: 'include', cache: 'no-store' });
+      if (r.status === 401) return gate('Signed out.', ['Sign in', '/account/?back=/stats/']);
+      if (r.status === 403) return gate('Owner only.');
+      if (!r.ok) throw new Error('http ' + r.status);
+      data = await r.json();
+      $('#gate').hidden = true; $('#main').hidden = false;
+      draw();
+      $('#live-led').className = 'led on';
+    } catch (e) {
+      $('#live-led').className = 'led';
+      if (!data) gate('The stats server is not answering right now.');
+    }
+  }
+
+  function setKeys() {
+    document.querySelectorAll('[data-days]').forEach((b) => b.previousElementSibling.classList.toggle('on', Number(b.dataset.days) === range));
+    $('#me-led').classList.toggle('on', me); $('#me').setAttribute('aria-pressed', String(me));
+  }
+  document.querySelectorAll('[data-days]').forEach((b) => b.addEventListener('click', () => { range = Number(b.dataset.days); try { localStorage.setItem('hammi-stats-range', range); } catch (e) {} setKeys(); load(); }));
+  $('#me').addEventListener('click', () => { me = !me; try { localStorage.setItem('hammi-stats-me', me ? '1' : '0'); } catch (e) {} setKeys(); load(); });
+  $('#reload').addEventListener('click', load);
+  setKeys(); load();
+  setInterval(() => { if (document.visibilityState === 'visible' && !pick) load(); }, 60e3);
+})();
+</script>
+</body>
+</html>

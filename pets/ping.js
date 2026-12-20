@@ -1,5 +1,5 @@
 /* hammi XP + HP-1 pets: notices when you are actually using a hammi.ca app. Add to any hammi.ca page:
- *   <script src="/pets/ping.js" data-app="crossword" defer></script>
+ *   <script src="/pets/ping.js?v=3" data-app="crossword" defer></script>
  * A minute only counts when this tab is the one in front (visible and focused) AND you used it during that
  * minute: input in at least two of its four 15 second parts, and a click, key, scroll or tap in the last
  * three minutes. Leaving a tab open earns nothing, and two open tabs earn no more than one.
@@ -26,6 +26,10 @@
     try { localStorage.setItem(KEY, JSON.stringify(log)); } catch (e) { /* full or blocked */ }
   }
   if (app !== 'pets') bump(app, true, 0);
+  // site traffic stats (owner page hammi.ca/stats/): one page view; no address is stored, signed-in people by name
+  if (/(^|\.)hammi\.ca$/.test(location.hostname)) {
+    try { fetch(SAVES + '/api/stats/hit', { method: 'POST', credentials: 'include', keepalive: true, cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ app, ref: document.referrer || '' }) }).catch(() => {}); } catch (e) { /* fine */ }
+  }
   if (app === 'hub') { window.HammiPetPing = () => bump('hub', false, 0); return; }
 
   // what you did, in 15 second parts
