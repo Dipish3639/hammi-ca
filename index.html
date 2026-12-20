@@ -333,6 +333,13 @@
   a.cell:active .lab .k { transform: translateY(2px); box-shadow: var(--kpress); }
   .s7 { grid-column: span 7; grid-row: span 5; } .s5 { grid-column: span 5; grid-row: span 5; }
   .s4 { grid-column: span 4; grid-row: span 4; } .s6 { grid-column: span 6; grid-row: span 4; }
+  .s3 { grid-column: span 3; grid-row: span 4; } .s3 .lab .k { display: none; } .s3 .lab h3 { font-size: 22px; }
+  .s3 .scr .bg { font-size: 72px; } .s3 .scr .nt { font-size: 17px; }
+  /* sections: talk & live / make / play, each its own sheet */
+  .jump { display: flex; flex-wrap: wrap; gap: 8px 26px; margin: 0 0 30px; font: 400 10.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+  .jump a { color: var(--print-dim); text-decoration: none; } .jump a:hover { color: var(--orange-ink); }
+  .jump b { font-weight: 400; color: var(--orange-ink); margin-left: 4px; }
+  .grp { margin: 64px 0 22px; font-size: 13px; scroll-margin-top: 20px; } .jump + .grp { margin-top: 0; }
   .nowc { gap: 0; }
   .nowc .clkd { padding: 14px 16px; }
   .nowc .clk { font: 500 52px/1 var(--mono); letter-spacing: -.06em; color: var(--g-ink); }
@@ -369,7 +376,8 @@
   .now .links a { padding: 3px 0; font-size: 13.5px; }
   @media (max-width: 1040px) {
     .s7, .s5, .s6 { grid-column: span 6; } .s4 { grid-column: span 6; }
-    #house-edge { grid-column: span 12; }
+    .s3 { grid-column: span 6; }
+    .sheetg > .cell:last-child:nth-child(odd) { grid-column: span 12; }
     .lower { grid-template-columns: minmax(0, 1fr); }
   }
   @media (max-width: 700px) {
@@ -419,8 +427,10 @@
 
   <main class="apps" id="apps">
     <div class="acct-row"><span class="led" id="acct-led2"></span><a class="k grey" href="/account/" id="acct2">Account<small>↗</small></a></div>
+    <nav class="jump" aria-label="Sections"><a href="#talk">talk &amp; live <b>05</b></a><a href="#make">make <b>07</b></a><a href="#play">play <b>08</b></a><a href="#news">log</a><a href="#about">about</a></nav>
+    <h2 class="legend grp" id="talk"><span>talk &amp; live</span><span class="ln"></span><span class="dim">05 · chat, live things and the site</span></h2>
     <div class="sheetg">
-        <a class="cell s7" href="/chat/" id="talk">
+        <a class="cell s7" href="/chat/">
           <span class="dim"><b>01</b><span>talk &amp; live</span><span class="ln"></span><span>browser · chat</span></span>
           <span class="display scr"><img src="img/hammi-chat.png" width="900" height="600" alt="">
             <span class="lab"><span><h3>Hammi Chat</h3><span class="kd"><span class="led on"></span>A chat app for Ember servers, made here</span></span><span class="k orange">Open</span></span></span>
@@ -430,101 +440,107 @@
           <span class="display scr"><canvas id="wall" width="128" height="64"></canvas><span class="ov"><span class="lit">● live</span><span class="r">128 × 64</span></span>
             <span class="lab"><span><h3>Pixel Wall</h3><span class="kd"><span class="led on"></span>One shared canvas anyone can paint on</span></span><span class="k orange">Paint</span></span></span>
         </a>
-        <a class="cell s4" href="https://race.hammi.ca/">
+        <a class="cell s3" href="https://race.hammi.ca/">
           <span class="dim"><b>03</b><span>talk &amp; live</span><span class="ln"></span><span>live · race</span></span>
           <span class="display scr"><span class="tx"><span class="bg">24<small>h</small></span><span class="sm">AI drivers · real time</span></span>
             <span class="lab"><span><h3>Hammi 24</h3><span class="kd"><span class="led on"></span>A 24-hour endurance race in real time</span></span><span class="k orange">Watch</span></span></span>
         </a>
-        <a class="cell s4" href="/guestbook/">
-          <span class="dim"><b>04</b><span>talk &amp; live</span><span class="ln"></span><span>site</span></span>
+        <a class="cell s3" href="/wiki/">
+          <span class="dim"><b>04</b><span>talk &amp; live</span><span class="ln"></span><span>site · wiki</span><b>● new</b></span>
+          <span class="display scr"><svg class="mk" aria-hidden="true"><use href="#wk1"/></svg>
+            <span class="lab"><span><h3>WK-1 Hammi Wiki</h3><span class="kd"><span class="led on"></span>The manual for everything here. Friends can edit it</span></span><span class="k orange">Read</span></span></span>
+        </a>
+        <a class="cell s3" href="/guestbook/">
+          <span class="dim"><b>05</b><span>talk &amp; live</span><span class="ln"></span><span>site</span></span>
           <span class="display scr"><span class="tx"><span class="sm" id="gb-no">gb-1 · sign it</span><span class="nt" id="gb-msg">Leave your name and a short note.</span><span class="sm" id="gb-who"></span></span>
             <span class="lab"><span><h3>Guest book</h3><span class="kd"><span class="led "></span>Sign it and get a number</span></span><span class="k orange">Sign it</span></span></span>
         </a>
-        <div class="cell s4 nowc">
+        <div class="cell s3 nowc">
           <span class="dim"><b>—</b><span>now</span><span class="ln"></span><span>hammi.ca</span></span>
           <div class="display clkd"><div class="clk" id="clock" aria-hidden="true">00:00</div></div>
           <ul class="loglist" id="latest"></ul>
           <a class="logmore" href="#news">whole log ↓</a>
         </div>
-        <a class="cell s6" href="/plotter/" id="make">
-          <span class="dim"><b>05</b><span>make</span><span class="ln"></span><span>tool · pen plotter</span></span>
-          <span class="display scr"><img src="img/plotter.png" width="1200" height="600" alt="">
-            <span class="lab"><span><h3>PL-1 Plotter</h3><span class="kd"><span class="led "></span>Line drawings the way a pen plotter makes them</span></span><span class="k orange">Open</span></span></span>
+    </div>
+    <h2 class="legend grp" id="make"><span>make</span><span class="ln"></span><span class="dim">07 · music, drawing and handy tools</span></h2>
+    <div class="sheetg">
+        <a class="cell s6" href="/studio/">
+          <span class="dim"><b>06</b><span>make</span><span class="ln"></span><span>browser · music studio</span><b>● new</b></span>
+          <span class="display scr"><img src="img/studio.png" width="1200" height="360" alt="">
+            <span class="lab"><span><h3>ST-1 Studio</h3><span class="kd"><span class="led on"></span>Make songs in your browser: tracks, loops, instruments, effects</span></span><span class="k orange">Make music</span></span></span>
         </a>
-        <a class="cell s6" href="/pm-1/">
-          <span class="dim"><b>06</b><span>make</span><span class="ln"></span><span>tool · 3d printer</span><b>● new</b></span>
-          <span class="display scr"><img src="img/printer-music.png" width="1200" height="600" alt="">
-            <span class="lab"><span><h3>PM-1 Printer music</h3><span class="kd"><span class="led on"></span>Songs played on your 3D printer’s motors</span></span><span class="k orange">Open</span></span></span>
+        <a class="cell s6" href="/sy-1/">
+          <span class="dim"><b>07</b><span>make</span><span class="ln"></span><span>browser · modular synth</span><b>● new</b></span>
+          <span class="display scr"><img src="img/sy-1.png" width="1200" height="360" alt="">
+            <span class="lab"><span><h3>SY-1 Modular synth</h3><span class="kd"><span class="led on"></span>Wire oscillators, filters and envelopes with patch cables</span></span><span class="k orange">Patch</span></span></span>
         </a>
         <a class="cell s4" href="/loopsprout/">
-          <span class="dim"><b>07</b><span>make</span><span class="ln"></span><span>browser · music</span></span>
+          <span class="dim"><b>08</b><span>make</span><span class="ln"></span><span>browser · music</span></span>
           <span class="display scr"><img src="img/loopsprout.png" width="600" height="400" alt="">
             <span class="lab"><span><h3>Loopsprout</h3><span class="kd"><span class="led "></span>Stack layers, or hum a tune into notes</span></span><span class="k orange">Make music</span></span></span>
         </a>
-        <a class="cell s4" href="/bu-1/">
-          <span class="dim"><b>08</b><span>make</span><span class="ln"></span><span>tool · money</span><b>● new</b></span>
+        <a class="cell s4" href="/plotter/">
+          <span class="dim"><b>09</b><span>make</span><span class="ln"></span><span>tool · pen plotter</span></span>
+          <span class="display scr"><img src="img/plotter.png" width="1200" height="600" alt="">
+            <span class="lab"><span><h3>PL-1 Plotter</h3><span class="kd"><span class="led "></span>Line drawings the way a pen plotter makes them</span></span><span class="k orange">Open</span></span></span>
+        </a>
+        <a class="cell s4" href="/pm-1/">
+          <span class="dim"><b>10</b><span>make</span><span class="ln"></span><span>tool · 3d printer</span></span>
+          <span class="display scr"><img src="img/printer-music.png" width="1200" height="600" alt="">
+            <span class="lab"><span><h3>PM-1 Printer music</h3><span class="kd"><span class="led on"></span>Songs played on your 3D printer’s motors</span></span><span class="k orange">Open</span></span></span>
+        </a>
+        <a class="cell s6" href="/bu-1/">
+          <span class="dim"><b>11</b><span>make</span><span class="ln"></span><span>tool · money</span></span>
           <span class="display scr"><img src="img/bu-1.png" width="900" height="600" alt="">
             <span class="lab"><span><h3>BU-1 Budget</h3><span class="kd"><span class="led on"></span>Your salary in, a budget and a plan out</span></span><span class="k orange">Open</span></span></span>
         </a>
-        <a class="cell s4" href="/orbit-climb/" id="play">
-          <span class="dim"><b>09</b><span>play</span><span class="ln"></span><span>browser · 3d · 2 players</span></span>
+        <a class="cell s6" href="/vibed-slots/">
+          <span class="dim"><b>12</b><span>make</span><span class="ln"></span><span>browser · game ideas</span></span>
+          <span class="display scr"><svg class="mk" aria-hidden="true"><use href="#sl1"/></svg>
+            <span class="lab"><span><h3>SL-1 Idea slots</h3><span class="kd"><span class="led on"></span>Pull a lever, get a game idea to build</span></span><span class="k orange">Spin</span></span></span>
+        </a>
+    </div>
+    <h2 class="legend grp" id="play"><span>play</span><span class="ln"></span><span class="dim">08 · games and toys</span></h2>
+    <div class="sheetg">
+        <a class="cell s6" href="/crossword/">
+          <span class="dim"><b>13</b><span>play</span><span class="ln"></span><span>browser · daily puzzle</span><b>● new</b></span>
+          <span class="display scr"><svg class="mk" aria-hidden="true"><use href="#cw1"/></svg>
+            <span class="lab"><span><h3>CW-1 Crossword</h3><span class="kd"><span class="led on"></span>A new grid every day, plus quick minis</span></span><span class="k orange">Play</span></span></span>
+        </a>
+        <a class="cell s6" href="/pets/" id="pets">
+          <span class="dim"><b>14</b><span>play</span><span class="ln"></span><span>browser · pixel pet</span><b>● new</b></span>
+          <span class="display scr"><canvas id="pet-tile" aria-hidden="true"></canvas><span class="ov"><span class="lit" id="pet-tile-st">● hp-1</span><span class="r" id="pet-tile-r">no pet yet</span></span>
+            <span class="lab"><span><h3>HP-1 Pets</h3><span class="kd"><span class="led on"></span>A pixel pet that grows when you use the site</span></span><span class="k orange" id="pet-tile-k">Adopt</span></span></span>
+        </a>
+        <a class="cell s4" href="/long-floor/">
+          <span class="dim"><b>15</b><span>play</span><span class="ln"></span><span>browser · 3d · multiplayer</span><b>● new</b></span>
+          <span class="display scr"><span class="tx"><span class="bg">floor</span><span class="sm">three key cards · one door · no outside</span></span>
+            <span class="lab"><span><h3>The Long Floor</h3><span class="kd"><span class="led on"></span>An office with no end. Find the way out</span></span><span class="k orange">Clock in</span></span></span>
+        </a>
+        <a class="cell s4" href="/orbit-climb/">
+          <span class="dim"><b>16</b><span>play</span><span class="ln"></span><span>browser · 3d · 2 players</span></span>
           <span class="display scr"><img src="img/orbit-climb.png" width="600" height="400" alt="">
             <span class="lab"><span><h3>Orbit Climb</h3><span class="kd"><span class="led "></span>First-person parkour up three worlds</span></span><span class="k orange">Play</span></span></span>
         </a>
         <a class="cell s4" href="/loose-thread/">
-          <span class="dim"><b>10</b><span>play</span><span class="ln"></span><span>browser · pixel art</span></span>
+          <span class="dim"><b>17</b><span>play</span><span class="ln"></span><span>browser · pixel art</span></span>
           <span class="display scr"><img src="img/loose-thread.png" width="600" height="400" alt="" style="image-rendering: pixelated">
             <span class="lab"><span><h3>Loose Thread</h3><span class="kd"><span class="led "></span>No weapons, just a spool of thread</span></span><span class="k orange">Play</span></span></span>
         </a>
-        <a class="cell s4" href="https://github.com/Dipish3639/hammi-ca/releases/download/gameshelf-win-0.1.2/GameShelf-0.1.2-win-x64.zip">
-          <span class="dim"><b>11</b><span>play</span><span class="ln"></span><span>windows · launcher</span></span>
-          <span class="display scr"><img src="img/gameshelf.png" width="512" height="512" alt="">
-            <span class="lab"><span><h3>GameShelf</h3><span class="kd"><span class="led "></span>All your games on one shelf · v0.1.2, 158 MB zip</span></span><span class="k orange">Download</span></span></span>
-        </a>
-        <div class="cell s4" id="house-edge">
-          <span class="dim"><b>12</b><span>play</span><span class="ln"></span><span>windows · 3d</span><b>● soon</b></span>
-          <span class="display scr"><span class="tx"><span class="bg">soon</span><span class="sm">in testing</span></span>
-            <span class="lab"><span><h3>House Edge</h3><span class="kd"><span class="led on slow"></span>A small 3D casino, play chips only</span></span></span></span>
-        </div>
-        <a class="cell s6" href="/swipe/">
-          <span class="dim"><b>13</b><span>play</span><span class="ln"></span><span>browser · 2 players</span></span>
+        <a class="cell s4" href="/swipe/">
+          <span class="dim"><b>18</b><span>play</span><span class="ln"></span><span>browser · 2 players</span></span>
           <span class="display scr"><span class="tx"><span class="bg">swipe</span><span class="sm">movies · tv · going out · games</span></span>
             <span class="lab"><span><h3>Swipe Date</h3><span class="kd"><span class="led "></span>Swipe together, match on tonight's plan</span></span><span class="k orange">Open</span></span></span>
         </a>
-        <a class="cell s6" href="/vibed-slots/">
-          <span class="dim"><b>14</b><span>make</span><span class="ln"></span><span>browser · game ideas</span><b>● new</b></span>
-          <span class="display scr"><svg class="mk" aria-hidden="true"><use href="#sl1"/></svg>
-            <span class="lab"><span><h3>SL-1 Idea slots</h3><span class="kd"><span class="led on"></span>Pull a lever, get a game idea to build</span></span><span class="k orange">Spin</span></span></span>
-        </a>
-        <a class="cell s12" href="/crossword/">
-          <span class="dim"><b>15</b><span>play</span><span class="ln"></span><span>browser · daily puzzle</span><b>● new</b></span>
-          <span class="display scr"><svg class="mk" aria-hidden="true"><use href="#cw1"/></svg>
-            <span class="lab"><span><h3>CW-1 Crossword</h3><span class="kd"><span class="led on"></span>A new grid every day, plus quick minis</span></span><span class="k orange">Play</span></span></span>
-        </a>
-        <a class="cell s12" href="/long-floor/">
-          <span class="dim"><b>16</b><span>play</span><span class="ln"></span><span>browser · 3d · multiplayer</span><b>● new</b></span>
-          <span class="display scr"><span class="tx"><span class="bg">floor</span><span class="sm">three key cards · one door · no outside</span></span>
-            <span class="lab"><span><h3>The Long Floor</h3><span class="kd"><span class="led on"></span>An office with no end. Find the way out</span></span><span class="k orange">Clock in</span></span></span>
-        </a>
-        <a class="cell s12" href="/studio/">
-          <span class="dim"><b>17</b><span>make</span><span class="ln"></span><span>browser · music studio</span><b>● new</b></span>
-          <span class="display scr"><img src="img/studio.png" width="1200" height="360" alt="">
-            <span class="lab"><span><h3>ST-1 Studio</h3><span class="kd"><span class="led on"></span>Make songs in your browser: tracks, loops, instruments, effects</span></span><span class="k orange">Make music</span></span></span>
-        </a>
-        <a class="cell s12" href="/pets/" id="pets">
-          <span class="dim"><b>18</b><span>play</span><span class="ln"></span><span>browser · pixel pet</span><b>● new</b></span>
-          <span class="display scr"><canvas id="pet-tile" aria-hidden="true"></canvas><span class="ov"><span class="lit" id="pet-tile-st">● hp-1</span><span class="r" id="pet-tile-r">no pet yet</span></span>
-            <span class="lab"><span><h3>HP-1 Pets</h3><span class="kd"><span class="led on"></span>A pixel pet that grows when you use the site</span></span><span class="k orange" id="pet-tile-k">Adopt</span></span></span>
-        </a>
-        <a class="cell s12" href="/wiki/">
-          <span class="dim"><b>19</b><span>talk &amp; live</span><span class="ln"></span><span>site · wiki</span><b>● new</b></span>
-          <span class="display scr"><svg class="mk" aria-hidden="true"><use href="#wk1"/></svg>
-            <span class="lab"><span><h3>WK-1 Hammi Wiki</h3><span class="kd"><span class="led on"></span>The manual for everything here. Friends can edit it</span></span><span class="k orange">Read</span></span></span>
-        </a>
-        <a class="cell s12" href="/sy-1/">
-          <span class="dim"><b>20</b><span>make</span><span class="ln"></span><span>browser · modular synth</span><b>● new</b></span>
-          <span class="display scr"><img src="img/sy-1.png" width="1200" height="360" alt="">
-            <span class="lab"><span><h3>SY-1 Modular synth</h3><span class="kd"><span class="led on"></span>Wire oscillators, filters and envelopes with patch cables</span></span><span class="k orange">Patch</span></span></span>
+        <div class="cell s4" id="house-edge">
+          <span class="dim"><b>19</b><span>play</span><span class="ln"></span><span>windows · 3d</span><b>● soon</b></span>
+          <span class="display scr"><span class="tx"><span class="bg">soon</span><span class="sm">in testing</span></span>
+            <span class="lab"><span><h3>House Edge</h3><span class="kd"><span class="led on slow"></span>A small 3D casino, play chips only</span></span></span></span>
+        </div>
+        <a class="cell s4" href="https://github.com/Dipish3639/hammi-ca/releases/download/gameshelf-win-0.1.2/GameShelf-0.1.2-win-x64.zip">
+          <span class="dim"><b>20</b><span>play</span><span class="ln"></span><span>windows · launcher</span></span>
+          <span class="display scr"><img src="img/gameshelf.png" width="512" height="512" alt="">
+            <span class="lab"><span><h3>GameShelf</h3><span class="kd"><span class="led "></span>All your games on one shelf · v0.1.2, 158 MB zip</span></span><span class="k orange">Download</span></span></span>
         </a>
     </div>
   </main>
@@ -945,7 +961,7 @@
         <div class="status-row"><span class="led on" aria-hidden="true"></span>GameShelf download: ready</div>
         <div class="status-row"><span class="led on slow" aria-hidden="true"></span>House Edge download: soon</div></div></section>
       <section class="nside" id="about"><h4 class="legend"><span>about</span><span class="ln"></span></h4>
-        <p>hammi.ca is where I put the things I build: a chat app, a shared pixel wall, a 24-hour AI race, tools for plotters and 3D printers, and a few small games.</p></section>
+        <p>hammi.ca is where I put the things I build: places to talk and hang out (chat, the pixel wall, the race, a wiki and a guest book), tools to make music and drawings, and a bunch of small games.</p></section>
       <section class="nside btns" id="buttons"><h4 class="legend"><span>buttons</span><span class="ln"></span></h4>
         <p class="sub">friends</p>
         <div class="row">
@@ -961,7 +977,7 @@
   </div>
 
   <footer class="footer">
-    <nav><a href="#top">Home</a><a href="/chat/">Hammi Chat</a><a href="https://wall.hammi.ca/">Pixel Wall</a><a href="https://race.hammi.ca/">Hammi 24</a><a href="/plotter/">PL-1</a><a href="/pm-1/">PM-1</a><a href="/bu-1/">BU-1</a><a href="/vibed-slots/">SL-1</a><a href="/guestbook/">Guest book</a><a href="/account/">Account</a><a href="#news">Log</a><a href="#about">About</a><a href="#buttons">Buttons</a></nav>
+    <nav><a href="#top">Home</a><a href="/chat/">Hammi Chat</a><a href="https://wall.hammi.ca/">Pixel Wall</a><a href="https://race.hammi.ca/">Hammi 24</a><a href="/plotter/">PL-1</a><a href="/pm-1/">PM-1</a><a href="/bu-1/">BU-1</a><a href="/vibed-slots/">SL-1</a><a href="/guestbook/">Guest book</a><a href="/wiki/">Wiki</a><a href="/studio/">ST-1</a><a href="/sy-1/">SY-1</a><a href="/loopsprout/">Loopsprout</a><a href="/crossword/">CW-1</a><a href="/pets/">HP-1</a><a href="/long-floor/">Long Floor</a><a href="/orbit-climb/">Orbit Climb</a><a href="/loose-thread/">Loose Thread</a><a href="/swipe/">Swipe</a><a href="/account/">Account</a><a href="#news">Log</a><a href="#about">About</a><a href="#buttons">Buttons</a></nav>
     <span>&copy; <span id="year">2026</span> hammi.ca</span>
     <span class="end">made by hand · hm-1</span>
   </footer>
