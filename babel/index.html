@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Babel</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0d0a08; color: #1d1b22; font: 16px/1.5 'Trebuchet MS', 'Segoe UI', sans-serif; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  [hidden] { display: none !important; }
+  /* The card is a floppy disk: shutter on top, paper label below, one corner cut off */
+  #menu { position: fixed; inset: 0; display: grid; place-items: center; background: #0007; }
+  form { box-sizing: border-box; width: min(34rem, calc(100vw - 2rem)); max-height: calc(100vh - 2rem); display: flex; flex-direction: column; background: #23222b; padding: 0 1.6rem 1.6rem; clip-path: polygon(0 0, calc(100% - 1.6rem) 0, 100% 1.6rem, 100% 100%, 0 100%); color: #f4efe2; }
+  .shutter { flex: none; width: 52%; height: 3.4rem; margin: 0 auto 1.2rem; background: linear-gradient(90deg, #a9adb3, #d5d8dc 30%, #a3a7ad); position: relative; }
+  .shutter::after { content: ''; position: absolute; left: 58%; top: .6rem; bottom: .6rem; width: 18%; background: #23222b; }
+  .label { overflow: auto; background: #f4efe2; color: #1d1b22; padding: 1.2rem 1.4rem; border-top: .9rem solid #ff6a2a; }
+  h1 { margin: 0 0 .6rem; font-size: 3rem; line-height: 1; letter-spacing: .06em; }
+  h1 span { display: inline-block; }
+  h1 span:nth-child(2) { transform: rotate(90deg); } h1 span:nth-child(3) { transform: rotate(180deg); } h1 span:nth-child(4) { transform: rotate(-90deg); }
+  h2 { font-size: 1.05rem; margin: 1.4rem 0 .3rem; } h3 { font-size: .9rem; margin: .8rem 0 .2rem; }
+  p { margin: 0 0 .9rem; } .small { font-size: .9rem; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  button { font: inherit; cursor: pointer; }
+  #go { background: #1d1b22; color: #f4efe2; border: 0; padding: .6rem 1.4rem; font-weight: bold; }
+  #others { background: none; color: inherit; border: 2px solid #1d1b22; padding: .5rem 1rem; margin-left: .5rem; }
+  #others:hover { background: #e6dfcc; }
+  #go:hover { background: #3a3745; }
+  li button { width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid #c9c1ac; padding: .3rem .2rem; color: inherit; }
+  li button::before { content: ''; display: inline-block; width: .8rem; height: .8rem; margin-right: .6rem; background: var(--kind); border: 1px solid #1d1b22; vertical-align: -1px; }
+  li button:hover { background: #e6dfcc; }
+  label { display: flex; gap: .8rem; align-items: center; font-size: .9rem; margin-top: 1rem; } input { flex: 1; accent-color: #c2410c; }
+  :focus-visible { outline: 3px solid #c2410c; outline-offset: 2px; }
+  #hud, #say, #hint { position: fixed; pointer-events: none; color: #fff; text-shadow: 0 1px 3px #000c, 0 0 10px #000a; }
+  #hud { left: 1.2rem; top: 1rem; white-space: pre; }
+  #say { left: 50%; bottom: 14%; transform: translateX(-50%); width: min(36rem, 90vw); text-align: center; font-size: 1.2rem; }
+  #hint { left: 50%; top: 54%; transform: translateX(-50%); white-space: pre; text-align: center; }
+  #dot { position: fixed; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; background: #fff; box-shadow: 0 0 3px #000; opacity: .6; pointer-events: none; }
+  #dot.on { transform: scale(2); opacity: 1; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"></div><div id="dot"></div><div id="hint"></div><div id="say" role="status"></div>
+<div id="menu">
+  <form id="form">
+    <div class="shutter"></div>
+    <div class="label">
+      <h1 aria-label="Babel"><span>B</span><span>a</span><span>b</span><span>e</span><span>l</span></h1>
+      <p>A library without a floor. Every surface is shelved with floppy disks, every disk holds a sound of its own, and whatever you are standing on is down. For now.</p>
+      <button id="go" type="submit">Go in</button><button id="others" type="submit" hidden>Go to the others</button>
+      <p id="who" class="small" role="status" style="margin:.8rem 0 0"></p>
+      <p class="small" style="margin-top:1rem">WASD to walk, Shift to run, mouse or arrow keys to look. Walk into any wall to stand on it. Space hops; hold it to let go and fall the other way. Doorways underfoot are holes. Click or Q plays the disk you are looking at, E keeps it. Tab or Esc brings back this card.</p>
+      <label for="turn">Turning speed <input id="turn" type="range" min="2" max="14" step="1" value="6"></label>
+      <h2 id="tally"></h2>
+      <div id="kept"></div>
+    </div>
+  </form>
+</div>
+<script src="sounds.js?v=1"></script>
+<script src="world.js?v=2"></script>
+<script src="render.js?v=2"></script>
+<script src="net.js?v=1"></script>
+<script src="game.js?v=2"></script>
+<script src="/pets/ping.js?v=3" data-app="babel" defer></script>
+</body>
+</html>
