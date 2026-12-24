@@ -12,7 +12,7 @@
     plotter: ['make', 'PL-1 plotter'], 'pm-1': ['make', 'PM-1'], loopsprout: ['make', 'Loopsprout'], 'bu-1': ['make', 'BU-1'],
     studio: ['make', 'ST-1 Studio'], pcb: ['make', 'PCB'], 'vibed-slots': ['make', 'SL-1 slots'], synth: ['make', 'SY-1 synth'], 'sy-1': ['make', 'SY-1 synth'],
     'orbit-climb': ['play', 'Orbit Climb'], 'loose-thread': ['play', 'Loose Thread'], swipe: ['play', 'Swipe'],
-    babel: ['play', 'Babel'], 'long-floor': ['play', 'The Long Floor'], crossword: ['play', 'CW-1 crossword'],
+    saltwater: ['play', 'Saltwater'], babel: ['play', 'Babel'], 'long-floor': ['play', 'The Long Floor'], crossword: ['play', 'CW-1 crossword'],
   };
   const appInfo = (a) => APPS[a] || ['make', a];
 

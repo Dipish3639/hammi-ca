@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Saltwater · hammi.ca</title>
+<meta name="description" content="Saltwater is a first-person survival game for Windows: a long walk west, from the Alberta prairie to the Pacific, alone or with up to three friends.">
+<meta property="og:title" content="Saltwater">
+<meta property="og:description" content="A long walk west, from the Alberta prairie to the Pacific. A survival game for Windows, alone or with friends.">
+<meta property="og:image" content="https://hammi.ca/saltwater/dusk.jpg">
+<meta name="theme-color" content="#dcdcd9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1a1a1b" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/img/logo/hammi-icon.svg" type="image/svg+xml">
+<link rel="icon" href="/img/logo/favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="/img/logo/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script>
+  try {
+    const t = localStorage.getItem('hammi-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+    if (localStorage.getItem('hammi-accent') === 'blue') document.documentElement.classList.add('accent-blue');
+  } catch (e) {}
+</script>
+<style>
+  /* colours, keys and screens: the same as the hub */
+  :root {
+    --surface: #dcdcd9; --print: #3b3b3a; --print-dim: #7d7d7a; --rule: #b9b9b5;
+    --k-black-1: #2d2d2d; --k-black-2: #161616; --k-grey-1: #f1f0ed; --k-grey-2: #d0cfcb; --k-grey-ink: #2b2b2a;
+    --k-orange-1: #ff6326; --k-orange-2: #e5470f;
+    --led-off: #a3a39f; --led-on: #ff4a14;
+    --grid-a: rgba(0,0,0,.045); --grid-b: rgba(0,0,0,.08); --mark: rgba(0,0,0,.085);
+    --glass: #0b0b0c; --g-ink: #e9e9e6; --g-mute: #8d8d8a; --g-dim: #5a5a58; --g-line: #1e1e1f;
+    --orange: #ff5a1f; --orange-ink: #d8420c; --blue: #3c9eff;
+    --sans: Inter, "Helvetica Neue", Arial, sans-serif; --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+    --gshadow: inset 0 1px 0 rgba(255,255,255,.8), inset 0 -2px 1px rgba(0,0,0,.12), 0 1px 0 rgba(0,0,0,.25), 0 3px 3px -1px rgba(0,0,0,.2), 0 9px 14px -6px rgba(0,0,0,.3);
+    --disp-shadow: 0 0 0 1px rgba(0,0,0,.5), 0 1px 0 rgba(255,255,255,.35), inset 0 2px 6px rgba(0,0,0,.8);
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+    --surface: #1a1a1b; --print: #c9c9c5; --print-dim: #7d7d80; --rule: #343436;
+    --k-grey-1: #4a4a4c; --k-grey-2: #333335; --k-grey-ink: #e3e3df; --led-off: #3c3c3e;
+    --grid-a: rgba(255,255,255,.028); --grid-b: rgba(255,255,255,.055); --mark: rgba(255,255,255,.07);
+    --orange-ink: #ff6a33;
+    --gshadow: inset 0 1px 0 rgba(255,255,255,.12), inset 0 -2px 1px rgba(0,0,0,.35), 0 1px 0 rgba(0,0,0,.7), 0 3px 3px -1px rgba(0,0,0,.4), 0 9px 14px -6px rgba(0,0,0,.6);
+    --disp-shadow: 0 0 0 1px rgba(0,0,0,.7), 0 1px 0 rgba(255,255,255,.06), inset 0 2px 6px rgba(0,0,0,.8);
+    color-scheme: dark; } }
+  :root[data-theme="dark"] {
+    --surface: #1a1a1b; --print: #c9c9c5; --print-dim: #7d7d80; --rule: #343436;
+    --k-grey-1: #4a4a4c; --k-grey-2: #333335; --k-grey-ink: #e3e3df; --led-off: #3c3c3e;
+    --grid-a: rgba(255,255,255,.028); --grid-b: rgba(255,255,255,.055); --mark: rgba(255,255,255,.07);
+    --orange-ink: #ff6a33;
+    --gshadow: inset 0 1px 0 rgba(255,255,255,.12), inset 0 -2px 1px rgba(0,0,0,.35), 0 1px 0 rgba(0,0,0,.7), 0 3px 3px -1px rgba(0,0,0,.4), 0 9px 14px -6px rgba(0,0,0,.6);
+    --disp-shadow: 0 0 0 1px rgba(0,0,0,.7), 0 1px 0 rgba(255,255,255,.06), inset 0 2px 6px rgba(0,0,0,.8);
+    color-scheme: dark; }
+  :root.accent-blue { --orange: #3c9eff; --orange-ink: #1f7fe0; --k-orange-1: #4aa6ff; --k-orange-2: #1f7fe0; --led-on: #3c9eff; }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html { overflow-x: hidden; scroll-behavior: smooth; background: var(--surface); }
+  body {
+    margin: 0; min-height: 100vh; overflow-x: hidden;
+    color: var(--print); font: 300 15px/1.55 var(--sans); -webkit-font-smoothing: antialiased;
+    background-color: var(--surface);
+    background-image: linear-gradient(var(--grid-b) 1px, transparent 1px), linear-gradient(90deg, var(--grid-b) 1px, transparent 1px), linear-gradient(var(--grid-a) 1px, transparent 1px), linear-gradient(90deg, var(--grid-a) 1px, transparent 1px), url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23n)'/%3E%3C/svg%3E");
+    background-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px, auto;
+    background-position: -1px -1px;
+  }
+  a { color: var(--print); text-decoration-color: var(--rule); text-underline-offset: 3px; }
+  a:hover { color: var(--orange-ink); text-decoration-color: currentColor; }
+  button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; padding: 0; }
+  :focus-visible { outline: 1px solid var(--orange); outline-offset: 3px; }
+  [hidden] { display: none !important; }
+
+  /* ---------- drawing marks behind the page ---------- */
+  .backdrop { position: fixed; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+  .backdrop svg.big { position: absolute; right: -8vw; bottom: -16vh; width: 70vh; height: 70vh; color: var(--mark); }
+  .ruler { position: absolute; left: 0; right: 0; top: 0; height: 10px; background: repeating-linear-gradient(90deg, var(--grid-b) 0 1px, transparent 1px 12px), repeating-linear-gradient(90deg, var(--mark) 0 1px, transparent 1px 120px); background-size: auto 5px, auto 10px; background-repeat: repeat-x; }
+  .ruler.v { right: auto; bottom: 0; width: 10px; height: auto; background: repeating-linear-gradient(0deg, var(--grid-b) 0 1px, transparent 1px 12px), repeating-linear-gradient(0deg, var(--mark) 0 1px, transparent 1px 120px); background-size: 5px auto, 10px auto; background-repeat: repeat-y; }
+  .cross { position: absolute; width: 18px; height: 18px; }
+  .cross::before, .cross::after { content: ""; position: absolute; background: var(--print-dim); opacity: .5; }
+  .cross::before { left: 8px; top: 0; width: 1px; height: 18px; }
+  .cross::after { top: 8px; left: 0; height: 1px; width: 18px; }
+  .coord { position: absolute; font: 400 9.5px var(--mono); letter-spacing: .08em; color: var(--print-dim); opacity: .8; }
+
+  .container { position: relative; z-index: 1; width: 1120px; max-width: calc(100% - 64px); margin: 0 auto; }
+
+  /* ---------- printed labels ---------- */
+  .lb { font: 400 10.5px/1 var(--sans); letter-spacing: .05em; text-transform: uppercase; color: var(--print); }
+  .mono { font-family: var(--mono); }
+  .legend { display: flex; align-items: center; gap: 10px; margin: 0; font: 400 10.5px/1 var(--sans); letter-spacing: .05em; text-transform: uppercase; color: var(--print); white-space: nowrap; }
+  .legend .ln { flex: 1; min-width: 12px; height: 1px; background: var(--rule); position: relative; }
+  .legend .ln::before, .legend .ln::after { content: ""; position: absolute; top: 0; width: 1px; height: 6px; background: var(--rule); }
+  .legend .ln::before { left: 0; } .legend .ln::after { right: 0; }
+  .legend .dim { color: var(--print-dim); font-family: var(--mono); letter-spacing: .08em; }
+
+  /* ---------- keys and lights ---------- */
+  .k {
+    position: relative; display: inline-grid; place-items: center; border-radius: 4px; text-decoration: none; user-select: none;
+    font: 400 11px/1 var(--sans); letter-spacing: .05em; text-transform: uppercase; white-space: nowrap;
+    transition: transform 70ms linear, box-shadow 70ms linear;
+    --kshadow: inset 0 1px 0 rgba(255,255,255,.14), inset 0 -2px 1px rgba(0,0,0,.35), 0 1px 0 rgba(0,0,0,.6), 0 3px 3px -1px rgba(0,0,0,.35), 0 9px 14px -6px rgba(0,0,0,.45);
+    --kpress: inset 0 1px 0 rgba(255,255,255,.08), inset 0 -1px 1px rgba(0,0,0,.3), 0 0 0 rgba(0,0,0,.6), 0 1px 1px rgba(0,0,0,.35), 0 3px 5px -3px rgba(0,0,0,.4);
+    box-shadow: var(--kshadow);
+  }
+  .k:active, .k.press { transform: translateY(2px); box-shadow: var(--kpress); }
+  .k.black { background: linear-gradient(180deg, var(--k-black-1), var(--k-black-2)); color: #eaeae6; }
+  .k.grey { background: linear-gradient(180deg, var(--k-grey-1), var(--k-grey-2)); color: var(--k-grey-ink); --kshadow: var(--gshadow); }
+  .k.orange { background: linear-gradient(180deg, var(--k-orange-1), var(--k-orange-2)); color: #fff; --kshadow: inset 0 1px 0 rgba(255,255,255,.35), inset 0 -2px 1px rgba(120,30,0,.35), 0 1px 0 rgba(120,30,0,.6), 0 3px 3px -1px rgba(0,0,0,.3), 0 9px 14px -6px rgba(0,0,0,.4); }
+  .k.black:hover, .k.orange:hover { color: #fff; } .k.grey:hover { color: var(--k-grey-ink); }
+  .k.off { cursor: default; opacity: .55; }
+  .k.off:active { transform: none; box-shadow: var(--kshadow); }
+  .k2 { display: grid; place-items: stretch; grid-template-rows: 1fr 1fr; width: 80px; height: 44px; border-radius: 3px; overflow: hidden; font: 400 10.5px/1 var(--sans); letter-spacing: .05em; text-transform: uppercase; }
+  .k2 span { display: grid; place-items: center; }
+  .k2 .t { background: linear-gradient(180deg, var(--k-black-1), var(--k-black-2)); color: #eaeae6; }
+  .k2 .b { background: linear-gradient(180deg, var(--k-grey-1), var(--k-grey-2)); color: var(--k-grey-ink); }
+  .k2.on .b { background: linear-gradient(180deg, var(--k-orange-1), var(--k-orange-2)); color: #fff; }
+  .led { width: 6px; height: 6px; border-radius: 50%; flex: none; display: inline-block; background: var(--led-off); box-shadow: inset 0 1px 1px rgba(0,0,0,.35); transition: background .12s, box-shadow .12s; }
+  .led.on { background: radial-gradient(circle at 40% 35%, #ffb08f, var(--led-on) 60%); box-shadow: 0 0 5px 1px color-mix(in srgb, var(--led-on) 55%, transparent); }
+  .led.slow { animation: pulse 2.4s steps(1) infinite; }
+  @keyframes pulse { 50% { background: var(--led-off); box-shadow: inset 0 1px 1px rgba(0,0,0,.35); } }
+
+  /* ---------- black display ---------- */
+  .display { position: relative; display: block; background: var(--glass); color: var(--g-ink); border-radius: 4px; overflow: hidden; box-shadow: var(--disp-shadow); }
+  .display::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(170deg, rgba(255,255,255,.06) 0%, rgba(255,255,255,.02) 22%, transparent 23%); }
+
+  /* ---------- header ---------- */
+  .top { display: flex; align-items: center; gap: 24px; padding: 34px 0 26px; }
+  /* ---------- this page ---------- */
+  .top { display: flex; align-items: center; gap: 24px; padding: 34px 0 26px; }
+  .brand { display: flex; align-items: center; gap: 4px; text-decoration: none; font: 300 28px/1 var(--sans); letter-spacing: -.04em; }
+  .brand svg { width: 44px; height: 44px; margin-left: -8px; } .brand i { font-style: normal; color: var(--orange); font-weight: 500; }
+  .spec { display: grid; gap: 6px; padding-left: 18px; border-left: 1px solid var(--rule); font: 400 10.5px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--print-dim); }
+  .spec b { font-weight: 400; color: var(--orange-ink); }
+  .display img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .hero { aspect-ratio: 16 / 9; }
+  .hero .over { position: absolute; inset: auto 0 0; z-index: 1; display: flex; align-items: flex-end; gap: 24px; padding: 90px 30px 28px; background: linear-gradient(0deg, rgba(8,8,9,.88), transparent); }
+  .hero h1 { margin: 0 0 10px; font: 300 clamp(44px, 8vw, 92px)/.9 var(--sans); letter-spacing: -.05em; }
+  .hero p { margin: 0; max-width: 520px; font-size: 17px; line-height: 1.45; }
+  .get { height: 48px; padding: 0 24px; font-size: 13px; margin-left: auto; flex: none; }
+  .facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 22px; margin: 26px 0 0; font: 400 10.5px/1.5 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--print-dim); }
+  .facts div { padding-top: 10px; border-top: 1px solid var(--rule); } .facts dd { margin: 2px 0 0; color: var(--print); } .facts dt { color: var(--orange-ink); }
+  h2.legend { margin: 72px 0 24px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 44px; }
+  .two p, .two li { font-size: 16px; } .two p { margin: 0 0 14px; }
+  .lead { font-size: 22px !important; line-height: 1.4; letter-spacing: -.015em; }
+  .pics { display: grid; grid-template-columns: repeat(6, 1fr); gap: 30px 22px; }
+  figure { margin: 0; grid-column: span 2; } figure.w { grid-column: span 3; } .two figure { grid-column: auto; }
+  figure .display { aspect-ratio: 16 / 9; }
+  figcaption { margin-top: 9px; font: 400 10px/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--print-dim); }
+  ol, ul { margin: 0 0 14px; padding-left: 20px; } li { margin: 0 0 9px; padding-left: 4px; } li::marker { color: var(--orange-ink); font-family: var(--mono); font-size: .85em; }
+  h3 { margin: 0 0 12px; font: 300 24px/1.1 var(--sans); letter-spacing: -.03em; }
+  .sum { overflow-wrap: anywhere; font: 400 11px/1.6 var(--mono); color: var(--print-dim); }
+  .last { display: flex; align-items: center; gap: 22px; margin-top: 30px; } .last .get { margin-left: 0; }
+  footer { display: flex; gap: 20px; margin: 80px 0 40px; padding-top: 18px; border-top: 1px solid var(--rule); font-size: 13px; color: var(--print-dim); } footer span { margin-left: auto; }
+  @media (max-width: 760px) {
+    .container { max-width: calc(100% - 36px); }
+    .hero { aspect-ratio: auto; } .hero img { aspect-ratio: 4 / 3; height: auto; }
+    .hero .over { position: static; flex-direction: column; align-items: flex-start; padding: 22px 20px 24px; background: none; } .hero .get { margin: 0; }
+    .facts, .two { grid-template-columns: 1fr 1fr; } .two { grid-template-columns: 1fr; gap: 26px; }
+    .pics figure { grid-column: span 6; } h2.legend { margin-top: 54px; }
+  }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="backdrop" aria-hidden="true">
+  <div class="ruler"></div><div class="ruler v"></div>
+  <span class="cross" style="left:18px;top:18px"></span><span class="cross" style="right:18px;top:18px"></span><span class="cross" style="left:18px;bottom:18px"></span><span class="cross" style="right:18px;bottom:18px"></span>
+</div>
+<div class="container">
+  <header class="top">
+    <a class="brand" href="/" title="Back to hammi.ca">
+      <svg viewBox="0 0 100 100" aria-hidden="true"><rect x="20" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="4"/><rect x="64" y="18" width="16" height="64" rx="8" fill="none" stroke="currentColor" stroke-width="4"/><circle cx="50" cy="50" r="9" fill="var(--orange)"/></svg>
+      <span>hammi<i>.</i>ca</span>
+    </a>
+    <div class="spec"><span><b>saltwater</b> · 1.0.0</span><span>windows · survival walk</span></div>
+  </header>
+  <main>
+    <div class="display hero">
+      <img src="dusk.jpg" width="1920" height="1080" alt="A lake under dark, snowy mountains at dusk">
+      <div class="over">
+        <div><h1>Saltwater</h1><p>A long walk west, from the Alberta prairie to the Pacific. No roads, no towns, nobody to ask the way.</p></div>
+        <a class="k orange get" href="https://github.com/Dipish3639/hammi-ca/releases/download/saltwater-win-1.0.0/Saltwater-1.0.0-win-x64.zip">Download for Windows</a>
+      </div>
+    </div>
+    <dl class="facts">
+      <div><dt>Download</dt><dd>103 MB zip · free</dd></div>
+      <div><dt>Runs on</dt><dd>Windows 10 or 11, 64-bit</dd></div>
+      <div><dt>Players</dt><dd>1 to 4, online with a code</dd></div>
+      <div><dt>The way</dt><dd>50 km, on foot or by raft</dd></div>
+    </dl>
+
+    <h2 class="legend"><span>the walk</span><span class="ln"></span></h2>
+    <div class="two">
+      <p class="lead">You start on the prairie with next to nothing and one direction to go. Between you and the ocean are the foothills, the Rockies, and everything after them.</p>
+      <div>
+        <p>Hunt, fish, forage and farm. Make stone tools, light a fire that doesn't want to be lit, build a cabin or a raft with a roof on it, and win over wild dogs with a bone. Stay in one valley for a year if you like it there. Nothing hurries you except winter.</p>
+        <p>Real places in Alberta and British Columbia are mixed with invented ones, and every seed lays out its own country. Alone, dying ends the journey for good.</p>
+      </div>
+    </div>
+
+    <h2 class="legend"><span>pictures</span><span class="ln"></span><span class="dim">all from the game</span></h2>
+    <div class="pics">
+      <figure class="w"><span class="display"><img src="autumn.jpg" width="1200" height="675" loading="lazy" alt="Golden trees around a turquoise lake below bare mountains"></span><figcaption>Kananaskis, autumn</figcaption></figure>
+      <figure class="w"><span class="display"><img src="aurora.jpg" width="1200" height="675" loading="lazy" alt="Northern lights over snowy trees and a frozen lake"></span><figcaption>Kananaskis, a winter night</figcaption></figure>
+      <figure><span class="display"><img src="peaks.jpg" width="1200" height="675" loading="lazy" alt="A row of sharp grey peaks above a dark forest"></span><figcaption>Moraine Lake country</figcaption></figure>
+      <figure><span class="display"><img src="falls.jpg" width="1200" height="675" loading="lazy" alt="A tall waterfall in fog and rain"></span><figcaption>Takakkaw Falls, rain</figcaption></figure>
+      <figure><span class="display"><img src="lake.jpg" width="1200" height="675" loading="lazy" alt="A lake between green trees and pale mountains"></span><figcaption>Waterton</figcaption></figure>
+    </div>
+
+    <h2 class="legend"><span>get it running</span><span class="ln"></span><span class="dim">windows only</span></h2>
+    <div class="two">
+      <div>
+        <ol>
+          <li>Download the zip and unpack all of it into a folder of its own.</li>
+          <li>Run <b>Saltwater.exe</b>, and keep Saltwater.pck beside it.</li>
+          <li>The game isn't signed, so Windows may say it protected your PC. Choose <b>More info</b>, then <b>Run anyway</b>.</li>
+        </ol>
+      </div>
+      <div>
+        <p>You need a graphics card that supports Vulkan. If it runs slowly, lower the picture quality in Settings. It doesn't run on phones or Macs, or in the browser.</p>
+        <p>This is the first public version, and it has barely left the computer it was made on. If something breaks, leave a note in the <a href="/guestbook/">guest book</a>.</p>
+      </div>
+    </div>
+
+    <h2 class="legend"><span>with friends</span><span class="ln"></span><span class="dim">up to four</span></h2>
+    <div class="two">
+      <div>
+        <ul>
+          <li>One of you starts a journey, presses Escape and chooses <b>Invite friends</b>, then <b>Get a code</b>.</li>
+          <li>The others choose <b>Play with friends</b> on the first screen and type it in.</li>
+          <li>Everybody needs the same version of the game.</li>
+        </ul>
+        <p>You share the camps, the weather and the night. If you fall, a friend has two minutes to help you up. The journey only ends when all of you are down at once.</p>
+      </div>
+      <figure><span class="display"><img src="friends.jpg" width="1200" height="675" loading="lazy" alt="Two friends on a log raft"></span><figcaption>Two on a raft</figcaption></figure>
+    </div>
+
+    <div class="last"><a class="k orange get" href="https://github.com/Dipish3639/hammi-ca/releases/download/saltwater-win-1.0.0/Saltwater-1.0.0-win-x64.zip">Download for Windows</a></div>
+    <p class="sum">Saltwater-1.0.0-win-x64.zip · SHA-256 6b925aedd0386a67ac5fe08c9772f6b80ff7715a0e09b3c2138494eeed14d938</p>
+  </main>
+  <footer><a href="/">hammi.ca</a><a href="/guestbook/">Guest book</a><span>made with Godot</span></footer>
+</div>
+<script src="/pets/ping.js?v=3" data-app="saltwater" defer></script>
+</body>
+</html>
