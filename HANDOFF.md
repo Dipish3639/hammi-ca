@@ -55,7 +55,7 @@ The focus (since 2026-12-03) is **apps and tools first**. Games are equal citize
 | Pixel Wall | `wall.hammi.ca`, Node app on ikelene (port 3100). 128×64 shared canvas, pixels bought with Nookara credits. |
 | Hammi 24 race | `race.hammi.ca`, Node app on ikelene (port 3200). Simulated 24h endurance race with AI cars. |
 | GameShelf for Windows | GitHub release asset `gameshelf-win-0.1.2` on this repo (zip is too big for the repo). |
-| Saltwater for Windows | Page at `/saltwater/`, zip is the GitHub release asset `saltwater-win-1.0.0` on this repo (too big for the repo). Friends meet through a relay at `wss://saltwater.hammi.ca` (ikelene, pm2 `saltwater-relay`, port 3290). New version: new release, then change the link, size, version and SHA-256 on the page, the tile and the log post. |
+| Saltwater for Windows | Page at `/saltwater/`, zip is the GitHub release asset `saltwater-win-1.1.0` on this repo (too big for the repo). Friends meet through a relay at `wss://saltwater.hammi.ca` (ikelene, pm2 `saltwater-relay`, port 3290). New version: new release, then change the link, size, version and SHA-256 on the page, the tile and the log post. |
 | House Edge | Windows 3D game. Tile says "coming soon"; the download is not up yet. Server at `houseedge.hammi.ca`. |
 
 ### Backends (all on ikelene, none of their code on `main`)
